@@ -190,7 +190,7 @@ img.sceau { max-height: 70px; max-width: 220px; vertical-align: middle; } img.sc
 .saisie-tableau input { min-width: 90px; width: 100%; }
 
 #zone-impression { display: none; }
-@page rapport { size: A4 landscape; margin: 9mm; } @page fiche { size: A4 portrait; margin: 10mm; }
+@page rapport { size: A4 portrait; margin: 10mm; } @page fiche { size: A4 portrait; margin: 10mm; }
 @media print {
   body { background: #fff; color: #000; }
   body.impr #racine, body.impr #toast { display: none !important; }
@@ -199,8 +199,10 @@ img.sceau { max-height: 70px; max-width: 220px; vertical-align: middle; } img.sc
   .page-impression.format-rapport { page: rapport; } .page-impression.format-fiche { page: fiche; }
   .page-impression .feuille-rapport { border: 0; padding: 0; }
   .page-impression .defil { overflow: visible !important; max-height: none !important; }
-  .page-impression table.rapport.bloc { min-width: 0; width: 100%; font-size: 7.5pt; border-collapse: collapse; table-layout: fixed; }
-  .page-impression table.rapport.bloc th, .page-impression table.rapport.bloc td { border: 1px solid #000; background: #fff !important; color: #000; position: static; padding: 1.5px 2px; }
+  .page-impression .ajuste { font-size: 8pt; line-height: 1.15; } .page-impression .entete-rapport { margin-bottom: 6px; } .page-impression .titre-rapport { font-size: 11pt; margin: 3px 0; } .page-impression .ligne-id { font-size: 8pt; margin: 1px 0; }
+  .page-impression .pied-rapport { margin-top: 8px; font-size: 8pt; } .page-impression img.sceau.grand { max-height: 80px; } .page-impression .cachet-vide { height: 70px; }
+  .page-impression table.rapport.bloc { min-width: 0; width: 100%; font-size: 7pt; border-collapse: collapse; table-layout: fixed; }
+  .page-impression table.rapport.bloc th, .page-impression table.rapport.bloc td { border: 1px solid #000; background: #fff !important; color: #000; position: static; padding: 1px 2px; line-height: 1.1; }
   .page-impression table.rapport.bloc thead th, .page-impression table.rapport.bloc tr.bande th, .page-impression table.rapport.bloc tr.sous th { background: #e8e8e8 !important; font-weight: 700; }
   .page-impression table.rapport.bloc td.na { background: #ddd !important; } .page-impression table.rapport.bloc .lib { width: 17%; text-align: left; }
   .page-impression table.rapport.bloc tr { break-inside: avoid; } .page-impression .pied-rapport, .page-impression .signatures { break-inside: avoid; }

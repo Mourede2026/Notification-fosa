@@ -48,6 +48,14 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 - **Impression des fiches** : fiche remplie ou fiche vierge à compléter à la main (champs en pointillés).
 - Après avoir collé le nouveau `Code.gs`, exécutez de nouveau `installer`, puis **Déployer > Gérer les déploiements > Modifier > Nouvelle version**.
 
+## Nouveautés (version 3)
+- **Trois rôles** : Administrateur ; **Point focal** (valide le rapport du centre et crée l’équipe de son centre dans « Mon équipe ») ; **Acteur** (notifie). Les anciens comptes « agent » deviennent automatiquement points focaux.
+- **Services** (maternité, dispensaire, pédiatrie…) créés par le point focal (ou l’administrateur : bouton *Services* dans Formations sanitaires). Un acteur rattaché à un service ne voit que les fiches et données de son service ; sans service, il voit le centre. Un service peut avoir plusieurs acteurs, un centre plusieurs services.
+- **Rapports** : chaque service a son rapport hebdomadaire ; le rapport du centre compile tous les services. Le point focal valide celui du centre (date et heure, nom, signature, cachet).
+- **Données agrégées** : saisies dans *Notifier un cas > Données agrégées* (paludisme ; asthme, HTA, near miss, flambées), au format du canevas, en brouillon puis validées. Seules les données validées entrent dans les rapports.
+- **Impression du rapport sur une seule page** (A4 portrait, réduction automatique si besoin).
+- Feuilles ajoutées au classeur : `Services` et `Agregats` (créées automatiquement) ; colonnes `ServiceId`/`ServiceNom` ajoutées aux feuilles existantes. Après avoir collé le nouveau `Code.gs` : exécuter `installer`, puis *Déployer > Gérer les déploiements > Nouvelle version*.
+
 ## Sécurité
 Les mots de passe sont conservés en clair dans le Sheet à la demande de l’administration : limitez strictement le partage du classeur. 
 Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 8 échecs de connexion. Un agent ne voit que sa formation sanitaire.

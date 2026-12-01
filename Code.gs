@@ -23,14 +23,16 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports' };
+const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
-    'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees'],
+    'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom'],
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
-    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId']
+    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom'],
+  Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
+  Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees']
 };
 
 const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
@@ -64,14 +66,16 @@ function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { login: login_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
-  me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null }),
+  me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, getFiche: getFiche_, saveFiche: saveFiche_,
-  reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_
+  reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
+  listServices: listServices_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
+// Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
+const ACTIONS_GESTION = { saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_,
-  listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_
 };
 
@@ -79,8 +83,12 @@ function route_(action, payload, token) {
   migrer_();
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
   const user = verifierToken_(token);
-  const actor = { user: publicUser_(user), raw: user, fs: user.FSId ? fsParId_(user.FSId) : null };
+  const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
   if (ACTIONS_CONNECTE[action]) return ACTIONS_CONNECTE[action](actor, payload);
+  if (ACTIONS_GESTION[action]) {
+    if (actor.role !== 'ADMIN' && actor.role !== 'FOCAL') fail_('Action réservée à l\u2019administrateur et au point focal.');
+    return ACTIONS_GESTION[action](actor, payload);
+  }
   if (ACTIONS_ADMIN[action]) {
     if (user.Role !== 'ADMIN') fail_('Action réservée à l\u2019administrateur.');
     return ACTIONS_ADMIN[action](actor, payload);
@@ -109,7 +117,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v3')) return;
+  if (cache.get('migre_v4')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -123,7 +131,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v3', '1', 21600);
+  cache.put('migre_v4', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -222,13 +230,17 @@ function verifierToken_(token) {
   if (!u || String(u.Actif) !== 'Oui') fail_('Compte désactivé ou introuvable.');
   return u;
 }
+// Rôles : ADMIN (zone sanitaire / niveau central), FOCAL (point focal d'une formation sanitaire : valide le rapport et gère son équipe), ACTEUR (notificateur, éventuellement rattaché à un service). 'AGENT' = ancien nom du point focal.
+function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL'; }
+function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
+function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 function publicUser_(u) {
-  return { ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: u.Role, FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
+  return { ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
 }
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v3');
+  CacheService.getScriptCache().remove('migre_v4');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -259,8 +271,10 @@ function login_(p) {
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
-  if (u.Role === 'AGENT' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
-  return { ok: true, token: creerToken_(u.ID), user: publicUser_(u), fs: fs ? publicFS_(fs) : null };
+  if (roleDe_(u) !== 'ADMIN' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
+  const svc = u.ServiceId ? serviceParId_(u.ServiceId) : null;
+  if (u.ServiceId && (!svc || String(svc.Actif) !== 'Oui')) fail_('Votre service est désactivé. Contactez le point focal.');
+  return { ok: true, token: creerToken_(u.ID), user: publicUser_(u), fs: fs ? publicFS_(fs) : null, service: svc ? publicService_(svc) : null };
 }
 
 function changePassword_(a, p) {
@@ -380,26 +394,78 @@ function setFSActif_(a, p) {
 }
 
 // ============================================================
+// SERVICES (d'une formation sanitaire : maternité, dispensaire, pédiatrie, urgences…)
+// ============================================================
+function listServices_(a, p) {
+  let l = lire_(SH.SERVICES);
+  if (a.raw.Role !== 'ADMIN') {
+    l = l.filter(x => x.FSId === a.raw.FSId);
+    if (a.role === 'ACTEUR' && a.raw.ServiceId) l = l.filter(x => x.ID === a.raw.ServiceId);
+  } else if (p.fsId) l = l.filter(x => x.FSId === p.fsId);
+  l.sort((x, y) => String(x.Nom).localeCompare(String(y.Nom)));
+  return { ok: true, services: l.map(publicService_) };
+}
+function saveService_(a, p) {
+  const fsId = a.role === 'ADMIN' ? p.fsId : a.raw.FSId;
+  if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
+  const nom = txt_(p.nom, 80);
+  if (!nom) fail_('Le nom du service est obligatoire.');
+  return avecVerrou_(() => {
+    const tous = lire_(SH.SERVICES);
+    if (tous.some(x => x.ID !== p.id && x.FSId === fsId && String(x.Nom).toUpperCase() === nom.toUpperCase())) fail_('Ce service existe déjà.');
+    if (p.id) {
+      const x = tous.find(y => y.ID === p.id);
+      if (!x || x.FSId !== fsId) fail_('Service introuvable.');
+      ecrireLigne_(SH.SERVICES, Object.assign({}, x, { Nom: nom }), x._row);
+      return { ok: true, id: x.ID };
+    }
+    const id = nouvelId_('SV');
+    ecrireLigne_(SH.SERVICES, { ID: id, FSId: fsId, Nom: nom, Actif: 'Oui', DateCreation: maintenant_() });
+    return { ok: true, id: id };
+  });
+}
+function setServiceActif_(a, p) {
+  return avecVerrou_(() => {
+    const x = lire_(SH.SERVICES).find(y => y.ID === p.id);
+    if (!x || (a.role !== 'ADMIN' && x.FSId !== a.raw.FSId)) fail_('Service introuvable.');
+    x.Actif = p.actif ? 'Oui' : 'Non';
+    ecrireLigne_(SH.SERVICES, x, x._row);
+    return { ok: true };
+  });
+}
+
+// ============================================================
 // COMPTES
 // ============================================================
-function listUsers_() {
-  const fsMap = {};
+function peutGererUser_(a, u) { return a.role === 'ADMIN' || (u.FSId === a.raw.FSId && roleDe_(u) === 'ACTEUR'); }
+
+function listUsers_(a) {
+  const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f; });
-  return { ok: true, users: lire_(SH.USERS).map(u => Object.assign(publicUser_(u), { MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '' })) };
+  lire_(SH.SERVICES).forEach(x => { svMap[x.ID] = x; });
+  let l = lire_(SH.USERS);
+  if (a.role === 'FOCAL') l = l.filter(u => peutGererUser_(a, u));
+  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
 }
 
 function saveUser_(a, p) {
-  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone), role = p.role === 'ADMIN' ? 'ADMIN' : 'AGENT';
+  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone);
+  let role = p.role === 'ADMIN' ? 'ADMIN' : p.role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL';
+  let fsId = p.fsId, serviceId = txt_(p.serviceId, 40);
+  if (a.role === 'FOCAL') { role = 'ACTEUR'; fsId = a.raw.FSId; }
   if (!nom) fail_('Le nom est obligatoire.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide (8 chiffres minimum).');
-  if (role === 'AGENT' && !fsParId_(p.fsId)) fail_('Choisissez la formation sanitaire de cet agent.');
+  if (role === 'ADMIN') { fsId = ''; serviceId = ''; }
+  else if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
+  if (role !== 'ACTEUR') serviceId = '';
+  if (serviceId) { const sv = serviceParId_(serviceId); if (!sv || sv.FSId !== fsId) fail_('Ce service n\u2019appartient pas à cette formation sanitaire.'); }
   return avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => u.ID !== p.id && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
-    const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: role === 'AGENT' ? p.fsId : '', Qualification: txt_(p.qualification, 80) };
+    const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: fsId || '', ServiceId: serviceId, Qualification: txt_(p.qualification, 80) };
     if (p.id) {
       const u = tous.find(x => x.ID === p.id);
-      if (!u) fail_('Compte introuvable.');
+      if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
       if (u.ID === a.raw.ID && role !== 'ADMIN') fail_('Vous ne pouvez pas retirer votre propre rôle d\u2019administrateur.');
       if (p.motDePasse) { motDePasseValide_(p.motDePasse); champs.Sel = Utilities.getUuid(); champs.Hash = hash_(champs.Sel, String(p.motDePasse)); champs.MotDePasse = String(p.motDePasse); }
       ecrireLigne_(SH.USERS, Object.assign({}, u, champs), u._row);
@@ -416,7 +482,7 @@ function saveUser_(a, p) {
 function setUserActif_(a, p) {
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === p.id);
-    if (!u) fail_('Compte introuvable.');
+    if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
     if (u.ID === a.raw.ID) fail_('Vous ne pouvez pas désactiver votre propre compte.');
     u.Actif = p.actif ? 'Oui' : 'Non';
     ecrireLigne_(SH.USERS, u, u._row);
@@ -427,7 +493,7 @@ function setUserActif_(a, p) {
 function deleteUser_(a, p) {
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === p.id);
-    if (!u) fail_('Compte introuvable.');
+    if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
     if (u.ID === a.raw.ID) fail_('Vous ne pouvez pas supprimer votre propre compte.');
     supprimerLigne_(SH.USERS, u._row);
     return { ok: true };
@@ -485,7 +551,7 @@ function resumeFiche_(f) {
   return o;
 }
 
-function peutVoirFiche_(a, f) { return a.raw.Role === 'ADMIN' || f.FSId === a.raw.FSId; }
+function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f); }
 
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
@@ -505,15 +571,17 @@ function saveFiche_(a, p) {
   if (json.length > 45000) fail_('La fiche est trop volumineuse.');
 
   return avecVerrou_(() => {
-    let existante = null, fs;
+    let existante = null, fs, svc = null;
     if (p.id) {
       existante = lire_(SH.FICHES).find(f => f.ID === p.id);
       if (!existante) fail_('Fiche introuvable.');
       if (!peutVoirFiche_(a, existante)) fail_('Cette fiche appartient à une autre formation sanitaire.');
       fs = fsParId_(existante.FSId);
+      svc = existante.ServiceId ? { ID: existante.ServiceId, Nom: existante.ServiceNom } : null;
     } else {
       if (a.raw.Role === 'ADMIN') fail_('Les fiches sont saisies par les agents des formations sanitaires.');
       fs = a.fs;
+      svc = a.service ? { ID: a.service.ID, Nom: a.service.Nom } : null;
     }
     if (!fs) fail_('Formation sanitaire introuvable pour ce compte.');
     const id = existante ? existante.ID : nouvelId_('F');
@@ -521,14 +589,15 @@ function saveFiche_(a, p) {
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
       FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
       CreePar: existante ? existante.CreePar : a.user.Prenom + ' ' + a.user.Nom, DateSaisie: existante ? existante.DateSaisie : maintenant_(),
-      ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: json
+      ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: json,
+      ServiceId: svc ? svc.ID : '', ServiceNom: svc ? svc.Nom : ''
     }, meta);
     if (existante && existante.Type !== p.type) fail_('Le type d\u2019une fiche ne peut pas être modifié.');
     ecrireLigne_(SH.FICHES, ligne, existante ? existante._row : 0);
     ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, data));
     // Tient à jour les rapports déjà soumis (parties automatiques)
-    rafraichirRapport_(fs.ID, sem.annee, sem.semaine);
-    if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirRapport_(fs.ID, Number(existante.Annee), Number(existante.Semaine));
+    rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
+    if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
     return { ok: true, id: id, annee: sem.annee, semaine: sem.semaine };
   });
 }
@@ -539,14 +608,20 @@ function deleteFiche_(a, p) {
     if (!f) fail_('Fiche introuvable.');
     supprimerLigne_(SH.FICHES, f._row);
     supprimerFicheDetail_(f.Type, f.ID);
-    rafraichirRapport_(f.FSId, Number(f.Annee), Number(f.Semaine));
+    rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
     return { ok: true };
   });
 }
 
 function filtrerFS_(a, p, o) {
-  if (a.raw.Role !== 'ADMIN') return o.FSId === a.raw.FSId;
+  if (a.raw.Role !== 'ADMIN') {
+    if (o.FSId !== a.raw.FSId) return false;
+    if (a.role === 'ACTEUR' && a.raw.ServiceId) return o.ServiceId === a.raw.ServiceId; // un acteur de service ne voit que son service
+    if (p.serviceId && o.ServiceId !== p.serviceId) return false;
+    return true;
+  }
   if (p.fsId && o.FSId !== p.fsId) return false;
+  if (p.serviceId && o.ServiceId !== p.serviceId) return false;
   if (p.departement && o.Departement !== p.departement) return false;
   if (p.zoneSanitaire && o.ZoneSanitaire !== p.zoneSanitaire) return false;
   if (p.commune && o.Commune !== p.commune) return false;
@@ -605,8 +680,8 @@ function agreger_(fiches) {
   return { mal: mal, dec: dec, nbFiches: nb };
 }
 
-function fichesSemaine_(fsId, annee, semaine) {
-  return lire_(SH.FICHES).filter(f => f.FSId === fsId && Number(f.Annee) === annee && Number(f.Semaine) === semaine);
+function fichesSemaine_(fsId, annee, semaine, serviceId) {
+  return lire_(SH.FICHES).filter(f => f.FSId === fsId && Number(f.Annee) === annee && Number(f.Semaine) === semaine && (!serviceId || f.ServiceId === serviceId));
 }
 
 function nombres4_(v) { const a = Array.isArray(v) ? v : []; return [0, 1, 2, 3].map(i => entier_(a[i])); }
@@ -645,7 +720,7 @@ function infoRapport_(ex) {
   return { statut: statutRapport_(ex), par: ex.SoumisPar, le: ex.DateSoumission, modifieLe: ex.DateModification, rienASignaler: ex.RienASignaler === 'Oui',
     dateValidation: valide ? (ex.DateValidation || ex.DateSoumission) : '', validateur: validateur };
 }
-function rapportId_(annee, semaine, fsId) { return annee + '-S' + semaine + '-' + fsId; }
+function rapportId_(annee, semaine, fsId, serviceId) { return annee + '-S' + semaine + '-' + fsId + (serviceId ? '-' + serviceId : ''); }
 
 function fsCible_(a, p) {
   if (a.raw.Role === 'ADMIN') { const f = fsParId_(p.fsId); if (!f) fail_('Choisissez une formation sanitaire.'); return f; }
@@ -661,29 +736,59 @@ function semaineValide_(p) {
   return { annee: annee, semaine: semaine };
 }
 
+// Contexte d'un rapport : formation sanitaire, semaine et service (vide = rapport du centre, tous services compilés)
+function serviceCible_(a, p) {
+  if (a.role === 'ACTEUR' && a.raw.ServiceId) return a.raw.ServiceId;
+  return txt_(p.serviceId, 40);
+}
+function contexte_(a, p) {
+  const fs = fsCible_(a, p), w = semaineValide_(p), serviceId = serviceCible_(a, p);
+  let service = null;
+  if (serviceId) { service = serviceParId_(serviceId); if (!service || service.FSId !== fs.ID) fail_('Service introuvable pour cette formation sanitaire.'); }
+  return { fs: fs, w: w, serviceId: serviceId, service: service };
+}
+function peutValiderRapport_(a, serviceId) {
+  if (a.role === 'ADMIN' || a.role === 'FOCAL') return true;
+  return !!serviceId && a.raw.ServiceId === serviceId; // le rapport du centre est validé par le point focal
+}
+
+// Somme des données agrégées VALIDÉES (paludisme, asthme, HTA, near miss, flambées) d'une formation sanitaire ou d'un service
+function saisieAgregats_(fsId, annee, semaine, serviceId) {
+  const t = { mal: {}, dec: { nearMiss: 0 }, fl: {}, pal: {} };
+  lire_(SH.AGREGATS).filter(r => r.FSId === fsId && Number(r.Annee) === annee && Number(r.Semaine) === semaine && r.Statut === 'Validé' && (!serviceId || r.ServiceId === serviceId)).forEach(r => {
+    let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
+    LIGNES_MANUELLES.forEach(k => { const x = (d.mal || {})[k]; if (!x) return; const c = t.mal[k] || (t.mal[k] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] }); ['S', 'D', 'C'].forEach(q => { c[q] = somme4_(c[q], nombres4_(x[q])); }); });
+    t.dec.nearMiss += entier_((d.dec || {}).nearMiss);
+    FLAMBEES.forEach(k => { t.fl[k] = (t.fl[k] || 0) + entier_((d.fl || {})[k]); });
+    Object.keys(PALU_4).forEach(k => { const x = (d.pal || {})[k] || {}; const c = t.pal[k] || (t.pal[k] = {}); PALU_4[k].forEach(q => { c[q] = somme4_(c[q] || [0, 0, 0, 0], nombres4_(x[q])); }); });
+    PALU_ENCEINTE.forEach(k => { const x = (d.pal || {})[k] || {}; const c = t.pal[k] || (t.pal[k] = { C: 0, D: 0 }); c.C += entier_(x.C); c.D += entier_(x.D); });
+  });
+  return t;
+}
+
 function reportPrefill_(a, p) {
-  const fs = fsCible_(a, p);
-  const w = semaineValide_(p);
-  const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine));
-  const ex = lire_(SH.RAPPORTS).find(r => r.ID === rapportId_(w.annee, w.semaine, fs.ID));
-  let saisie = null;
-  if (ex) { try { saisie = JSON.parse(ex.Donnees); } catch (e) {} }
+  const c = contexte_(a, p), fs = c.fs, w = c.w;
+  const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine, c.serviceId));
+  const ex = lire_(SH.RAPPORTS).find(r => r.ID === rapportId_(w.annee, w.semaine, fs.ID, c.serviceId));
   const b = bornesSemaine_(w.annee, w.semaine);
+  const agregats = lire_(SH.AGREGATS).filter(r => r.FSId === fs.ID && Number(r.Annee) === w.annee && Number(r.Semaine) === w.semaine && (!c.serviceId || r.ServiceId === c.serviceId))
+    .map(r => ({ Type: r.Type, ServiceNom: r.ServiceNom, Statut: r.Statut }));
   return {
-    ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: publicFS_(fs),
-    data: composerRapport_(agg, saisie), nbFiches: agg.nbFiches,
-    soumis: infoRapport_(ex)
+    ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: publicFS_(fs), service: c.service ? publicService_(c.service) : null,
+    data: composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId)), nbFiches: agg.nbFiches, agregats: agregats,
+    peutValider: peutValiderRapport_(a, c.serviceId), soumis: infoRapport_(ex)
   };
 }
 
+// Valide (ou enregistre en brouillon) le rapport. Son contenu est toujours recalculé : fiches + données agrégées validées.
 function saveReport_(a, p) {
-  const fs = fsCible_(a, p);
-  const w = semaineValide_(p);
+  const c = contexte_(a, p), fs = c.fs, w = c.w;
+  if (!peutValiderRapport_(a, c.serviceId)) fail_('Le rapport du centre est validé par le point focal.');
   const valider = p.statut === 'Validé';
   return avecVerrou_(() => {
-    const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine));
-    const data = composerRapport_(agg, p.data);
-    const id = rapportId_(w.annee, w.semaine, fs.ID);
+    const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine, c.serviceId));
+    const data = composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId));
+    const id = rapportId_(w.annee, w.semaine, fs.ID, c.serviceId);
     const ex = lire_(SH.RAPPORTS).find(r => r.ID === id);
     const nomAgent = (a.user.Prenom + ' ' + a.user.Nom).trim();
     const ligne = {
@@ -692,31 +797,84 @@ function saveReport_(a, p) {
       SoumisPar: ex ? ex.SoumisPar : nomAgent, DateSoumission: ex ? ex.DateSoumission : maintenant_(),
       DateModification: ex ? maintenant_() : '', Donnees: JSON.stringify(data),
       Statut: valider ? 'Validé' : 'Brouillon',
-      DateValidation: valider ? maintenant_() : '', ValidePar: valider ? nomAgent : '', ValideParId: valider ? a.raw.ID : ''
+      DateValidation: valider ? maintenant_() : '', ValidePar: valider ? nomAgent : '', ValideParId: valider ? a.raw.ID : '',
+      ServiceId: c.serviceId, ServiceNom: c.service ? c.service.Nom : ''
     };
     ecrireLigne_(SH.RAPPORTS, ligne, ex ? ex._row : 0);
     return { ok: true, id: id, data: data, statut: ligne.Statut, dateValidation: ligne.DateValidation };
   });
 }
 
-// Met à jour la partie automatique d'un rapport déjà soumis quand une fiche est ajoutée, modifiée ou supprimée.
-function rafraichirRapport_(fsId, annee, semaine) {
-  const ex = lire_(SH.RAPPORTS).find(r => r.ID === rapportId_(annee, semaine, fsId));
+// Met à jour le contenu d'un rapport déjà enregistré quand une fiche ou une donnée agrégée change.
+function rafraichirRapport_(fsId, annee, semaine, serviceId) {
+  const ex = lire_(SH.RAPPORTS).find(r => r.ID === rapportId_(annee, semaine, fsId, serviceId));
   if (!ex) return;
-  let saisie = null;
-  try { saisie = JSON.parse(ex.Donnees); } catch (e) {}
-  const agg = agreger_(fichesSemaine_(fsId, annee, semaine));
+  const agg = agreger_(fichesSemaine_(fsId, annee, semaine, serviceId));
   ex.NbFiches = agg.nbFiches;
-  ex.Donnees = JSON.stringify(composerRapport_(agg, saisie));
+  ex.Donnees = JSON.stringify(composerRapport_(agg, saisieAgregats_(fsId, annee, semaine, serviceId)));
   ex.DateModification = maintenant_();
   ecrireLigne_(SH.RAPPORTS, ex, ex._row);
 }
+// Rapport du centre (tous services compilés) + rapport du service concerné
+function rafraichirTout_(fsId, annee, semaine, serviceId) {
+  rafraichirRapport_(fsId, annee, semaine, '');
+  if (serviceId) rafraichirRapport_(fsId, annee, semaine, serviceId);
+}
 
 function listReports_(a, p) {
-  let l = lire_(SH.RAPPORTS).filter(r => filtrerFS_(a, p, r));
+  const sid = a.role === 'ACTEUR' && a.raw.ServiceId ? a.raw.ServiceId : txt_(p.serviceId, 40);
+  let l = lire_(SH.RAPPORTS).filter(r => (r.ServiceId || '') === sid && filtrerFS_(a, p, r));
   if (p.annee) l = l.filter(r => Number(r.Annee) === Number(p.annee));
   l.sort((x, y) => cleSemaine_(Number(y.Annee), Number(y.Semaine)) - cleSemaine_(Number(x.Annee), Number(x.Semaine)));
   return { ok: true, rapports: l.slice(0, 800).map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, FSId: r.FSId, FSNom: r.FSNom, Commune: r.Commune, NbFiches: r.NbFiches, RienASignaler: r.RienASignaler, SoumisPar: r.SoumisPar, DateSoumission: r.DateSoumission, Statut: statutRapport_(r), DateValidation: statutRapport_(r) === 'Validé' ? (r.DateValidation || r.DateSoumission) : '' })) };
+}
+
+// ============================================================
+// DONNÉES AGRÉGÉES (paludisme ; asthme, HTA, near miss, flambées) — saisies par les acteurs, puis validées
+// Une fois validées, elles entrent dans le rapport hebdomadaire du service et du centre.
+// ============================================================
+const TYPES_AGREGATS = ['palu', 'autres'];
+function nettoyerAgregat_(type, d) {
+  const plein = composerRapport_({ mal: {}, dec: {}, nbFiches: 0 }, d || {});
+  if (type === 'palu') return { pal: plein.pal };
+  const mal = {}; LIGNES_MANUELLES.forEach(k => { mal[k] = plein.mal[k]; });
+  return { mal: mal, dec: { nearMiss: plein.dec.nearMiss }, fl: plein.fl };
+}
+function agregatId_(annee, semaine, fsId, serviceId, type) { return 'AG-' + annee + '-S' + semaine + '-' + fsId + '-' + (serviceId || 'C') + '-' + type; }
+
+function listAgregats_(a, p) {
+  let l = lire_(SH.AGREGATS).filter(r => filtrerFS_(a, p, r));
+  if (p.annee) l = l.filter(r => Number(r.Annee) === Number(p.annee));
+  if (p.semaine) l = l.filter(r => Number(r.Semaine) === Number(p.semaine));
+  return { ok: true, agregats: l.map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, Type: r.Type, ServiceId: r.ServiceId, ServiceNom: r.ServiceNom, Statut: r.Statut, DateValidation: r.DateValidation, ValidePar: r.ValidePar })) };
+}
+
+function getAgregat_(a, p) {
+  if (TYPES_AGREGATS.indexOf(p.type) === -1) fail_('Type de données inconnu.');
+  const c = contexte_(a, p);
+  const ex = lire_(SH.AGREGATS).find(r => r.ID === agregatId_(c.w.annee, c.w.semaine, c.fs.ID, c.serviceId, p.type));
+  let data = null; if (ex) { try { data = JSON.parse(ex.Donnees); } catch (e) {} }
+  const b = bornesSemaine_(c.w.annee, c.w.semaine);
+  return { ok: true, annee: c.w.annee, semaine: c.w.semaine, debut: b.debut, fin: b.fin, type: p.type, fs: publicFS_(c.fs), service: c.service ? publicService_(c.service) : null,
+    data: nettoyerAgregat_(p.type, data), statut: ex ? ex.Statut : '', dateValidation: ex ? ex.DateValidation : '', validePar: ex ? ex.ValidePar : '', peutModifier: a.role !== 'ADMIN' };
+}
+
+function saveAgregat_(a, p) {
+  if (a.role === 'ADMIN') fail_('Les données agrégées sont saisies par les acteurs de la formation sanitaire.');
+  if (TYPES_AGREGATS.indexOf(p.type) === -1) fail_('Type de données inconnu.');
+  const c = contexte_(a, p), valider = p.statut === 'Validé';
+  return avecVerrou_(() => {
+    const id = agregatId_(c.w.annee, c.w.semaine, c.fs.ID, c.serviceId, p.type);
+    const ex = lire_(SH.AGREGATS).find(r => r.ID === id);
+    const nom = (a.user.Prenom + ' ' + a.user.Nom).trim();
+    ecrireLigne_(SH.AGREGATS, {
+      ID: id, Annee: c.w.annee, Semaine: c.w.semaine, FSId: c.fs.ID, FSNom: c.fs.Nom, ServiceId: c.serviceId, ServiceNom: c.service ? c.service.Nom : '', Type: p.type,
+      Statut: valider ? 'Validé' : 'Brouillon', SaisiPar: ex ? ex.SaisiPar : nom, DateSaisie: ex ? ex.DateSaisie : maintenant_(), DateModification: ex ? maintenant_() : '',
+      DateValidation: valider ? maintenant_() : '', ValidePar: valider ? nom : '', ValideParId: valider ? a.raw.ID : '', Donnees: JSON.stringify(nettoyerAgregat_(p.type, p.data))
+    }, ex ? ex._row : 0);
+    rafraichirTout_(c.fs.ID, c.w.annee, c.w.semaine, c.serviceId);
+    return { ok: true, id: id };
+  });
 }
 
 // ============================================================
@@ -727,7 +885,7 @@ function adminOverview_(a, p) {
   if (!w.annee || !w.semaine) fail_('Semaine épidémiologique invalide.');
   const fiches = lire_(SH.FICHES).filter(f => Number(f.Annee) === w.annee && Number(f.Semaine) === w.semaine);
   const rapports = {};
-  lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === w.annee && Number(r.Semaine) === w.semaine).forEach(r => { rapports[r.FSId] = r; });
+  lire_(SH.RAPPORTS).filter(r => !r.ServiceId && Number(r.Annee) === w.annee && Number(r.Semaine) === w.semaine).forEach(r => { rapports[r.FSId] = r; });
   const nbParFS = {};
   fiches.forEach(f => { if (f.Statut !== 'Exclu') nbParFS[f.FSId] = (nbParFS[f.FSId] || 0) + 1; });
   const lignes = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
@@ -741,7 +899,7 @@ function adminOverview_(a, p) {
 function rapportsPeriode_(a, p) {
   const annee = Number(p.annee), s1 = Number(p.semaine), s2 = Number(p.semaineFin || p.semaine);
   if (!annee || !s1 || s2 < s1) fail_('Période invalide.');
-  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && statutRapport_(r) === 'Validé' && filtrerFS_(a, p, r));
+  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && !r.ServiceId && statutRapport_(r) === 'Validé' && filtrerFS_(a, p, r));
 }
 
 function somme4_(x, y) { return [0, 1, 2, 3].map(i => (x ? x[i] : 0) + (y ? y[i] : 0)); }

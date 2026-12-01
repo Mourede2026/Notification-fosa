@@ -6,6 +6,8 @@
   let session = U.Session.get();
 
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/compte', 'Mon compte']];
   const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/fiches', 'Notifications'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
   const estAdmin = () => session && session.user.Role === 'ADMIN';
@@ -20,7 +22,7 @@
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true; btn.textContent = 'Connexion…';
-      try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value }); U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
+      try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
       catch (err) { msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
     } },
       h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
@@ -31,10 +33,10 @@
 
   // ---------------------------------------------------------------- Structure
   function structure() {
-    const nav = estAdmin() ? NAV_ADMIN : NAV_AGENT;
+    const nav = estAdmin() ? NAV_ADMIN : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     racine.innerHTML = '';
-    racine.append(h('header.entete', h('div.entete-in', h('div.marque', 'Notification des cas', h('small', estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : ''))),
+    racine.append(h('header.entete', h('div.entete-in', h('div.marque', 'Notification des cas', h('small', estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : ''))),
       h('nav', { 'aria-label': 'Navigation' }, nav.map(n => h('a', { href: n[0], 'data-r': n[0] }, n[1]))),
       h('div.moi', h('a.avatar-mini', { href: '#/compte', title: 'Mon compte', html: AVATAR_MINI }), h('span', (session.user.Prenom + ' ' + session.user.Nom).trim()), h('button', { onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter')))), contenu);
     return contenu;
@@ -48,7 +50,7 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     const page = p[0] || defaut;
-    document.querySelectorAll('.entete nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.querySelectorAll('.entete nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0);
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
@@ -62,6 +64,8 @@
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }
+      else if (page === 'equipe' && session.user.Role === 'FOCAL') { pret(); await Admin.equipe(zone); }
+      else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2]); }
       else if (page === 'fiches') { pret(); await listeFiches(zone); }
       else if (page === 'rapport') { pret(); await rapportEcran(zone, p); }
@@ -79,10 +83,10 @@
     zone.append(
       h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
         h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
-      h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', 'Rapport hebdomadaire'), h('span', 'Vérifier les cas comptés, saisir asthme, HTA, paludisme, flambées, puis valider'))),
+      h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', 'Consulter, valider et imprimer le rapport de la semaine'))),
       h('div.carte', h('h2', 'Rapports des dernières semaines'), h('div.defil', h('table.liste', h('tbody', [0, 1, 2, 3].reduce((a, i) => { a.push(a.length ? U.semainePrec(a[a.length - 1].annee, a[a.length - 1].semaine) : cur); return a; }, []).map(w => {
         const r = recus[w.annee + '-' + w.semaine], bb = U.bornes(w.annee, w.semaine);
-        return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, r ? 'Voir / modifier' : 'Remplir')));
+        return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
       }))))),
       h('div.carte', h('div.carte-tete', h('h2', 'Cas notifiés cette semaine'), h('a.btn.sec.petit', { href: '#/fiches' }, 'Toutes mes notifications')), tableauFiches(lf.fiches, false)));
   }
@@ -90,7 +94,18 @@
   // ---------------------------------------------------------------- Choix de la fiche
   function choixFiche(zone) {
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
-      h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))));
+      h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
+      h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
+      h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
+        h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA, near miss et flambées'))));
+  }
+
+  async function agregatEcran(zone, p) {
+    const type = p[1] === 'autres' ? 'autres' : 'palu', cur = U.semaineEpi(U.today());
+    const annee = +p[2] || cur.annee, semaine = +p[3] || cur.semaine;
+    zone.append(h('div.titre-page', h('div', h('h1', type === 'palu' ? 'Paludisme — données agrégées' : 'Autres maladies — données agrégées'), h('p', 'Même canevas que le rapport hebdomadaire.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
+    const z = h('div'); zone.appendChild(z);
+    await Rapport.agregat(z, { annee, semaine, type, onSemaine: w => { location.hash = '#/agregat/' + type + '/' + w.annee + '/' + w.semaine; } });
   }
 
   // ---------------------------------------------------------------- Fiche : saisie / modification
@@ -123,11 +138,12 @@
   function tableauFiches(fiches, avecFS, onSupprimer) {
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
-    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], ['']).map(t => h('th', t)))),
+    const avecSv = fiches.some(f => f.ServiceNom);
+    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
       h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—')), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
-        avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null,
+        avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
         h('td.droite', h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
   }
 
@@ -157,12 +173,16 @@
   // ---------------------------------------------------------------- Rapport hebdomadaire
   async function rapportEcran(zone, p) {
     const cur = U.semaineEpi(U.today());
-    const annee = +p[1] || cur.annee, semaine = +p[2] || cur.semaine, fsId = p[3] || undefined;
+    const annee = +p[1] || cur.annee, semaine = +p[2] || cur.semaine, fsId = p[3] && p[3] !== '_' ? p[3] : undefined, serviceId = p[4] || undefined;
     if (estAdmin() && !fsId) { location.hash = '#/suivi'; return; }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Rapport hebdomadaire'), h('p', estAdmin() ? 'Saisie ou consultation du rapport d’une formation sanitaire.' : 'Les cas notifiés par fiche sont comptés automatiquement. Complétez les autres maladies, puis soumettez.')),
+    const acteur = session.user.Role === 'ACTEUR';
+    zone.append(h('div.titre-page', h('div', h('h1', acteur ? 'Rapport du service' : 'Rapport hebdomadaire'), h('p', estAdmin() ? 'Consultation du rapport d’une formation sanitaire.' : 'Calculé à partir des fiches notifiées et des données agrégées validées. Vérifiez, validez, puis imprimez.')),
       estAdmin() ? h('a.btn.sec', { href: '#/suivi' }, 'Retour au suivi') : null));
+    let services = null;
+    if (!acteur) { try { services = (await U.appel('listServices', { fsId })).services; } catch (e) { services = null; } }
     const z = h('div'); zone.appendChild(z);
-    await Rapport.ecran(z, { annee, semaine, fsId, admin: estAdmin(), onSemaine: w => { location.hash = '#/rapport/' + w.annee + '/' + w.semaine + (fsId ? '/' + fsId : ''); } });
+    const lien = (a, s, sv) => '#/rapport/' + a + '/' + s + '/' + (fsId || '_') + (sv ? '/' + sv : '');
+    await Rapport.ecran(z, { annee, semaine, fsId, serviceId, services, onSemaine: w => { location.hash = lien(w.annee, w.semaine, serviceId); }, onService: sv => { location.hash = lien(annee, semaine, sv); } });
   }
 
   // ---------------------------------------------------------------- Mon compte
@@ -239,7 +259,7 @@
     session = U.Session.get();
     if (!session) return ecranConnexion();
     structure(); route();
-    try { const r = await U.appel('me'); U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
+    try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
   window.addEventListener('hashchange', route);
   demarrer();

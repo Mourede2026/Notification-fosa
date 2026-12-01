@@ -79,7 +79,7 @@ const Admin = (function () {
       corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Secteur', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
         h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Secteur), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
           h('td', f.Actif === 'Oui' ? h('span.badge.vert', 'Active') : h('span.badge', 'Désactivée')),
-          h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier'), ' ',
+          h('td.droite', h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
         : h('div.carte.vide', fsListe.length ? 'Aucun résultat.' : 'Aucune formation sanitaire. Ajoutez-en une ou importez une liste.'));
       compte.textContent = l.length + ' formation(s) sanitaire(s)';
@@ -137,10 +137,43 @@ const Admin = (function () {
   }
 
   // ------------------------------------------------------------------ Comptes
-  async function comptes(zone) {
-    const [{ users }, fsListe] = await Promise.all([U.appel('listUsers', {}), chargerFS()]);
+  // Services d'une formation sanitaire (maternité, dispensaire, pédiatrie…)
+  function servicesBloc(fsId, nomFs) {
+    const cont = h('div.carte');
+    async function dessiner() {
+      const { services } = await U.appel('listServices', { fsId });
+      let nom = '';
+      const champ = h('input', { type: 'text', placeholder: 'Nouveau service (ex. Maternité, Dispensaire, Pédiatrie)', oninput: e => { nom = e.target.value; } });
+      const ajouter = async () => { try { await U.appel('saveService', { fsId, nom }); dessiner(); } catch (e) { U.toast(e.message, true); } };
+      cont.innerHTML = '';
+      cont.append(h('h2', 'Services' + (nomFs ? ' — ' + nomFs : '')),
+        h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le point focal voit tous les services et valide le rapport du centre.'),
+        h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
+        services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
+          h('td.droite', h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
+              fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => { try { await U.appel('saveService', { id: sv.ID, fsId, nom: n }); fermer(); dessiner(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')]); } }, 'Renommer'), ' ',
+            h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setServiceActif', { id: sv.ID, actif: sv.Actif !== 'Oui' }); dessiner(); } catch (e) { U.toast(e.message, true); } } }, sv.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
+          : h('p.muet', 'Aucun service : les acteurs voient alors les données du centre entier.'));
+    }
+    dessiner().catch(e => { cont.innerHTML = ''; cont.append(h('div.alerte.rouge', e.message)); });
+    return cont;
+  }
+
+  // Page du point focal : services et acteurs de son centre
+  async function equipe(zone) {
+    const fs = U.Session.get().fs || {};
+    zone.innerHTML = '';
+    const c = h('div');
+    zone.append(h('div.titre-page', h('div', h('h1', 'Mon équipe'), h('p', 'Créez les services de votre centre et les comptes des acteurs qui notifient. Vous validez le rapport hebdomadaire du centre.'))), servicesBloc(fs.ID, fs.Nom), h('div', { style: 'height:16px' }), c);
+    await comptes(c, { focal: true });
+  }
+
+  async function comptes(zone, opt) {
+    const focal = !!(opt && opt.focal);
+    const [{ users }, fsListe] = await Promise.all([U.appel('listUsers', {}), focal ? Promise.resolve([]) : chargerFS()]);
     const moi = U.Session.get().user;
-    // Mot de passe visible par l'administrateur (aussi dans la colonne MotDePasse du Google Sheet)
+    const NOM_ROLE = { ADMIN: 'Administrateur', FOCAL: 'Point focal', ACTEUR: 'Acteur' };
+    // Mot de passe visible (aussi dans la colonne MotDePasse du Google Sheet)
     function motDePasse(u) {
       if (!u.MotDePasse) return h('span.muet.petit', 'Non enregistré — définir un nouveau');
       const cache = h('code.mdp', '••••••••');
@@ -149,34 +182,43 @@ const Admin = (function () {
         ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(u.MotDePasse); U.toast('Mot de passe copié.'); } catch (e) { U.toast(u.MotDePasse); } } }, 'Copier'));
     }
     function modifier(u) {
-      const e = Object.assign({ Nom: '', Prenom: '', Telephone: '', Role: 'AGENT', FSId: '', Qualification: '' }, u || {});
+      const e = Object.assign({ Nom: '', Prenom: '', Telephone: '', Role: focal ? 'ACTEUR' : 'FOCAL', FSId: focal ? (moi.FSId || '') : '', ServiceId: '', Qualification: '' }, u || {});
       let mdp = '';
       const champ = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: e[k], oninput: ev => { e[k] = ev.target.value; } }));
-      const fsSel = h('select', { onchange: ev => { e.FSId = ev.target.value; } }, h('option', { value: '' }, '— Choisir —'),
+      const svSel = h('select', { onchange: ev => { e.ServiceId = ev.target.value; } });
+      const blocSv = h('div.champ.w2', h('label', 'Service (l’acteur ne verra que les données de ce service)'), svSel);
+      async function chargerServices() {
+        svSel.innerHTML = ''; svSel.appendChild(h('option', { value: '' }, '— Aucun : tout le centre —'));
+        if (!e.FSId) return;
+        try { const r = await U.appel('listServices', { fsId: e.FSId }); r.services.filter(x => x.Actif === 'Oui' || x.ID === e.ServiceId).forEach(x => svSel.appendChild(h('option', { value: x.ID, selected: x.ID === e.ServiceId }, x.Nom))); } catch (x) { U.toast(x.message, true); }
+      }
+      const fsSel = h('select', { onchange: ev => { e.FSId = ev.target.value; e.ServiceId = ''; chargerServices(); } }, h('option', { value: '' }, '— Choisir —'),
         fsListe.filter(f => f.Actif === 'Oui' || f.ID === e.FSId).sort((a, b) => a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom)).map(f => h('option', { value: f.ID, selected: f.ID === e.FSId }, f.Commune + ' — ' + f.Nom)));
       const blocFs = h('div.champ.w2', h('label', 'Formation sanitaire *'), fsSel);
-      const role = h('select', { onchange: ev => { e.Role = ev.target.value; blocFs.hidden = e.Role !== 'AGENT'; } },
-        h('option', { value: 'AGENT', selected: e.Role === 'AGENT' }, 'Agent d’une formation sanitaire'), h('option', { value: 'ADMIN', selected: e.Role === 'ADMIN' }, 'Administrateur'));
-      blocFs.hidden = e.Role !== 'AGENT';
+      const afficher = () => { blocFs.hidden = focal || e.Role === 'ADMIN'; blocSv.hidden = e.Role !== 'ACTEUR'; };
+      const role = h('select', { onchange: ev => { e.Role = ev.target.value; afficher(); } },
+        ['FOCAL', 'ACTEUR', 'ADMIN'].map(r => h('option', { value: r, selected: e.Role === r }, r === 'FOCAL' ? 'Point focal d’une formation sanitaire (valide le rapport)' : r === 'ACTEUR' ? 'Acteur / notificateur (service ou centre)' : 'Administrateur')));
+      afficher(); chargerServices();
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
       U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'),
-        h('div.champ.w2', h('label', 'Rôle'), role), blocFs,
+        focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Mot de passe (modifiable)' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
-          h('span.note', 'Communiquez-le à l’agent : il pourra le changer dans « Mon compte ».'))),
+          h('span.note', 'Communiquez-le à la personne : elle pourra le changer dans « Mon compte ».'))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, fsId: e.FSId, qualification: e.Qualification, motDePasse: mdp });
-          fermer(); U.toast(mdp ? 'Compte enregistré. Mot de passe : ' + mdp : 'Compte enregistré.'); comptes(zone); } catch (x) { U.toast(x.message, true); }
+        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, motDePasse: mdp });
+          fermer(); U.toast(mdp ? 'Compte enregistré. Mot de passe : ' + mdp : 'Compte enregistré.'); comptes(zone, opt); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer')]);
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Comptes'), h('p', 'Chaque agent se connecte avec son numéro de téléphone et son mot de passe.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
-      users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Mot de passe', 'Rôle', 'Formation sanitaire', 'État', ''].map(t => h('th', t)))),
-        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', u.Role === 'ADMIN' ? h('span.badge.bleu', 'Administrateur') : h('span.badge', 'Agent')), h('td', u.FSNom ? u.FSNom + ' (' + u.Commune + ')' : '—'),
+    zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Chaque personne se connecte avec son numéro de téléphone et son mot de passe.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
+      users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),
+        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), NOM_ROLE[u.Role] || u.Role)),
+          h('td', focal ? (u.ServiceNom || 'Tout le centre') : (u.FSNom ? u.FSNom + ' (' + u.Commune + ')' + (u.ServiceNom ? ' — ' + u.ServiceNom : '') : '—')),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',
-            u.ID === moi.ID ? null : [h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setUserActif', { id: u.ID, actif: u.Actif !== 'Oui' }); comptes(zone); } catch (e) { U.toast(e.message, true); } } }, u.Actif === 'Oui' ? 'Désactiver' : 'Réactiver'), ' ',
-              h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Supprimer définitivement le compte de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Supprimer', true)) { try { await U.appel('deleteUser', { id: u.ID }); comptes(zone); } catch (e) { U.toast(e.message, true); } } } }, 'Supprimer')])))))) : h('div.carte.vide', 'Aucun compte.'));
+            u.ID === moi.ID ? null : [h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setUserActif', { id: u.ID, actif: u.Actif !== 'Oui' }); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } }, u.Actif === 'Oui' ? 'Désactiver' : 'Réactiver'), ' ',
+              h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Supprimer définitivement le compte de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Supprimer', true)) { try { await U.appel('deleteUser', { id: u.ID }); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } } }, 'Supprimer')])))))) : h('div.carte.vide', 'Aucun compte.'));
   }
 
   // ------------------------------------------------------------------ Synthèse
@@ -214,5 +256,5 @@ const Admin = (function () {
     charger();
   }
 
-  return { suivi, formationsSanitaires, comptes, synthese, selecteurSemaine, filtres };
+  return { suivi, formationsSanitaires, comptes, equipe, synthese, selecteurSemaine, filtres };
 })();
