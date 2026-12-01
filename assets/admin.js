@@ -1,0 +1,209 @@
+/* Espace administrateur : suivi des rapports, formations sanitaires, comptes, synthèse. */
+const Admin = (function () {
+  'use strict';
+  const { h } = U;
+
+  function selecteurSemaine(etat, onChange) {
+    const cur = U.semaineEpi(U.today());
+    const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; if (etat.semaine > U.nbSemaines(etat.annee)) etat.semaine = U.nbSemaines(etat.annee); remplir(); onChange(); } },
+      [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: a === etat.annee }, a)));
+    const sem = h('select', { 'aria-label': 'Semaine', onchange: e => { etat.semaine = +e.target.value; onChange(); } });
+    function remplir() {
+      sem.innerHTML = '';
+      const max = etat.annee === cur.annee ? cur.semaine : U.nbSemaines(etat.annee);
+      for (let s = max; s >= 1; s--) { const b = U.bornes(etat.annee, s); sem.appendChild(h('option', { value: s, selected: s === etat.semaine }, 'S' + s + ' (' + U.dateCourte(b.debut) + ' → ' + U.dateCourte(b.fin) + ')')); }
+      if (etat.semaine > max) etat.semaine = max;
+    }
+    remplir();
+    return h('div.barre', an, sem);
+  }
+
+  // Filtres département / zone / commune alimentés par la liste des formations sanitaires
+  function filtres(fsListe, etat, onChange) {
+    const dep = h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; etat.zoneSanitaire = ''; etat.commune = ''; refaire(); onChange(); } });
+    const zs = h('select', { 'aria-label': 'Zone sanitaire', onchange: e => { etat.zoneSanitaire = e.target.value; etat.commune = ''; refaire(); onChange(); } });
+    const com = h('select', { 'aria-label': 'Commune', onchange: e => { etat.commune = e.target.value; onChange(); } });
+    const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i).sort((x, y) => x.localeCompare(y));
+    function opts(sel, vals, tous, courant) { sel.innerHTML = ''; sel.appendChild(h('option', { value: '' }, tous)); vals.forEach(v => sel.appendChild(h('option', { value: v, selected: v === courant }, v))); }
+    function refaire() {
+      let l = fsListe; opts(dep, uniq(l.map(f => f.Departement)), 'Tous les départements', etat.departement || '');
+      if (etat.departement) l = l.filter(f => f.Departement === etat.departement);
+      opts(zs, uniq(l.map(f => f.ZoneSanitaire)), 'Toutes les zones', etat.zoneSanitaire || '');
+      if (etat.zoneSanitaire) l = l.filter(f => f.ZoneSanitaire === etat.zoneSanitaire);
+      opts(com, uniq(l.map(f => f.Commune)), 'Toutes les communes', etat.commune || '');
+    }
+    refaire();
+    return h('div.barre', dep, zs, com);
+  }
+
+  const chargerFS = async () => (await U.appel('listFS', {})).fs;
+
+  // ------------------------------------------------------------------ Suivi hebdomadaire
+  async function suivi(zone, ouvrirRapport) {
+    zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
+    const fsListe = await chargerFS();
+    const cur = U.semaineEpi(U.today());
+    const etat = window.__suivi || (window.__suivi = { annee: cur.annee, semaine: cur.semaine, departement: '', zoneSanitaire: '', commune: '' });
+    const corps = h('div');
+    async function charger() {
+      corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
+      let r; try { r = await U.appel('adminOverview', etat); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      const pct = r.totaux.fs ? Math.round(100 * r.totaux.soumis / r.totaux.fs) : 0;
+      const lignes = r.lignes.slice().sort((a, b) => (a.Soumis - b.Soumis) || a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom));
+      corps.innerHTML = '';
+      corps.append(
+        h('div.compteurs', h('div.compteur', h('b', r.totaux.soumis + ' / ' + r.totaux.fs), h('span', 'rapports reçus (' + pct + ' %)')), h('div.compteur', h('b', r.totaux.fs - r.totaux.soumis), h('span', 'rapports manquants')), h('div.compteur', h('b', r.totaux.fiches), h('span', 'cas notifiés par fiche'))),
+        h('div.progres', { style: 'margin-bottom:14px' }, h('i', { style: 'width:' + pct + '%' })),
+        r.lignes.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Commune', 'Zone sanitaire', 'Cas notifiés', 'Rapport', ''].map(t => h('th' + (t === 'Cas notifiés' ? '.num' : ''), t)))),
+          h('tbody', lignes.map(l => h('tr', h('td', h('b', l.Nom)), h('td', l.Commune), h('td', l.ZoneSanitaire), h('td.num', l.NbFiches),
+            h('td', l.Soumis ? h('span.badge.vert', l.RienASignaler ? 'Rien à signaler' : 'Reçu le ' + U.fmtDate(l.DateSoumission)) : h('span.badge.rouge', 'Manquant')),
+            h('td.droite', h('button.btn.sec.petit', { onclick: () => ouvrirRapport(l.FSId, etat.annee, etat.semaine) }, l.Soumis ? 'Voir' : 'Saisir'))))))) : h('div.carte.vide', 'Aucune formation sanitaire active dans ce périmètre. Ajoutez-en dans « Formations sanitaires ».'),
+        h('p.petit.muet', { style: 'margin-top:10px' }, h('button.btn.sec.petit', { onclick: () => U.telecharger('suivi_S' + etat.semaine + '_' + etat.annee + '.csv', U.csv([['Formation sanitaire', 'Département', 'Zone sanitaire', 'Commune', 'Cas notifiés', 'Rapport', 'Date']].concat(lignes.map(l => [l.Nom, l.Departement, l.ZoneSanitaire, l.Commune, l.NbFiches, l.Soumis ? (l.RienASignaler ? 'Rien à signaler' : 'Reçu') : 'Manquant', l.DateSoumission])))) }, 'Exporter (CSV)')));
+    }
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Suivi hebdomadaire'), h('p', 'Quelles formations sanitaires ont transmis leur rapport.'))),
+      h('div.barre', { style: 'margin-bottom:14px' }, selecteurSemaine(etat, charger), filtres(fsListe, etat, charger)), corps);
+    charger();
+  }
+
+  // ------------------------------------------------------------------ Formations sanitaires
+  async function formationsSanitaires(zone) {
+    const fsListe = await chargerFS();
+    const etat = { departement: '', zoneSanitaire: '', commune: '', q: '' };
+    const corps = h('div');
+    function dessiner() {
+      const q = U.norm(etat.q);
+      const l = fsListe.filter(f => (!etat.departement || f.Departement === etat.departement) && (!etat.zoneSanitaire || f.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || f.Commune === etat.commune) && (!q || U.norm(f.Nom).indexOf(q) !== -1))
+        .sort((a, b) => a.Departement.localeCompare(b.Departement) || a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom));
+      corps.innerHTML = '';
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Secteur', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
+        h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Secteur), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
+          h('td', f.Actif === 'Oui' ? h('span.badge.vert', 'Active') : h('span.badge', 'Désactivée')),
+          h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier'), ' ',
+            h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
+        : h('div.carte.vide', fsListe.length ? 'Aucun résultat.' : 'Aucune formation sanitaire. Ajoutez-en une ou importez une liste.'));
+      compte.textContent = l.length + ' formation(s) sanitaire(s)';
+    }
+    const compte = h('span.muet.petit');
+    function modifier(f) {
+      const e = Object.assign({ Departement: '', ZoneSanitaire: '', Commune: '', Nom: '', Type: APP.TYPES_FS[0], Secteur: 'Public' }, f || {});
+      const dep = h('select', { onchange: () => { e.Departement = dep.value; e.Commune = ''; coms(); } }, h('option', { value: '' }, '— Choisir —'), GEO_BENIN.map(d => h('option', { value: d.d, selected: d.d === e.Departement }, d.d)));
+      const com = h('select', { onchange: () => { e.Commune = com.value; } });
+      function coms() { const d = GEO_BENIN.find(x => x.d === e.Departement); com.innerHTML = ''; com.appendChild(h('option', { value: '' }, '— Choisir —')); (d ? d.c : []).forEach(c => com.appendChild(h('option', { value: c, selected: c === e.Commune }, c))); }
+      coms();
+      const zs = h('input', { type: 'text', list: 'zs-liste', value: e.ZoneSanitaire, oninput: () => { e.ZoneSanitaire = zs.value; } });
+      const nom = h('input', { type: 'text', value: e.Nom, oninput: () => { e.Nom = nom.value; } });
+      const typ = h('select', { onchange: () => { e.Type = typ.value; } }, APP.TYPES_FS.map(t => h('option', { value: t, selected: t === e.Type }, t)));
+      const sect = h('select', { onchange: () => { e.Secteur = sect.value; } }, APP.SECTEURS.map(t => h('option', { value: t, selected: t === e.Secteur }, t)));
+      const liste = h('datalist', { id: 'zs-liste' }, [...new Set(fsListe.map(x => x.ZoneSanitaire).filter(Boolean))].sort().map(z => h('option', { value: z })));
+      U.modale(f ? 'Modifier la formation sanitaire' : 'Nouvelle formation sanitaire', h('div.grille', { style: 'grid-template-columns:1fr 1fr' },
+        h('div.champ', h('label', 'Département *'), dep), h('div.champ', h('label', 'Commune *'), com), h('div.champ.w2', h('label', 'Zone sanitaire'), zs, liste), h('div.champ.w2', h('label', 'Nom de la formation sanitaire *'), nom),
+        h('div.champ', h('label', 'Type'), typ), h('div.champ', h('label', 'Secteur'), sect)),
+      fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
+        try { await U.appel('saveFS', { id: f && f.ID, departement: e.Departement, zoneSanitaire: e.ZoneSanitaire, commune: e.Commune, nom: e.Nom, type: e.Type, secteur: e.Secteur }); fermer(); U.toast('Formation sanitaire enregistrée.'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
+      } }, 'Enregistrer')]);
+    }
+    function importer() {
+      const zoneTexte = h('textarea', { rows: 8, placeholder: 'Département;Zone sanitaire;Commune;Formation sanitaire;Type;Secteur\nBORGOU;Parakou-N’Dali;Parakou;CS Banikanni;Centre de santé;Public', style: 'font-family:monospace;font-size:.85rem' });
+      const apercu = h('div.petit');
+      let lignes = [];
+      const fichier = h('input', { type: 'file', accept: '.csv,.txt,.tsv', onchange: async e => { if (e.target.files[0]) { zoneTexte.value = await e.target.files[0].text(); analyser(); } } });
+      function analyser() {
+        lignes = []; const erreurs = [];
+        const brut = zoneTexte.value.replace(/^\ufeff/, '').split(/\r?\n/).filter(x => x.trim());
+        brut.forEach((ligne, i) => {
+          const c = ligne.split(ligne.indexOf(';') !== -1 ? ';' : ligne.indexOf('\t') !== -1 ? '\t' : ',').map(x => x.trim().replace(/^"|"$/g, ''));
+          if (i === 0 && /^d[ée]partement$/i.test(c[0])) return;
+          const dep = GEO_BENIN.find(d => U.norm(d.d) === U.norm(c[0]));
+          if (!dep) { erreurs.push('Ligne ' + (i + 1) + ' : département « ' + c[0] + ' » inconnu'); return; }
+          const com = dep.c.find(x => U.norm(x) === U.norm(c[2]));
+          if (!com) { erreurs.push('Ligne ' + (i + 1) + ' : commune « ' + c[2] + ' » absente du département ' + dep.d); return; }
+          if (!c[3]) { erreurs.push('Ligne ' + (i + 1) + ' : nom de la formation sanitaire manquant'); return; }
+          lignes.push({ departement: dep.d, zoneSanitaire: c[1] || '', commune: com, nom: c[3], type: c[4] || '', secteur: c[5] || '' });
+        });
+        apercu.innerHTML = ''; apercu.append(h('p', h('b', lignes.length + ' ligne(s) valide(s)'), erreurs.length ? ' · ' + erreurs.length + ' à corriger' : ''), erreurs.length ? h('ul', { style: 'color:var(--rouge);max-height:120px;overflow:auto' }, erreurs.slice(0, 20).map(x => h('li', x))) : null);
+      }
+      zoneTexte.addEventListener('input', analyser);
+      U.modale('Importer des formations sanitaires', h('div', h('p.note', 'Collez la liste (copiée depuis Excel) ou choisissez un fichier CSV. Colonnes : Département ; Zone sanitaire ; Commune ; Formation sanitaire ; Type ; Secteur. Les doublons sont ignorés.'), fichier, zoneTexte, apercu),
+        fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
+          if (!lignes.length) return U.toast('Aucune ligne valide à importer.', true);
+          try { const r = await U.appel('importFS', { rows: lignes }); fermer(); U.toast(r.ajoutes + ' ajoutée(s), ' + r.ignores + ' déjà existante(s).'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
+        } }, 'Importer')]);
+    }
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', 'Paramétrez les centres de santé de chaque commune.')), h('div.barre', h('button.btn.sec', { onclick: importer }, 'Importer une liste'), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter'))),
+      h('div.barre', { style: 'margin-bottom:12px' }, filtres(fsListe, etat, dessiner), h('input', { type: 'search', placeholder: 'Rechercher un nom…', style: 'max-width:220px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
+    dessiner();
+  }
+
+  // ------------------------------------------------------------------ Comptes
+  async function comptes(zone) {
+    const [{ users }, fsListe] = await Promise.all([U.appel('listUsers', {}), chargerFS()]);
+    const moi = U.Session.get().user;
+    function modifier(u) {
+      const e = Object.assign({ Nom: '', Prenom: '', Telephone: '', Role: 'AGENT', FSId: '', Qualification: '' }, u || {});
+      let mdp = '';
+      const champ = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: e[k], oninput: ev => { e[k] = ev.target.value; } }));
+      const fsSel = h('select', { onchange: ev => { e.FSId = ev.target.value; } }, h('option', { value: '' }, '— Choisir —'),
+        fsListe.filter(f => f.Actif === 'Oui' || f.ID === e.FSId).sort((a, b) => a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom)).map(f => h('option', { value: f.ID, selected: f.ID === e.FSId }, f.Commune + ' — ' + f.Nom)));
+      const blocFs = h('div.champ.w2', h('label', 'Formation sanitaire *'), fsSel);
+      const role = h('select', { onchange: ev => { e.Role = ev.target.value; blocFs.hidden = e.Role !== 'AGENT'; } },
+        h('option', { value: 'AGENT', selected: e.Role === 'AGENT' }, 'Agent d’une formation sanitaire'), h('option', { value: 'ADMIN', selected: e.Role === 'ADMIN' }, 'Administrateur'));
+      blocFs.hidden = e.Role !== 'AGENT';
+      const pw = h('input', { type: 'text', autocomplete: 'off', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
+      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'),
+        h('div.champ.w2', h('label', 'Rôle'), role), blocFs,
+        h('div.champ.w2', h('label', u ? 'Nouveau mot de passe' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
+          h('span.note', 'Communiquez-le à l’agent : il pourra le changer dans « Mon compte ».'))),
+      fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
+        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, fsId: e.FSId, qualification: e.Qualification, motDePasse: mdp });
+          fermer(); U.toast(mdp ? 'Compte enregistré. Mot de passe : ' + mdp : 'Compte enregistré.'); comptes(zone); } catch (x) { U.toast(x.message, true); }
+      } }, 'Enregistrer')]);
+    }
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Comptes'), h('p', 'Chaque agent se connecte avec son numéro de téléphone et son mot de passe.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
+      users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Rôle', 'Formation sanitaire', 'État', ''].map(t => h('th', t)))),
+        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', u.Role === 'ADMIN' ? h('span.badge.bleu', 'Administrateur') : h('span.badge', 'Agent')), h('td', u.FSNom ? u.FSNom + ' (' + u.Commune + ')' : '—'),
+          h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', 'Désactivé')),
+          h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',
+            u.ID === moi.ID ? null : [h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setUserActif', { id: u.ID, actif: u.Actif !== 'Oui' }); comptes(zone); } catch (e) { U.toast(e.message, true); } } }, u.Actif === 'Oui' ? 'Désactiver' : 'Réactiver'), ' ',
+              h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Supprimer définitivement le compte de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Supprimer', true)) { try { await U.appel('deleteUser', { id: u.ID }); comptes(zone); } catch (e) { U.toast(e.message, true); } } } }, 'Supprimer')])))))) : h('div.carte.vide', 'Aucun compte.'));
+  }
+
+  // ------------------------------------------------------------------ Synthèse
+  async function synthese(zone) {
+    const fsListe = await chargerFS();
+    const cur = U.semaineEpi(U.today());
+    const etat = { annee: cur.annee, semaine: cur.semaine, semaineFin: cur.semaine, departement: '', zoneSanitaire: '', commune: '' };
+    const corps = h('div');
+    const debut = h('select', { 'aria-label': 'Première semaine', onchange: e => { etat.semaine = +e.target.value; if (etat.semaineFin < etat.semaine) { etat.semaineFin = etat.semaine; fin.value = etat.semaine; } charger(); } });
+    const fin = h('select', { 'aria-label': 'Dernière semaine', onchange: e => { etat.semaineFin = +e.target.value; if (etat.semaine > etat.semaineFin) { etat.semaine = etat.semaineFin; debut.value = etat.semaine; } charger(); } });
+    const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; semaines(); charger(); } }, [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: a === etat.annee }, a)));
+    function semaines() {
+      const max = etat.annee === cur.annee ? cur.semaine : U.nbSemaines(etat.annee);
+      [debut, fin].forEach(s => { s.innerHTML = ''; for (let i = 1; i <= max; i++) s.appendChild(h('option', { value: i }, 'S' + i)); });
+      etat.semaine = Math.min(etat.semaine, max); etat.semaineFin = Math.min(etat.semaineFin, max); debut.value = etat.semaine; fin.value = etat.semaineFin;
+    }
+    semaines();
+    async function charger() {
+      corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Calcul…'));
+      let r; try { r = await U.appel('synthese', etat); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      const d = Rapport.normaliser(r.data);
+      corps.innerHTML = '';
+      corps.append(h('div.compteurs', h('div.compteur', h('b', r.rapports), h('span', 'rapports pris en compte')), h('div.compteur', h('b', r.fsActives), h('span', 'formations sanitaires actives'))),
+        Rapport.vue(d, false).el,
+        h('div.barre', { style: 'margin-top:14px' }, h('button.btn.sec', { onclick: async () => {
+          try { const x = await U.appel('exportRapports', etat); const G = FicheSchemas.REPORT.groupes;
+            const ent = ['Année', 'Semaine', 'Département', 'Zone sanitaire', 'Commune', 'Formation sanitaire', 'Maladie'];
+            ['Suspects', 'Décès', 'Confirmés'].forEach(c => G.forEach(g => ent.push(c + ' ' + g)));
+            U.telecharger('rapports_S' + etat.semaine + '-S' + etat.semaineFin + '_' + etat.annee + '.csv', U.csv([ent].concat(x.lignes.map(l => [l.Annee, l.Semaine, l.Departement, l.ZoneSanitaire, l.Commune, l.FS, l.Maladie].concat(l.S, l.D, l.C)))));
+          } catch (e) { U.toast(e.message, true); } } }, 'Exporter les lignes (CSV pour Excel)')));
+    }
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Synthèse des rapports'), h('p', 'Total des rapports hebdomadaires sur une période et un territoire.'))),
+      h('div.barre', { style: 'margin-bottom:14px' }, an, h('span.muet', 'de'), debut, h('span.muet', 'à'), fin, filtres(fsListe, etat, charger)), corps);
+    charger();
+  }
+
+  return { suivi, formationsSanitaires, comptes, synthese, selecteurSemaine, filtres };
+})();

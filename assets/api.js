@@ -1,0 +1,111 @@
+/* Outils communs : appel de l'API, session, dates, petit constructeur HTML. */
+const U = (function () {
+  'use strict';
+  const CLE = 'notif_session';
+  const Session = {
+    set(token, user, fs) { localStorage.setItem(CLE, JSON.stringify({ token, user, fs })); },
+    get() { try { return JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { return null; } },
+    clear() { localStorage.removeItem(CLE); }
+  };
+
+  async function appel(action, payload) {
+    const url = window.APP.API_URL;
+    if (!url || url.indexOf('COLLER_ICI') === 0) throw new Error('L’adresse du serveur n’est pas configurée (assets/config.js).');
+    const s = Session.get();
+    let rep;
+    try {
+      rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token: s && s.token }) });
+    } catch (e) { throw new Error('Connexion au serveur impossible. Vérifiez votre connexion internet.'); }
+    let data;
+    try { data = await rep.json(); } catch (e) { throw new Error('Réponse du serveur invalide.'); }
+    if (!data || data.ok !== true) {
+      const msg = (data && data.error) || 'Erreur inconnue.';
+      if (/Session (expirée|invalide)|Compte désactivé/.test(msg) && action !== 'login') { Session.clear(); location.hash = ''; location.reload(); }
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  // Constructeur HTML : h('div.classe#id', { attr: valeur, onclick: fn }, enfants…)
+  function h(sel, attrs, ...enfants) {
+    const m = /^([a-z0-9]+)((?:[.#][\w-]+)*)$/i.exec(sel);
+    const el = document.createElement(m[1]);
+    (m[2].match(/[.#][\w-]+/g) || []).forEach(t => { if (t[0] === '.') el.classList.add(t.slice(1)); else el.id = t.slice(1); });
+    if (attrs && (typeof attrs !== 'object' || attrs.nodeType || Array.isArray(attrs))) { enfants.unshift(attrs); attrs = null; }
+    Object.keys(attrs || {}).forEach(k => {
+      const v = attrs[k];
+      if (v === undefined || v === null || v === false) return;
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked' || k === 'selected' || k === 'disabled' || k === 'hidden' || k === 'open') el[k] = !!v;
+      else if (k === 'html') el.innerHTML = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    (function ajoute(l) { l.forEach(c => { if (Array.isArray(c)) return ajoute(c); if (c === null || c === undefined || c === false) return; el.appendChild(c.nodeType ? c : document.createTextNode(String(c))); }); })(enfants);
+    return el;
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const today = () => dateStr(new Date());
+  function fmtDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || '');
+  }
+  const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  function dateCourte(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] : ''; }
+  function dateLongue(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] + ' ' + m[1] : ''; }
+
+  // Semaine ISO (lundi → dimanche) — identique au backend
+  function semaineEpi(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return null;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    const jour = (d.getUTCDay() + 6) % 7, jeudi = new Date(d.getTime() + (3 - jour) * 864e5), annee = jeudi.getUTCFullYear();
+    return { annee, semaine: 1 + Math.floor(((jeudi - new Date(Date.UTC(annee, 0, 1))) / 864e5) / 7) };
+  }
+  function bornes(annee, semaine) {
+    const jan4 = new Date(Date.UTC(annee, 0, 4)), l1 = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 864e5), d = new Date(l1.getTime() + (semaine - 1) * 7 * 864e5);
+    return { debut: d.toISOString().slice(0, 10), fin: new Date(d.getTime() + 6 * 864e5).toISOString().slice(0, 10) };
+  }
+  function nbSemaines(annee) { return semaineEpi(annee + '-12-28').semaine; }
+  function semainePrec(a, s) { return s > 1 ? { annee: a, semaine: s - 1 } : { annee: a - 1, semaine: nbSemaines(a - 1) }; }
+  function semaineSuiv(a, s) { return s < nbSemaines(a) ? { annee: a, semaine: s + 1 } : { annee: a + 1, semaine: 1 }; }
+
+  let tToast;
+  function toast(msg, erreur) {
+    let t = document.getElementById('toast');
+    if (!t) { t = h('div.toast', { id: 'toast', role: 'status' }); document.body.appendChild(t); }
+    t.textContent = msg; t.className = 'toast' + (erreur ? ' erreur' : ''); t.hidden = false;
+    clearTimeout(tToast); tToast = setTimeout(() => { t.hidden = true; }, erreur ? 6000 : 3200);
+  }
+
+  function modale(titre, contenu, boutons) {
+    const voile = h('div.voile', { role: 'dialog', 'aria-modal': 'true', onmousedown: e => { if (e.target === voile) fermer(); } },
+      h('div.modale', h('h2', titre), contenu, boutons ? h('div.pied', boutons(() => fermer())) : null));
+    function fermer() { voile.remove(); }
+    document.body.appendChild(voile);
+    const premier = voile.querySelector('input,select,textarea,button'); if (premier) premier.focus();
+    return { fermer };
+  }
+  function confirmer(msg, libelle, danger) {
+    return new Promise(res => {
+      modale('Confirmation', h('p', msg), fermer => [
+        h('button.btn.sec', { onclick: () => { fermer(); res(false); } }, 'Annuler'),
+        h('button.btn' + (danger ? '.danger' : ''), { onclick: () => { fermer(); res(true); } }, libelle || 'Confirmer')]);
+    });
+  }
+
+  function csv(lignes) {
+    const e = v => { v = String(v === undefined || v === null ? '' : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return '\ufeff' + lignes.map(l => l.map(e).join(';')).join('\r\n');
+  }
+  function telecharger(nom, texte) {
+    const a = h('a', { href: URL.createObjectURL(new Blob([texte], { type: 'text/csv;charset=utf-8' })), download: nom });
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
+  const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
+
+  return { Session, appel, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
+})();
