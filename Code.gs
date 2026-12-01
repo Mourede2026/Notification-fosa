@@ -260,17 +260,41 @@ function creerAdminSiVide_() {
   });
 }
 
+// Le Google Sheet est la référence : si l'administrateur modifie la colonne MotDePasse (ou ajoute une ligne), la connexion en tient compte immédiatement.
+function motDePasseOk_(u, mdp) {
+  if (!mdp) return false;
+  const direct = String(u.MotDePasse === undefined || u.MotDePasse === null ? '' : u.MotDePasse);
+  if (direct !== '') return mdp === direct;
+  return !!u.Sel && hash_(u.Sel, mdp) === u.Hash;
+}
+// Après une connexion réussie : complète une ligne créée à la main dans le Sheet (ID, actif) et aligne l'empreinte et le mot de passe visible.
+function synchroniserCompte_(u, mdp) {
+  const besoin = !u.ID || u.Actif === '' || u.Actif === undefined || String(u.MotDePasse || '') !== mdp || !u.Sel || hash_(u.Sel, mdp) !== u.Hash;
+  if (!besoin) return u;
+  return avecVerrou_(() => {
+    const m = Object.assign({}, u);
+    if (!m.ID) m.ID = nouvelId_('U');
+    if (m.Actif === '' || m.Actif === undefined) m.Actif = 'Oui';
+    if (!m.Role) m.Role = 'ACTEUR';
+    if (!m.DateCreation) m.DateCreation = maintenant_();
+    m.Sel = Utilities.getUuid(); m.Hash = hash_(m.Sel, mdp); m.MotDePasse = mdp;
+    ecrireLigne_(SH.USERS, m, u._row);
+    return m;
+  });
+}
+
 function login_(p) {
   creerAdminSiVide_();
   const tel = normTel_(p.telephone);
   const cache = CacheService.getScriptCache();
   const cle = 'echecs_' + tel;
   if (Number(cache.get(cle) || 0) >= 8) fail_('Trop de tentatives. Réessayez dans 10 minutes.');
-  const u = lire_(SH.USERS).find(x => normTel_(x.Telephone) === tel);
-  if (!u || hash_(u.Sel, String(p.motDePasse || '')) !== u.Hash) {
+  let u = lire_(SH.USERS).find(x => normTel_(x.Telephone) === tel);
+  if (!u || !motDePasseOk_(u, String(p.motDePasse || ''))) {
     cache.put(cle, String(Number(cache.get(cle) || 0) + 1), 600);
     fail_('Téléphone ou mot de passe incorrect.');
   }
+  u = synchroniserCompte_(u, String(p.motDePasse));
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
@@ -282,7 +306,7 @@ function login_(p) {
 
 function changePassword_(a, p) {
   const u = a.raw;
-  if (hash_(u.Sel, String(p.ancien || '')) !== u.Hash) fail_('Ancien mot de passe incorrect.');
+  if (!motDePasseOk_(u, String(p.ancien || ''))) fail_('Ancien mot de passe incorrect.');
   motDePasseValide_(p.nouveau);
   return avecVerrou_(() => {
     const sel = Utilities.getUuid();

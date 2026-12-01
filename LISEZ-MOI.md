@@ -64,6 +64,11 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 - **Courbes épidémiques** : histogramme hebdomadaire par affection (cas et décès), pour le centre, le point focal ou la zone sanitaire, d’après les fiches.
 - Après avoir collé le nouveau `Code.gs`, exécutez `installer` : Google demandera l’autorisation d’accès à Google Drive (nécessaire aux photos et documents). Puis nouvelle version du déploiement.
 
+## Contrôle total des comptes par l’administrateur
+- L’écran *Comptes* et l’onglet `Utilisateurs` du Sheet affichent identifiant (téléphone) et mot de passe de tout le monde.
+- Tout ce que vous modifiez dans le Sheet (mot de passe, téléphone, rôle, `Actif` = Oui/Non, nom, service…) est pris en compte tout de suite par la plateforme, et inversement. Vous pouvez aussi **ajouter une ligne** à la main (Nom, Telephone, Role = ADMIN / FOCAL / ACTEUR, FSId, MotDePasse) : le compte fonctionne à la première connexion.
+- Les anciens comptes dont le mot de passe n’était pas visible le deviennent à leur prochaine connexion.
+
 ## Sécurité
 Les mots de passe sont conservés en clair dans le Sheet à la demande de l’administration : limitez strictement le partage du classeur. 
 Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 8 échecs de connexion. Un agent ne voit que sa formation sanitaire.
