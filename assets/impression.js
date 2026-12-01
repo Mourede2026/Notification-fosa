@@ -61,6 +61,14 @@ const Impression = (function () {
     document.body.appendChild(zone); document.body.classList.add('impr');
     setTimeout(() => window.print(), 120);
   }
-  return { imprimer, fiche };
+  // Imprime un bloc quelconque (ex. rapport d'investigation) en page A4 portrait
+  function noeud(el) {
+    let zone = document.getElementById('zone-impression');
+    if (zone) zone.remove();
+    zone = h('div', { id: 'zone-impression' }, h('div.page-impression.format-fiche', el));
+    document.body.appendChild(zone); document.body.classList.add('impr');
+    setTimeout(() => window.print(), 150);
+  }
+  return { imprimer, fiche, noeud };
 })();
 window.addEventListener('afterprint', () => { document.body.classList.remove('impr'); });

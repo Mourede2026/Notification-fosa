@@ -6,9 +6,9 @@
   let session = U.Session.get();
 
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/compte', 'Mon compte']];
-  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/fiches', 'Notifications'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
@@ -50,7 +50,7 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     const page = p[0] || defaut;
-    document.querySelectorAll('.entete nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.querySelectorAll('.entete nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0);
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
@@ -64,6 +64,11 @@
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }
+      else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
+      else if (page === 'archives') { pret(); await Bord.archives(zone); }
+      else if (page === 'courbes') { pret(); await Bord.courbes(zone); }
+      else if (page === 'investigations' && admin) { pret(); await Investigation.liste(zone); }
+      else if (page === 'investigation' && admin) { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
       else if (page === 'equipe' && session.user.Role === 'FOCAL') { pret(); await Admin.equipe(zone); }
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2]); }
@@ -131,7 +136,18 @@
     zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', h('button.btn.sec', { onclick: () => Impression.imprimer(schema, moteur.donnees(), ctx) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => Impression.imprimer(schema, {}, ctx) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
+      info ? epidBloc(info) : null,
       erreurs, moteur.el, h('div.pied-form', h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Annuler'), btn)].filter(Boolean));
+  }
+
+  // Numéro EPID : saisi par le point focal ou le RCSE une fois la fiche enregistrée dans le DHIS2
+  function epidBloc(info) {
+    const peut = session.user.Role === 'ADMIN' || session.user.Role === 'FOCAL';
+    if (!peut) return info.NumEpid ? h('div.bandeau-fs', h('b', 'N° EPID : '), info.NumEpid) : null;
+    let v = info.NumEpid || '';
+    return h('div.carte.epid', h('label', { for: 'epid' }, h('b', 'N° EPID (déjà saisi dans le DHIS2)')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' },
+      h('input', { id: 'epid', type: 'text', value: v, placeholder: 'BEN/DDD/CCC/AA/NNNN', style: 'max-width:280px', oninput: e => { v = e.target.value; } }),
+      h('button.btn.sec', { type: 'button', onclick: async () => { try { const r = await U.appel('setEpid', { id: info.ID, numEpid: v }); info.NumEpid = r.numEpid; U.toast('N° EPID enregistré.'); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer le n° EPID')));
   }
 
   // ---------------------------------------------------------------- Liste des fiches
@@ -139,8 +155,8 @@
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     const avecSv = fiches.some(f => f.ServiceNom);
-    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
-      h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—')), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
+    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
+      h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—')), h('td', f.NumEpid || '—'), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,

@@ -56,6 +56,14 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 - **Impression du rapport sur une seule page** (A4 portrait, réduction automatique si besoin).
 - Feuilles ajoutées au classeur : `Services` et `Agregats` (créées automatiquement) ; colonnes `ServiceId`/`ServiceNom` ajoutées aux feuilles existantes. Après avoir collé le nouveau `Code.gs` : exécuter `installer`, puis *Déployer > Gérer les déploiements > Nouvelle version*.
 
+## Nouveautés (version 4)
+- **Tableau de bord** : promptitude (rapport validé au plus tard le lundi suivant la semaine, avant 10 h, première validation retenue) et complétude. Le RCSE voit toutes les formations sanitaires ; le point focal voit son centre et chacun de ses services.
+- **Archives** : rapports et fiches dans des dossiers séparés, la plus récente en premier. RCSE : formation sanitaire puis semaine puis cas ; point focal : service puis semaine ; acteur : semaine.
+- **N° EPID** : saisi par le point focal ou le RCSE dans la fiche (après la saisie dans le DHIS2).
+- **Investigations** (RCSE) : regroupe plusieurs cas, avec photos et documents conservés dans un dossier privé de votre Google Drive, et un rapport d’investigation imprimable (canevas provisoire, à remplacer par le vôtre).
+- **Courbes épidémiques** : histogramme hebdomadaire par affection (cas et décès), pour le centre, le point focal ou la zone sanitaire, d’après les fiches.
+- Après avoir collé le nouveau `Code.gs`, exécutez `installer` : Google demandera l’autorisation d’accès à Google Drive (nécessaire aux photos et documents). Puis nouvelle version du déploiement.
+
 ## Sécurité
 Les mots de passe sont conservés en clair dans le Sheet à la demande de l’administration : limitez strictement le partage du classeur. 
 Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 8 échecs de connexion. Un agent ne voit que sa formation sanitaire.

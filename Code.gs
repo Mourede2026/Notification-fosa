@@ -23,16 +23,17 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats' };
+const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations' };
 const COLS = {
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
-    'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom'],
+    'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid'],
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
-    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom'],
+    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom', 'PremiereValidation'],
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
-  Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees']
+  Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
+  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification']
 };
 
 const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
@@ -70,13 +71,15 @@ const ACTIONS_CONNECTE = {
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
-  listServices: listServices_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
+  listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
-const ACTIONS_GESTION = { saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
+const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_,
-  deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_
+  deleteFiche: deleteFiche_, adminOverview: adminOverview_,
+  listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
+  uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_, synthese: synthese_, exportRapports: exportRapports_
 };
 
 function route_(action, payload, token) {
@@ -117,7 +120,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v4')) return;
+  if (cache.get('migre_v5')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -131,7 +134,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v4', '1', 21600);
+  cache.put('migre_v5', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -240,7 +243,7 @@ function publicUser_(u) {
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v4');
+  CacheService.getScriptCache().remove('migre_v5');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -590,7 +593,7 @@ function saveFiche_(a, p) {
       FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
       CreePar: existante ? existante.CreePar : a.user.Prenom + ' ' + a.user.Nom, DateSaisie: existante ? existante.DateSaisie : maintenant_(),
       ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: json,
-      ServiceId: svc ? svc.ID : '', ServiceNom: svc ? svc.Nom : ''
+      ServiceId: svc ? svc.ID : '', ServiceNom: svc ? svc.Nom : '', NumEpid: existante ? existante.NumEpid : ''
     }, meta);
     if (existante && existante.Type !== p.type) fail_('Le type d\u2019une fiche ne peut pas être modifié.');
     ecrireLigne_(SH.FICHES, ligne, existante ? existante._row : 0);
@@ -637,7 +640,7 @@ function listFiches_(a, p) {
   if (q) l = l.filter(f => (f.Patient + ' ' + f.Maladie + ' ' + f.ID).toLowerCase().indexOf(q) !== -1);
   l.sort((x, y) => (String(y.DateNotification) + y.DateSaisie).localeCompare(String(x.DateNotification) + x.DateSaisie));
   const total = l.length;
-  return { ok: true, total: total, fiches: l.slice(0, 600).map(resumeFiche_) };
+  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(resumeFiche_) };
 }
 
 function getFiche_(a, p) {
@@ -798,7 +801,8 @@ function saveReport_(a, p) {
       DateModification: ex ? maintenant_() : '', Donnees: JSON.stringify(data),
       Statut: valider ? 'Validé' : 'Brouillon',
       DateValidation: valider ? maintenant_() : '', ValidePar: valider ? nomAgent : '', ValideParId: valider ? a.raw.ID : '',
-      ServiceId: c.serviceId, ServiceNom: c.service ? c.service.Nom : ''
+      ServiceId: c.serviceId, ServiceNom: c.service ? c.service.Nom : '',
+      PremiereValidation: ex && ex.PremiereValidation ? ex.PremiereValidation : (valider ? maintenant_() : '')
     };
     ecrireLigne_(SH.RAPPORTS, ligne, ex ? ex._row : 0);
     return { ok: true, id: id, data: data, statut: ligne.Statut, dateValidation: ligne.DateValidation };
@@ -823,10 +827,175 @@ function rafraichirTout_(fsId, annee, semaine, serviceId) {
 
 function listReports_(a, p) {
   const sid = a.role === 'ACTEUR' && a.raw.ServiceId ? a.raw.ServiceId : txt_(p.serviceId, 40);
-  let l = lire_(SH.RAPPORTS).filter(r => (r.ServiceId || '') === sid && filtrerFS_(a, p, r));
+  let l = lire_(SH.RAPPORTS).filter(r => (p.tous || (r.ServiceId || '') === sid) && filtrerFS_(a, p, r));
   if (p.annee) l = l.filter(r => Number(r.Annee) === Number(p.annee));
   l.sort((x, y) => cleSemaine_(Number(y.Annee), Number(y.Semaine)) - cleSemaine_(Number(x.Annee), Number(x.Semaine)));
-  return { ok: true, rapports: l.slice(0, 800).map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, FSId: r.FSId, FSNom: r.FSNom, Commune: r.Commune, NbFiches: r.NbFiches, RienASignaler: r.RienASignaler, SoumisPar: r.SoumisPar, DateSoumission: r.DateSoumission, Statut: statutRapport_(r), DateValidation: statutRapport_(r) === 'Validé' ? (r.DateValidation || r.DateSoumission) : '' })) };
+  return { ok: true, rapports: l.slice(0, 800).map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, FSId: r.FSId, FSNom: r.FSNom, Commune: r.Commune, NbFiches: r.NbFiches, ServiceId: r.ServiceId || '', ServiceNom: r.ServiceNom || '', RienASignaler: r.RienASignaler, SoumisPar: r.SoumisPar, DateSoumission: r.DateSoumission, Statut: statutRapport_(r), DateValidation: statutRapport_(r) === 'Validé' ? (r.DateValidation || r.DateSoumission) : '' })) };
+}
+
+// ============================================================
+// NUMÉRO EPID (saisi par le point focal ou le RCSE après saisie dans le DHIS2)
+// ============================================================
+function setEpid_(a, p) {
+  const num = txt_(p.numEpid, 40);
+  return avecVerrou_(() => {
+    const f = lire_(SH.FICHES).find(x => x.ID === p.id);
+    if (!f || !peutVoirFiche_(a, f)) fail_('Fiche introuvable.');
+    f.NumEpid = num;
+    ecrireLigne_(SH.FICHES, f, f._row);
+    return { ok: true, numEpid: num };
+  });
+}
+
+// ============================================================
+// TABLEAU DE BORD : PROMPTITUDE ET COMPLÉTUDE
+// Un rapport est PROMPT s'il est validé au plus tard le lundi suivant la semaine, à 10 h (première validation retenue).
+// Complétude = rapports validés / rapports attendus.
+// ============================================================
+function echeance_(annee, semaine) {
+  const b = bornesSemaine_(annee, semaine);
+  return strDepuisDate_(new Date(dateDepuisStr_(b.fin).getTime() + 86400000)) + ' 10:00:00';
+}
+function codePromptitude_(r, annee, semaine, maintenant) {
+  const ech = echeance_(annee, semaine);
+  if (r && statutRapport_(r) === 'Validé') return String(r.PremiereValidation || r.DateValidation || r.DateSoumission) <= ech ? 'P' : 'T';
+  return maintenant <= ech ? 'E' : 'M'; // P prompt, T en retard, M manquant, E en cours
+}
+function tableauBord_(a, p) {
+  const cur = semaineEpi_(aujourdhui_());
+  const annee = Number(p.annee) || cur.annee;
+  const maxS = annee === cur.annee ? cur.semaine : (annee < cur.annee ? semaineEpi_(annee + '-12-28').semaine : 0);
+  const depuis = Math.max(1, Math.min(Number(p.depuis) || Math.max(1, maxS - 11), maxS || 1));
+  const semaines = []; for (let i = depuis; i <= maxS; i++) semaines.push(i);
+  const maint = maintenant_();
+  const rapports = lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee);
+  const index = {}; rapports.forEach(r => { index[r.FSId + '|' + (r.ServiceId || '') + '|' + r.Semaine] = r; });
+  let entites = [];
+  if (a.raw.Role === 'ADMIN') {
+    lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
+      .sort((x, y) => String(x.Commune).localeCompare(y.Commune) || String(x.Nom).localeCompare(y.Nom)).forEach(f => entites.push({ fsId: f.ID, serviceId: '', nom: f.Nom, detail: f.Commune }));
+  } else if (a.role === 'ACTEUR' && a.raw.ServiceId) {
+    entites.push({ fsId: a.raw.FSId, serviceId: a.raw.ServiceId, nom: 'Service ' + (a.service ? a.service.Nom : ''), detail: '' });
+  } else {
+    entites.push({ fsId: a.raw.FSId, serviceId: '', nom: 'Centre (tous services)', detail: a.fs ? a.fs.Nom : '' });
+    if (a.role === 'FOCAL') lire_(SH.SERVICES).filter(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui').sort((x, y) => String(x.Nom).localeCompare(y.Nom)).forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' }));
+  }
+  const resume = semaines.map(() => ({ attendus: 0, valides: 0, promptes: 0 }));
+  const total = { attendus: 0, valides: 0, promptes: 0 };
+  const lignes = entites.map(en => {
+    const cells = semaines.map((sem, i) => {
+      const code = codePromptitude_(index[en.fsId + '|' + en.serviceId + '|' + sem], annee, sem, maint);
+      if (code !== 'E') { resume[i].attendus++; total.attendus++; if (code === 'P' || code === 'T') { resume[i].valides++; total.valides++; } if (code === 'P') { resume[i].promptes++; total.promptes++; } }
+      return code;
+    });
+    return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells };
+  });
+  return { ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: semaineEpi_(annee + '-12-28').semaine };
+}
+
+// ============================================================
+// COURBES ÉPIDÉMIQUES (nombre de cas notifiés par semaine, par affection)
+// ============================================================
+function courbe_(a, p) {
+  const cur = semaineEpi_(aujourdhui_());
+  const annee = Number(p.annee) || cur.annee, nb = semaineEpi_(annee + '-12-28').semaine;
+  const series = {};
+  lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
+    const k = f.Maladie || 'Autre';
+    const sr = series[k] || (series[k] = { maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0) });
+    const i = Number(f.Semaine) - 1; if (i < 0 || i >= nb) return;
+    sr.cas[i]++; sr.total++; if (f.Deces === 'Oui') { sr.decesSem[i]++; sr.deces++; }
+  });
+  return { ok: true, annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
+}
+
+// ============================================================
+// INVESTIGATIONS (RCSE / zone sanitaire) : regroupent plusieurs cas, avec photos et documents (stockés dans Google Drive)
+// ============================================================
+const TYPES_FICHIERS = { 'image/jpeg': 'photo', 'image/png': 'photo', 'image/webp': 'photo', 'application/pdf': 'document', 'text/plain': 'document', 'application/msword': 'document', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'document', 'application/vnd.ms-excel': 'document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'document' };
+function dossierInv_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('DOSSIER_INV');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recréé */ } }
+  const d = DriveApp.createFolder('Notification - Investigations');
+  props.setProperty('DOSSIER_INV', d.getId());
+  return d;
+}
+function jsonSur_(v, def) { try { const x = JSON.parse(v); return x === null ? def : x; } catch (e) { return def; } }
+function resumeInv_(r) {
+  return { ID: r.ID, Titre: r.Titre, Maladie: r.Maladie, Annee: r.Annee, Statut: r.Statut || 'En cours', Departement: r.Departement, Commune: r.Commune, Arrondissement: r.Arrondissement, Localite: r.Localite, DateDebut: r.DateDebut, DateFin: r.DateFin,
+    NbCas: jsonSur_(r.FicheIds, []).length, NbFichiers: jsonSur_(r.Fichiers, []).length, DateModification: r.DateModification || r.DateCreation };
+}
+function listInvestigations_() {
+  const l = lire_(SH.INVESTIGATIONS).sort((x, y) => String(y.DateCreation).localeCompare(String(x.DateCreation)));
+  return { ok: true, investigations: l.map(resumeInv_) };
+}
+function getInvestigation_(a, p) {
+  const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+  if (!r) fail_('Investigation introuvable.');
+  const ids = jsonSur_(r.FicheIds, []);
+  const fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.ID) !== -1).map(resumeFiche_);
+  return { ok: true, investigation: Object.assign(resumeInv_(r), { Contexte: r.Contexte, Constats: r.Constats, Mesures: r.Mesures, Conclusion: r.Conclusion, FicheIds: ids, Fichiers: jsonSur_(r.Fichiers, []), CreePar: r.CreePar, DateCreation: r.DateCreation }), fiches: fiches };
+}
+function saveInvestigation_(a, p) {
+  const titre = txt_(p.titre, 150);
+  if (!titre) fail_('Le titre de l\u2019investigation est obligatoire.');
+  const ids = (Array.isArray(p.ficheIds) ? p.ficheIds : []).map(x => txt_(x, 40)).filter(Boolean).slice(0, 300);
+  return avecVerrou_(() => {
+    const ex = p.id ? lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id) : null;
+    if (p.id && !ex) fail_('Investigation introuvable.');
+    const ligne = Object.assign({}, ex || { ID: nouvelId_('INV'), Fichiers: '[]', CreePar: (a.user.Prenom + ' ' + a.user.Nom).trim(), DateCreation: maintenant_() }, {
+      Titre: titre, Maladie: txt_(p.maladie, 80), Annee: Number(p.annee) || semaineEpi_(aujourdhui_()).annee, Statut: p.statut === 'Clôturée' ? 'Clôturée' : 'En cours',
+      Departement: txt_(p.departement, 60), Commune: txt_(p.commune, 80), Arrondissement: txt_(p.arrondissement, 80), Localite: txt_(p.localite, 120), DateDebut: txt_(p.dateDebut, 10), DateFin: txt_(p.dateFin, 10),
+      FicheIds: JSON.stringify(ids), Contexte: txt_(p.contexte, 20000), Constats: txt_(p.constats, 20000), Mesures: txt_(p.mesures, 20000), Conclusion: txt_(p.conclusion, 20000), DateModification: ex ? maintenant_() : ''
+    });
+    ecrireLigne_(SH.INVESTIGATIONS, ligne, ex ? ex._row : 0);
+    return { ok: true, id: ligne.ID };
+  });
+}
+function deleteInvestigation_(a, p) {
+  return avecVerrou_(() => {
+    const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+    if (!r) fail_('Investigation introuvable.');
+    jsonSur_(r.Fichiers, []).forEach(f => { try { DriveApp.getFileById(f.id).setTrashed(true); } catch (e) { /* déjà supprimé */ } });
+    supprimerLigne_(SH.INVESTIGATIONS, r._row);
+    return { ok: true };
+  });
+}
+function uploadFichierInv_(a, p) {
+  const mime = txt_(p.mime, 120), cat = TYPES_FICHIERS[mime];
+  if (!cat) fail_('Type de fichier non accepté (photos JPEG/PNG/WebP, PDF, Word, Excel, texte).');
+  const b64 = String(p.base64 || '');
+  if (!b64 || b64.length > 9000000) fail_('Fichier vide ou trop volumineux (6 Mo maximum).');
+  return avecVerrou_(() => {
+    const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+    if (!r) fail_('Enregistrez d\u2019abord l\u2019investigation.');
+    const nom = txt_(p.nom, 120).replace(/[\\/:*?"<>|]/g, '_') || 'fichier';
+    const fic = dossierInv_().createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, r.ID + '_' + nom));
+    const liste = jsonSur_(r.Fichiers, []);
+    liste.push({ id: fic.getId(), nom: nom, mime: mime, categorie: cat, date: maintenant_() });
+    r.Fichiers = JSON.stringify(liste);
+    ecrireLigne_(SH.INVESTIGATIONS, r, r._row);
+    return { ok: true, fichiers: liste };
+  });
+}
+function getFichierInv_(a, p) {
+  const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+  const f = r && jsonSur_(r.Fichiers, []).find(x => x.id === p.fichierId);
+  if (!f) fail_('Fichier introuvable.');
+  return { ok: true, nom: f.nom, mime: f.mime, base64: Utilities.base64Encode(DriveApp.getFileById(f.id).getBlob().getBytes()) };
+}
+function deleteFichierInv_(a, p) {
+  return avecVerrou_(() => {
+    const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+    if (!r) fail_('Investigation introuvable.');
+    const liste = jsonSur_(r.Fichiers, []), f = liste.find(x => x.id === p.fichierId);
+    if (!f) fail_('Fichier introuvable.');
+    try { DriveApp.getFileById(f.id).setTrashed(true); } catch (e) { /* déjà supprimé */ }
+    r.Fichiers = JSON.stringify(liste.filter(x => x.id !== p.fichierId));
+    ecrireLigne_(SH.INVESTIGATIONS, r, r._row);
+    return { ok: true, fichiers: JSON.parse(r.Fichiers) };
+  });
 }
 
 // ============================================================
