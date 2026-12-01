@@ -168,3 +168,26 @@ table.rapport .sep { border-left: 2px solid var(--trait); }
   .contenu { max-width: none; padding: 0; } .section, .carte { break-inside: avoid; border-color: #999; }
   .section[open] > summary { display: block; }
 }
+
+/* Barres de filtres compactes (une seule ligne) */
+.compact { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.compact .barre { display: contents; }
+.compact select, .compact input[type=search] { width: auto; max-width: 190px; min-height: 36px; padding: 4px 8px; font-size: .9rem; max-width: 100%; }
+.compact .muet { font-size: .85rem; }
+.titre-page.mince { margin-bottom: 8px; } .titre-page.mince h1 { font-size: 1.25rem; }
+.canevas-tete { display: flex; flex-wrap: wrap; gap: 4px 22px; background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon); padding: 8px 14px; margin: 8px 0 12px; font-size: .9rem; }
+.canevas-tete b { color: var(--vert-2); }
+.canevas-titre { font-size: 1rem; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--vert); color: var(--vert-2); }
+.graphique { background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon); padding: 10px; margin-bottom: 14px; }
+.graphique svg { width: 100%; height: auto; display: block; }
+.legende-centres { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82rem; margin-top: 8px; max-height: 120px; overflow: auto; }
+.legende-centres label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.legende-centres i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+table.grille-sem { border-collapse: separate; border-spacing: 0; font-size: .75rem; }
+table.grille-sem th, table.grille-sem td { border-right: 1px solid var(--trait-2); border-bottom: 1px solid var(--trait-2); text-align: center; padding: 0; min-width: 24px; height: 26px; }
+table.grille-sem thead th { background: #f3f7f5; position: sticky; top: 0; z-index: 2; font-weight: 700; }
+table.grille-sem .lib { position: sticky; left: 0; background: #fff; text-align: left; padding: 2px 8px; min-width: 190px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 1; border-right: 2px solid var(--trait); font-weight: 600; font-size: .8rem; }
+table.grille-sem thead .lib { z-index: 3; background: #f3f7f5; }
+table.grille-sem td.nr { background: repeating-linear-gradient(45deg, #f1f1ee, #f1f1ee 4px, #e6e6e2 4px, #e6e6e2 8px); }
+table.grille-sem td.zero { color: #9aa8a3; }
+table.grille-sem td.tot { background: #f6f6f1; font-weight: 700; min-width: 44px; padding: 0 6px; }

@@ -68,13 +68,14 @@ const Rapport = (function () {
   }
 
   // Vue complète (onglets) d'un rapport. Retourne { el }.
-  function vue(data, editable, onChange) {
+  function vue(data, editable, onChange, tout) {
     const panneaux = {
       mal: h('div', editable ? h('div.legende', h('span', h('i', { style: 'background:#eef6f3' }), 'Calculé automatiquement à partir des fiches notifiées cette semaine'), h('span', h('i'), 'À saisir (maladies sans fiche) — laissez vide si aucun cas')) : null, tableauMaladies(data, editable, onChange)),
       dec: h('div', h('h3', { style: 'margin-bottom:8px' }, 'Situation des décès'), lignesChiffres(R.deces, data.dec, editable, onChange),
         h('h3', { style: 'margin:18px 0 8px' }, 'Situation des flambées'), lignesChiffres(R.flambees.map(x => ({ k: x.k, l: x.l })), data.fl, editable, onChange)),
       palu: h('div', tableauPalu(data, editable, onChange))
     };
+    if (tout) return { el: h('div', h('h2.canevas-titre', 'Situation de la SIMR'), panneaux.mal, h('h2.canevas-titre', 'Situation des décès et des flambées'), panneaux.dec, h('h2.canevas-titre', 'Situation du paludisme'), panneaux.palu) };
     const noms = [['mal', 'Maladies sous surveillance'], ['dec', 'Décès et flambées'], ['palu', 'Paludisme']];
     const barre = h('div.onglets', { role: 'tablist' });
     const zone = h('div');

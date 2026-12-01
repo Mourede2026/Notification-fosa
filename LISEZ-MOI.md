@@ -29,7 +29,7 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 ## Fonctionnement
 - **Agent** : choisit la fiche (1_BJ à 10_BJ), la remplit ; la semaine épidémiologique est déduite de la date de notification (semaine ISO, lundi → dimanche).
 - **Rapport hebdomadaire (12_BJ)** : les cas notifiés par fiche sont **comptés automatiquement** (suspects, décès, confirmés × < 5 ans / ≥ 5 ans × M / F, décès maternels, néonatals…). L’agent saisit seulement les lignes sans fiche : COVID-19, MAPI, asthme, HTA, varicelle, diphtérie, gale, bilharziose, near miss, flambées, paludisme. Cases vides = 0 ; bouton « Rien à signaler » quand il n’y a rien. Une fiche ajoutée, modifiée ou supprimée après la soumission met le rapport à jour.
-- **Administrateur** : suivi des rapports reçus / manquants par semaine et par territoire, liste des notifications, synthèse (sur une ou plusieurs semaines) avec export CSV, gestion des formations sanitaires et des comptes.
+- **Administrateur** : suivi des rapports reçus / manquants par semaine et par territoire, liste des notifications, page **Évolution** (un graphique par événement avec une courbe par centre sur les semaines 1 à 52, et une grille centre × semaine qui montre les centres sans cas ou sans rapport), synthèse au format du canevas (sur une ou plusieurs semaines) avec export CSV, gestion des formations sanitaires et des comptes.
 - **Dans le Sheet** : `Fiches` (une ligne par fiche, résumé) ; `F_maladie`, `F_pfa`… (toutes les rubriques de chaque fiche, une colonne par rubrique) ; `Rapports` (un rapport par formation sanitaire et par semaine).
 
 ## Règles de comptage à valider

@@ -72,7 +72,7 @@ const ACTIONS_CONNECTE = {
 const ACTIONS_ADMIN = {
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_,
   listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_,
-  deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_
+  deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_, evolution: evolution_
 };
 
 function route_(action, payload, token) {
@@ -703,4 +703,31 @@ function exportRapports_(a, p) {
     });
   });
   return { ok: true, lignes: lignes };
+}
+
+// Évolution hebdomadaire d'un événement, centre par centre (graphique + grille semaines 1 à 52).
+// ligne : nom d'une ligne du rapport (ex. « Choléra »), « * » = toutes les maladies, ou « dec:maternel » (décès).
+// valeurs[i] = nombre de cas de la semaine i+1 ; null = aucun rapport reçu cette semaine-là.
+function evolution_(a, p) {
+  const annee = Number(p.annee);
+  if (!annee) fail_('Année invalide.');
+  const cat = ['S', 'D', 'C'].indexOf(p.cat) === -1 ? 'S' : p.cat;
+  const ligne = txt_(p.ligne, 80) || '*';
+  const cur = semaineEpi_(aujourdhui_());
+  const nbSem = semaineEpi_(annee + '-12-28').semaine;
+  const max = annee === cur.annee ? cur.semaine : (annee < cur.annee ? nbSem : 0);
+  const fsActifs = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }));
+  const res = {};
+  fsActifs.forEach(f => { res[f.ID] = { FSId: f.ID, Nom: f.Nom, Commune: f.Commune, ZoneSanitaire: f.ZoneSanitaire, Departement: f.Departement, valeurs: Array.from({ length: nbSem }, () => null) }; });
+  lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && res[r.FSId]).forEach(r => {
+    let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
+    const i = Number(r.Semaine) - 1;
+    if (i < 0 || i >= nbSem) return;
+    let v = 0;
+    if (ligne.indexOf('dec:') === 0) v = Number((d.dec || {})[ligne.slice(4)]) || 0;
+    else if (ligne === '*') Object.keys(d.mal || {}).forEach(k => { v += (d.mal[k][cat] || []).reduce((s, x) => s + x, 0); });
+    else v = ((d.mal || {})[ligne] || {})[cat] ? d.mal[ligne][cat].reduce((s, x) => s + x, 0) : 0;
+    res[r.FSId].valeurs[i] = v;
+  });
+  return { ok: true, annee: annee, semaines: nbSem, semaineCourante: max, centres: Object.keys(res).map(k => res[k]) };
 }

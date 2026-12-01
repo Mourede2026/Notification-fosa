@@ -6,7 +6,7 @@
   let session = U.Session.get();
 
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
-  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/fiches', 'Notifications'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = [['#/suivi', 'Suivi hebdo'], ['#/fiches', 'Notifications'], ['#/evolution', 'Évolution'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
   // ---------------------------------------------------------------- Connexion
@@ -52,12 +52,13 @@
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
       const admin = estAdmin();
-      if (admin && ['suivi', 'fs', 'comptes', 'synthese'].indexOf(page) !== -1) {
+      if (admin && ['suivi', 'fs', 'comptes', 'synthese', 'evolution'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
         if (page === 'comptes') await Admin.comptes(zone);
         if (page === 'synthese') await Admin.synthese(zone);
+        if (page === 'evolution') await Admin.evolution(zone);
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }
