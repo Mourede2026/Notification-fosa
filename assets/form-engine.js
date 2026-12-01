@@ -78,9 +78,17 @@ const FormEngine = (function () {
               h('option', { value: '' }, '—'), c.o.map(o => h('option', { value: o, selected: ((etat[f.k][r] || {})[c.k]) === o }, o))))))))));
           break;
         }
+        case 'table': {
+          if (!Array.isArray(etat[f.k])) etat[f.k] = [];
+          const lignesTab = Array.from({ length: f.nb || 5 }, (_, i) => i);
+          ctrl = h('div.defil', h('table.matrice.saisie-tableau', h('thead', h('tr', h('th', 'N°'), f.cols.map(c => h('th', c.l)))),
+            h('tbody', lignesTab.map(i => h('tr', h('th', String(i + 1)), f.cols.map(c => h('td', h('input', { type: c.type || 'text', 'aria-label': c.l + ' — ligne ' + (i + 1), value: (etat[f.k][i] || {})[c.k] || '',
+              oninput: e => { (etat[f.k][i] = etat[f.k][i] || {})[c.k] = e.target.value; }, onchange: e => { (etat[f.k][i] = etat[f.k][i] || {})[c.k] = e.target.value; } }))))))));
+          break;
+        }
         default: ctrl = h('input', { id, type: 'text' });
       }
-      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
+      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix' || f.t === 'table') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
       wrap.append(lib, ctrl);
       return wrap;
     }
@@ -119,6 +127,7 @@ const FormEngine = (function () {
           let v = etat[k];
           if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return;
           if (l.f.t === 'number' && isFinite(Number(v))) v = Number(v);
+          if (l.f.t === 'table') { const rows = (v || []).map(r => { const o = {}; Object.keys(r || {}).forEach(x => { if (String(r[x] || '').trim()) o[x] = String(r[x]).trim(); }); return o; }).filter(r => Object.keys(r).length); if (!rows.length) return; v = rows; }
           if (l.f.t === 'matrix') { const o = {}; Object.keys(v).forEach(r => { const c = {}; Object.keys(v[r]).forEach(x => { if (v[r][x]) c[x] = v[r][x]; }); if (Object.keys(c).length) o[r] = c; }); if (!Object.keys(o).length) return; v = o; }
           out[k] = typeof v === 'string' ? v.trim() : v;
         });

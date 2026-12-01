@@ -67,10 +67,8 @@ const FicheSchemas = (function () {
       if (!isNaN(b) && !isNaN(ref)) return Math.max(0, (ref - b) / (365.25 * 864e5));
     }
     const a = nombre(d.ageAns), m = nombre(d.ageMois), j = nombre(d.ageJours);
-    if (a !== null) return a + (m || 0) / 12;
-    if (m !== null) return m / 12;
-    if (j !== null) return j / 365.25;
-    return null;
+    if (a === null && m === null && j === null) return null;
+    return (a || 0) + (m || 0) / 12 + (j || 0) / 365.25;
   }
   const confirme = c => /^Confirmé|^Polio confirmé|^PVDV/.test(String(c || ''));
   const base = (d, o) => Object.assign({ maladie: '', nom: d.nom || '', sexe: d.sexe || '', ageAns: ageAns(d), statut: 'Suspect', deces: false, decesType: '' }, o);
@@ -78,10 +76,10 @@ const FicheSchemas = (function () {
   const SCHEMAS = {};
 
   // ==================== 1_BJ — Maladies sous surveillance (fiche générique) ====================
-  const MALADIES_GEN = ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Intoxication alimentaire', 'Hépatites', 'Fièvre typhoïde', 'Syphilis endémique', 'Noma', 'Dracunculose (ver de Guinée)', 'Lèpre', 'Peste', 'Ulcère de Buruli', 'Pian', 'Zika', 'Anthrax (charbon)', 'Grippe aviaire hautement pathogène', 'Autre'];
-  const LIGNE_GEN = { 'Rougeole': 'Rougeole', 'Fièvre jaune': 'Fièvre jaune', 'Choléra': 'Choléra', 'Shigellose': 'Shigellose', 'Méningite': 'Méningite', 'Intoxication alimentaire': 'Intoxication alimentaire', 'Hépatites': 'Hépatites', 'Fièvre typhoïde': 'Fièvre typhoïde', 'Noma': 'Noma', 'Dracunculose (ver de Guinée)': 'Ver de Guinée', 'Peste': 'Peste', 'Zika': 'Zika', 'Anthrax (charbon)': 'Charbon bactéridien', 'Grippe aviaire hautement pathogène': 'Grippe (*IAHP_HxNy)' };
+  const MALADIES_GEN = ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Intoxication alimentaire', 'Hépatites', 'Fièvre typhoïde', 'Syphilis endémique', 'Noma', 'Dracunculose (ver de Guinée)', 'Lèpre', 'Peste', 'Ulcère de Buruli', 'Pian', 'Zika', 'Anthrax (charbon)', 'Grippe aviaire hautement pathogène', 'COVID-19', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire', 'Autre'];
+  const LIGNE_GEN = { 'Rougeole': 'Rougeole', 'Fièvre jaune': 'Fièvre jaune', 'Choléra': 'Choléra', 'Shigellose': 'Shigellose', 'Méningite': 'Méningite', 'Intoxication alimentaire': 'Intoxication alimentaire', 'Hépatites': 'Hépatites', 'Fièvre typhoïde': 'Fièvre typhoïde', 'Noma': 'Noma', 'Dracunculose (ver de Guinée)': 'Ver de Guinée', 'Peste': 'Peste', 'Zika': 'Zika', 'Anthrax (charbon)': 'Charbon bactéridien', 'Grippe aviaire hautement pathogène': 'Grippe (*IAHP_HxNy)', 'COVID-19': 'COVID-19', 'Varicelle': 'Varicelle', 'Diphtérie': 'Diphtérie', 'Gale': 'Gale', 'Bilharziose urinaire': 'Bilharziose urinaire' };
   SCHEMAS.maladie = {
-    id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, shigellose, hépatites, fièvre typhoïde, peste, zika, ver de Guinée…',
+    id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, COVID-19, varicelle, diphtérie, gale, bilharziose urinaire… et toute autre maladie non couverte par une fiche spécifique.',
     sections: [
       sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Maladie (précisez)', { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
       sec('Identification du patient', identite().concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
@@ -315,7 +313,40 @@ const FicheSchemas = (function () {
     meta: d => base(d, { maladie: '', statut: 'Suspect' })
   };
 
-  const ORDRE = ['maladie', 'pfa', 'rage', 'mpox', 'fhv', 'tetanos_neonatal', 'deces_maternel', 'deces_neonatal', 'autres_deces', 'pfa_contact'];
+
+  // ==================== MAPI — Effets indésirables d'un médicament, vaccin ou produit de santé ====================
+  const EI = ['Fièvre (>38°C)', 'Urticaire', 'Réaction locale sévère (>3 jours)', 'Réaction locale sévère (<3 jours)', 'Réaction locale sévère s\u2019étendant au-delà de l\u2019articulation', 'Convulsion fébrile', 'Convulsion non fébrile', 'Abcès', 'Septicémie', 'Encéphalopathie', 'Syndrome de choc toxique', 'Thrombopénie', 'Choc anaphylactique', 'Syndrome de Lyell', 'Autres'];
+  const ANT_MAPI = ['Grossesse', 'Alcoolisme', 'Hépatopathie', 'Allergie', 'Néphropathie', 'Tabagisme', 'Remède traditionnel', 'Traitement chronique', 'Réaction antérieure au même médicament ou vaccin', 'Réaction antérieure à un autre médicament ou vaccin', 'Autres'];
+  const EFFET_APRES = ['Disparu', 'Diminué', 'Persisté'];
+  SCHEMAS.mapi = {
+    id: 'mapi', code: 'MAPI', court: 'MAPI / Effet indésirable', titre: 'Notification des effets indésirables dus à un médicament, un vaccin ou un produit de santé', aide: 'Manifestation post-vaccinale indésirable (MAPI) ou effet indésirable d\u2019un médicament ou d\u2019un produit de santé.',
+    sections: [
+      sec('Fiche', [dat('dateNotification', 'Date', { r: true, v: '@today' }), txt('epidDdd', 'N° EPID : BEN / DDD (3 lettres du département)'), txt('epidCcc', 'CCC (3 lettres de la commune)'), txt('epidAa', 'AA (2 derniers chiffres de l\u2019année)'), txt('epidNnnn', 'NNNN (numéro à 4 chiffres)')]),
+      sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { min: 0 }),
+        F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), txt('zoneSanitaire', 'Zone sanitaire (ZS)', { v: '@fs.ZoneSanitaire' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('fsNomPatient', 'Formation sanitaire (FS)', { v: '@fs.Nom' }),
+        txt('adresseC', 'Adresse : C/'), txt('maison', 'Maison'), tel('telephone', 'Téléphone'), txt('village', 'Quartier / village'), txt('arrondissement', 'Arrondissement')]),
+      sec('Si nouveau-né, produit pris', [mul('produitPrisPar', 'Produit pris', ['Par le patient', 'Par l\u2019allaitement', 'Par la mère pendant la grossesse']), sel('trimestre', 'Trimestre de la grossesse', ['1er trimestre', '2ème trimestre', '3ème trimestre'], { si: { k: 'produitPrisPar', inclut: 'Par la mère pendant la grossesse' } })]),
+      sec('Antécédents / facteurs favorisants', [mul('antecedents', 'Cochez ce qui s\u2019applique', ANT_MAPI), txt('antecedentsAutre', 'Autres (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autres' } })]),
+      sec('Événement(s) indésirable(s)', [mul('evenements', 'Événements observés', EI), txt('evenementAutre', 'Si autres, décrire', { w: 4, si: { k: 'evenements', inclut: 'Autres' } }),
+        dat('datePrise', 'Date de prise / vaccination', { r: true }), dat('dateApparition', 'Date d\u2019apparition de l\u2019événement', { r: true }),
+        note('Sinon, délai d\u2019apparition après la prise / vaccination :'), num('delaiMinutes', 'Minutes', { min: 0 }), num('delaiHeures', 'Heures', { min: 0 }), num('delaiJours', 'Jours', { min: 0 }), num('delaiMois', 'Mois', { min: 0 })]),
+      sec('Produits suspects (médicaments, vaccins, solvants et plantes médicinales)', [
+        F('table', 'produits', 'Produits suspects', { w: 4, nb: 5, cols: [{ k: 'nom', l: 'Nom du produit' }, { k: 'fabricant', l: 'Nom du fabricant' }, { k: 'achat', l: 'Lieu d\u2019achat' }, { k: 'lot', l: 'N° de lot' }, { k: 'peremption', l: 'Date de péremption (si PCV préciser stade)' }, { k: 'voie', l: 'Voie d\u2019administration' }, { k: 'posologie', l: 'Posologie' }, { k: 'indication', l: 'Indication / motif du traitement' }, { k: 'debut', l: 'Date de début', type: 'date' }, { k: 'fin', l: 'Date de fin', type: 'date' }, { k: 'quantite', l: 'Quantité totale prise' }] }),
+        mul('contexte', 'À cocher en cas de', ['Automédication', 'Pharmacodépendance', 'Erreur thérapeutique', 'Prescription médicale'])]),
+      sec('Gravité', [mul('gravite', 'Gravité de l\u2019événement', ['Hospitalisation', 'Prolongation d\u2019hospitalisation', 'Incapacité ou invalidité permanente', 'Mise en jeu du pronostic vital', 'Malformation congénitale', 'Décès'])]),
+      sec('Évolution', [rad('evolution', 'Évolution', ['Guérison sans séquelle', 'Guérison avec séquelle', 'Pas encore guéri', 'Complications', 'Décès', 'Inconnu'], { r: true, w: 4 })]),
+      sec('Attitude adoptée', [rad('arretMedicament', 'Arrêt du médicament', OUI_NON), rad('arretEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('arretMedicament', 'Oui') }),
+        rad('diminutionDose', 'Diminution de la dose du médicament', OUI_NON), rad('diminutionEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('diminutionDose', 'Oui') }),
+        rad('readministre', 'Le médicament a-t-il été réadministré ?', OUI_NON), rad('reapparu', 'Si réadministré, l\u2019effet indésirable est-il réapparu ?', OUI_NON, { si: on('readministre', 'Oui') })]),
+      sec('Précisions sur le produit', [mul('lieuAcquisition', 'Pour tout produit : lieu d\u2019acquisition', ['Pharmacie', 'Formation sanitaire', 'Rue', 'Autres']), txt('lieuAcquisitionAutre', 'Autre lieu (précisez)', { w: 4, si: { k: 'lieuAcquisition', inclut: 'Autres' } }),
+        txt('lieuVaccination', 'Pour les vaccins : lieu de la vaccination', { w: 2 }), txt('siteInjection', 'Site d\u2019injection (ex. bras gauche = BG)', { w: 2 }),
+        mul('partiePlante', 'Pour les plantes médicinales : partie utilisée', ['Racine', 'Écorce', 'Feuille', 'Fleur'])]),
+      sec('Notificateur', [txt('notifNom', 'Nom et prénom', { r: true, v: '@user.nom', w: 2 }), sel('notifProfession', 'Profession', ['Médecin', 'Pharmacien', 'Dentiste', 'Sage-femme', 'Infirmier', 'Autre']), txt('notifProfessionAutre', 'Autre (précisez)', { si: on('notifProfession', 'Autre') }),
+        txt('notifSpecialite', 'Spécialité', { v: '@user.qualif' }), tel('notifTel', 'Téléphone', { v: '@user.tel' }), F('text', 'notifEmail', 'Email', { w: 2 })])
+    ],
+    meta: d => base(d, { maladie: 'MAPI ou Effets Indésirable', nom: ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), deces: d.evolution === 'Décès' || (Array.isArray(d.gravite) && d.gravite.indexOf('Décès') !== -1), statut: 'Suspect' })
+  };
+  const ORDRE = ['mapi', 'maladie', 'pfa', 'rage', 'mpox', 'fhv', 'tetanos_neonatal', 'deces_maternel', 'deces_neonatal', 'autres_deces', 'pfa_contact'];
 
   // ============================================================
   // RAPPORT HEBDOMADAIRE (12_BJ)
@@ -324,8 +355,8 @@ const FicheSchemas = (function () {
   const REPORT = {
     // Maladies, dans l'ordre du canevas. auto = calculé à partir des fiches notifiées dans la semaine.
     maladies: ['Choléra', 'Méningite', 'Fièvre jaune', 'Tétanos néonatal', 'PFA', 'Rougeole', 'Shigellose', 'Rage', 'Charbon bactéridien', 'Intoxication alimentaire', 'Fièvre Lassa', 'Fièvre Ebola', 'Dengue', 'Fièvre Marburg', 'Chikungunya', 'Zika', 'Grippe (*IAHP_HxNy)', 'Ver de Guinée', 'Peste', 'Fièvre typhoïde', 'Mpox']
-      .map(A).concat([M('COVID-19'), A('Morsure de chien'), M('MAPI ou Effets Indésirable'), A('Hépatites'), M('Asthme'), M('HTA'), A('Noma'), M('Varicelle'), M('Diphtérie'), M('Gale'), M('Bilharziose urinaire'), A('Envenimation'), A('Autres')]),
-    manuelles: ['COVID-19', 'MAPI ou Effets Indésirable', 'Asthme', 'HTA', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire'],
+      .map(A).concat([A('COVID-19'), A('Morsure de chien'), A('MAPI ou Effets Indésirable'), A('Hépatites'), M('Asthme'), M('HTA'), A('Noma'), A('Varicelle'), A('Diphtérie'), A('Gale'), A('Bilharziose urinaire'), A('Envenimation'), A('Autres')]),
+    manuelles: ['Asthme', 'HTA'],
     deces: [{ k: 'maternel', l: 'Décès maternel', auto: true }, { k: 'nearMiss', l: 'Near miss', auto: false }, { k: 'neonatal', l: 'Décès néonatal (0 à 28 jours)', auto: true }, { k: 'infantile', l: 'Décès infantile (< 1 an, avec décès néonatals)', auto: true }, { k: 'infantoJuvenile', l: 'Décès infanto-juvénile (0 à 5 ans)', auto: true }, { k: 'plus5', l: 'Décès de 5 ans et plus', auto: true }],
     flambees: [{ k: 'suspicion', l: 'Nouvelle suspicion de flambée' }, { k: 'investiguee', l: 'Nouvelle flambée investiguée' }, { k: 'confirmee', l: 'Nouvelle épidémie confirmée' }, { k: 'riposte', l: 'Nouvelle épidémie avec riposte' }],
     palu: [{ k: 'simpleTDR', l: 'Paludisme simple testé TDR (+)', cols: ['C'] }, { k: 'simpleGE', l: 'Paludisme simple testé GE (+)', cols: ['C'] }, { k: 'graveTDR', l: 'Paludisme grave testé TDR (+)', cols: ['D', 'C'] }, { k: 'graveGE', l: 'Paludisme grave testé GE (+)', cols: ['D', 'C'] },
@@ -369,7 +400,7 @@ const FicheSchemas = (function () {
       if (!nonVide(d[cle])) m.push({ k: cle, l: f.l });
     }));
     // l'âge est obligatoire pour les fiches qui comptent dans le rapport (date de naissance OU âge)
-    if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
+    if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
     return m;
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);

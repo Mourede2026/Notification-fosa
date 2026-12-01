@@ -25,19 +25,19 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation'],
-  FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature'],
+  FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees'],
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
-    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees']
+    'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId']
 };
 
-const TYPES_FICHES = ['maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
+const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
 
 // Lignes du rapport hebdomadaire SANS fiche (saisie manuelle). Les autres lignes sont calculées à partir des fiches.
 // À garder identique à REPORT.manuelles dans assets/schemas.js.
-const LIGNES_MANUELLES = ['COVID-19', 'MAPI ou Effets Indésirable', 'Asthme', 'HTA', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire'];
+const LIGNES_MANUELLES = ['Asthme', 'HTA'];
 const DECES_MANUELS = ['nearMiss'];
 const FLAMBEES = ['suspicion', 'investiguee', 'confirmee', 'riposte'];
 // Paludisme : { clé: [cas confirmés (4 cases) ?, décès (4 cases) ?] } ou { clé: 'enceinte' }
@@ -65,17 +65,18 @@ function fail_(msg) { throw new Error(msg); }
 const ACTIONS_PUBLIQUES = { login: login_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null }),
-  changePassword: changePassword_,
+  changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_
 };
 const ACTIONS_ADMIN = {
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_,
   listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_,
-  deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_, evolution: evolution_
+  deleteFiche: deleteFiche_, adminOverview: adminOverview_, synthese: synthese_, exportRapports: exportRapports_
 };
 
 function route_(action, payload, token) {
+  migrer_();
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
   const user = verifierToken_(token);
   const actor = { user: publicUser_(user), raw: user, fs: user.FSId ? fsParId_(user.FSId) : null };
@@ -103,6 +104,26 @@ function feuille_(nom, entetes) {
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+// Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
+function migrer_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('migre_v3')) return;
+  const ss = classeur_();
+  Object.keys(COLS).forEach(nom => {
+    const sh = ss.getSheetByName(nom);
+    if (!sh) return;
+    const attendu = COLS[nom];
+    const actuel = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+    const manque = attendu.filter(c => actuel.indexOf(c) === -1);
+    if (!manque.length) return;
+    const debut = actuel.filter(String).length + 1;
+    if (debut + manque.length - 1 > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), debut + manque.length - 1 - sh.getMaxColumns());
+    sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
+    sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
+  });
+  cache.put('migre_v3', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -202,12 +223,14 @@ function verifierToken_(token) {
   return u;
 }
 function publicUser_(u) {
-  return { ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: u.Role, FSId: u.FSId, Qualification: u.Qualification };
+  return { ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: u.Role, FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
 }
 
 function installer() {
   secret_();
+  CacheService.getScriptCache().remove('migre_v3');
   Object.keys(COLS).forEach(n => feuille_(n));
+  migrer_();
   creerAdminSiVide_();
   TYPES_FICHES.forEach(t => feuille_('F_' + t, ['ID']));
   return 'Installation terminée. Compte administrateur : ' + ADMIN_INITIAL.telephone;
@@ -218,7 +241,7 @@ function creerAdminSiVide_() {
   const sel = Utilities.getUuid();
   ecrireLigne_(SH.USERS, {
     ID: nouvelId_('U'), Nom: ADMIN_INITIAL.nom, Prenom: ADMIN_INITIAL.prenom, Telephone: normTel_(ADMIN_INITIAL.telephone),
-    Role: 'ADMIN', FSId: '', Qualification: 'Administrateur', Actif: 'Oui', Sel: sel, Hash: hash_(sel, ADMIN_INITIAL.motDePasse), DateCreation: maintenant_()
+    Role: 'ADMIN', FSId: '', Qualification: 'Administrateur', Actif: 'Oui', Sel: sel, Hash: hash_(sel, ADMIN_INITIAL.motDePasse), DateCreation: maintenant_(), MotDePasse: ADMIN_INITIAL.motDePasse, Signature: ''
   });
 }
 
@@ -246,16 +269,51 @@ function changePassword_(a, p) {
   motDePasseValide_(p.nouveau);
   return avecVerrou_(() => {
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)) }), u._row);
+    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)), MotDePasse: String(p.nouveau) }), u._row);
     return { ok: true };
   });
 }
 function motDePasseValide_(m) { if (String(m || '').length < 6) fail_('Le mot de passe doit contenir au moins 6 caractères.'); }
 
 // ============================================================
+// PROFIL (nom, qualification, signature) ET CACHET DU CENTRE
+// ============================================================
+function imageValide_(v) {
+  v = String(v || '');
+  if (!v) return '';
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+\/=]+$/.test(v)) fail_('Image invalide (PNG ou JPEG attendu).');
+  if (v.length > 45000) fail_('Image trop volumineuse. Choisissez une image plus petite.');
+  return v;
+}
+function getProfile_(a) {
+  return { ok: true, user: publicUser_(a.raw), fs: a.fs ? publicFS_(a.fs) : null };
+}
+function saveProfile_(a, p) {
+  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60);
+  if (!nom) fail_('Le nom est obligatoire.');
+  const signature = p.signature === undefined ? a.raw.Signature : imageValide_(p.signature);
+  return avecVerrou_(() => {
+    const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
+    ecrireLigne_(SH.USERS, Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }), u._row);
+    return { ok: true, user: publicUser_(Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature })) };
+  });
+}
+function saveCachet_(a, p) {
+  const fsId = a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId;
+  if (!fsId) fail_('Aucune formation sanitaire rattachée à ce compte.');
+  const cachet = imageValide_(p.cachet);
+  return avecVerrou_(() => {
+    const f = lire_(SH.FS).find(x => x.ID === fsId);
+    if (!f) fail_('Formation sanitaire introuvable.');
+    ecrireLigne_(SH.FS, Object.assign({}, f, { Cachet: cachet }), f._row);
+    return { ok: true, fs: publicFS_(Object.assign({}, f, { Cachet: cachet })) };
+  });
+}
+
+// ============================================================
 // FORMATIONS SANITAIRES (paramétrage par commune)
 // ============================================================
-function publicFS_(f) { return { ID: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif }; }
+function publicFS_(f) { return { ID: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
 function fsParId_(id) { return lire_(SH.FS).find(f => f.ID === id) || null; }
 
 function listFS_(a) {
@@ -327,7 +385,7 @@ function setFSActif_(a, p) {
 function listUsers_() {
   const fsMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f; });
-  return { ok: true, users: lire_(SH.USERS).map(u => Object.assign(publicUser_(u), { Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '' })) };
+  return { ok: true, users: lire_(SH.USERS).map(u => Object.assign(publicUser_(u), { MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '' })) };
 }
 
 function saveUser_(a, p) {
@@ -343,14 +401,14 @@ function saveUser_(a, p) {
       const u = tous.find(x => x.ID === p.id);
       if (!u) fail_('Compte introuvable.');
       if (u.ID === a.raw.ID && role !== 'ADMIN') fail_('Vous ne pouvez pas retirer votre propre rôle d\u2019administrateur.');
-      if (p.motDePasse) { motDePasseValide_(p.motDePasse); champs.Sel = Utilities.getUuid(); champs.Hash = hash_(champs.Sel, String(p.motDePasse)); }
+      if (p.motDePasse) { motDePasseValide_(p.motDePasse); champs.Sel = Utilities.getUuid(); champs.Hash = hash_(champs.Sel, String(p.motDePasse)); champs.MotDePasse = String(p.motDePasse); }
       ecrireLigne_(SH.USERS, Object.assign({}, u, champs), u._row);
       return { ok: true, id: u.ID };
     }
     motDePasseValide_(p.motDePasse);
     const sel = Utilities.getUuid();
     const id = nouvelId_('U');
-    ecrireLigne_(SH.USERS, Object.assign({ ID: id, Actif: 'Oui', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), DateCreation: maintenant_() }, champs));
+    ecrireLigne_(SH.USERS, Object.assign({ ID: id, Actif: 'Oui', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: String(p.motDePasse), DateCreation: maintenant_() }, champs));
     return { ok: true, id: id };
   });
 }
@@ -383,7 +441,8 @@ function aplatir_(obj, prefixe, out) {
   out = out || {};
   Object.keys(obj || {}).forEach(k => {
     const v = obj[k], cle = prefixe ? prefixe + '_' + k : k;
-    if (Array.isArray(v)) out[cle] = v.join('; ');
+    if (Array.isArray(v) && v.some(x => x && typeof x === 'object')) v.forEach((x, i) => { if (x && typeof x === 'object') aplatir_(x, cle + '_' + (i + 1), out); });
+    else if (Array.isArray(v)) out[cle] = v.join('; ');
     else if (v && typeof v === 'object') aplatir_(v, cle, out);
     else out[cle] = (v === undefined || v === null) ? '' : v;
   });
@@ -573,6 +632,19 @@ function composerRapport_(agg, saisie) {
   return data;
 }
 
+function statutRapport_(r) { return r && r.Statut === 'Brouillon' ? 'Brouillon' : 'Validé'; } // anciens rapports sans statut = validés
+function infoRapport_(ex) {
+  if (!ex) return null;
+  const valide = statutRapport_(ex) === 'Validé';
+  let validateur = null;
+  if (valide) {
+    const uid = ex.ValideParId;
+    const u = uid ? lire_(SH.USERS).find(x => x.ID === uid) : null;
+    validateur = u ? { Nom: u.Nom, Prenom: u.Prenom, Qualification: u.Qualification, Signature: u.Signature || '' } : { Nom: ex.ValidePar || ex.SoumisPar || '', Prenom: '', Qualification: '', Signature: '' };
+  }
+  return { statut: statutRapport_(ex), par: ex.SoumisPar, le: ex.DateSoumission, modifieLe: ex.DateModification, rienASignaler: ex.RienASignaler === 'Oui',
+    dateValidation: valide ? (ex.DateValidation || ex.DateSoumission) : '', validateur: validateur };
+}
 function rapportId_(annee, semaine, fsId) { return annee + '-S' + semaine + '-' + fsId; }
 
 function fsCible_(a, p) {
@@ -600,26 +672,30 @@ function reportPrefill_(a, p) {
   return {
     ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: publicFS_(fs),
     data: composerRapport_(agg, saisie), nbFiches: agg.nbFiches,
-    soumis: ex ? { par: ex.SoumisPar, le: ex.DateSoumission, modifieLe: ex.DateModification, rienASignaler: ex.RienASignaler === 'Oui' } : null
+    soumis: infoRapport_(ex)
   };
 }
 
 function saveReport_(a, p) {
   const fs = fsCible_(a, p);
   const w = semaineValide_(p);
+  const valider = p.statut === 'Validé';
   return avecVerrou_(() => {
     const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine));
     const data = composerRapport_(agg, p.data);
     const id = rapportId_(w.annee, w.semaine, fs.ID);
     const ex = lire_(SH.RAPPORTS).find(r => r.ID === id);
+    const nomAgent = (a.user.Prenom + ' ' + a.user.Nom).trim();
     const ligne = {
       ID: id, Annee: w.annee, Semaine: w.semaine, FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
-      NbFiches: agg.nbFiches, RienASignaler: p.rienASignaler ? 'Oui' : 'Non',
-      SoumisPar: ex ? ex.SoumisPar : a.user.Prenom + ' ' + a.user.Nom, DateSoumission: ex ? ex.DateSoumission : maintenant_(),
-      DateModification: ex ? maintenant_() : '', Donnees: JSON.stringify(data)
+      NbFiches: agg.nbFiches, RienASignaler: valider && p.rienASignaler ? 'Oui' : 'Non',
+      SoumisPar: ex ? ex.SoumisPar : nomAgent, DateSoumission: ex ? ex.DateSoumission : maintenant_(),
+      DateModification: ex ? maintenant_() : '', Donnees: JSON.stringify(data),
+      Statut: valider ? 'Validé' : 'Brouillon',
+      DateValidation: valider ? maintenant_() : '', ValidePar: valider ? nomAgent : '', ValideParId: valider ? a.raw.ID : ''
     };
     ecrireLigne_(SH.RAPPORTS, ligne, ex ? ex._row : 0);
-    return { ok: true, id: id, data: data };
+    return { ok: true, id: id, data: data, statut: ligne.Statut, dateValidation: ligne.DateValidation };
   });
 }
 
@@ -640,7 +716,7 @@ function listReports_(a, p) {
   let l = lire_(SH.RAPPORTS).filter(r => filtrerFS_(a, p, r));
   if (p.annee) l = l.filter(r => Number(r.Annee) === Number(p.annee));
   l.sort((x, y) => cleSemaine_(Number(y.Annee), Number(y.Semaine)) - cleSemaine_(Number(x.Annee), Number(x.Semaine)));
-  return { ok: true, rapports: l.slice(0, 800).map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, FSId: r.FSId, FSNom: r.FSNom, Commune: r.Commune, NbFiches: r.NbFiches, RienASignaler: r.RienASignaler, SoumisPar: r.SoumisPar, DateSoumission: r.DateSoumission })) };
+  return { ok: true, rapports: l.slice(0, 800).map(r => ({ ID: r.ID, Annee: r.Annee, Semaine: r.Semaine, FSId: r.FSId, FSNom: r.FSNom, Commune: r.Commune, NbFiches: r.NbFiches, RienASignaler: r.RienASignaler, SoumisPar: r.SoumisPar, DateSoumission: r.DateSoumission, Statut: statutRapport_(r), DateValidation: statutRapport_(r) === 'Validé' ? (r.DateValidation || r.DateSoumission) : '' })) };
 }
 
 // ============================================================
@@ -656,7 +732,7 @@ function adminOverview_(a, p) {
   fiches.forEach(f => { if (f.Statut !== 'Exclu') nbParFS[f.FSId] = (nbParFS[f.FSId] || 0) + 1; });
   const lignes = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
     .map(f => ({ FSId: f.ID, Nom: f.Nom, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune, NbFiches: nbParFS[f.ID] || 0,
-      Soumis: !!rapports[f.ID], DateSoumission: rapports[f.ID] ? rapports[f.ID].DateSoumission : '', RienASignaler: rapports[f.ID] ? rapports[f.ID].RienASignaler === 'Oui' : false }));
+      Soumis: !!rapports[f.ID] && statutRapport_(rapports[f.ID]) === 'Validé', Brouillon: !!rapports[f.ID] && statutRapport_(rapports[f.ID]) === 'Brouillon', DateSoumission: rapports[f.ID] ? (rapports[f.ID].DateValidation || rapports[f.ID].DateSoumission) : '', RienASignaler: rapports[f.ID] ? rapports[f.ID].RienASignaler === 'Oui' : false }));
   const b = bornesSemaine_(w.annee, w.semaine);
   return { ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, lignes: lignes,
     totaux: { fs: lignes.length, soumis: lignes.filter(l => l.Soumis).length, fiches: lignes.reduce((s, l) => s + l.NbFiches, 0) } };
@@ -665,7 +741,7 @@ function adminOverview_(a, p) {
 function rapportsPeriode_(a, p) {
   const annee = Number(p.annee), s1 = Number(p.semaine), s2 = Number(p.semaineFin || p.semaine);
   if (!annee || !s1 || s2 < s1) fail_('Période invalide.');
-  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && filtrerFS_(a, p, r));
+  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && statutRapport_(r) === 'Validé' && filtrerFS_(a, p, r));
 }
 
 function somme4_(x, y) { return [0, 1, 2, 3].map(i => (x ? x[i] : 0) + (y ? y[i] : 0)); }
@@ -703,31 +779,4 @@ function exportRapports_(a, p) {
     });
   });
   return { ok: true, lignes: lignes };
-}
-
-// Évolution hebdomadaire d'un événement, centre par centre (graphique + grille semaines 1 à 52).
-// ligne : nom d'une ligne du rapport (ex. « Choléra »), « * » = toutes les maladies, ou « dec:maternel » (décès).
-// valeurs[i] = nombre de cas de la semaine i+1 ; null = aucun rapport reçu cette semaine-là.
-function evolution_(a, p) {
-  const annee = Number(p.annee);
-  if (!annee) fail_('Année invalide.');
-  const cat = ['S', 'D', 'C'].indexOf(p.cat) === -1 ? 'S' : p.cat;
-  const ligne = txt_(p.ligne, 80) || '*';
-  const cur = semaineEpi_(aujourdhui_());
-  const nbSem = semaineEpi_(annee + '-12-28').semaine;
-  const max = annee === cur.annee ? cur.semaine : (annee < cur.annee ? nbSem : 0);
-  const fsActifs = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }));
-  const res = {};
-  fsActifs.forEach(f => { res[f.ID] = { FSId: f.ID, Nom: f.Nom, Commune: f.Commune, ZoneSanitaire: f.ZoneSanitaire, Departement: f.Departement, valeurs: Array.from({ length: nbSem }, () => null) }; });
-  lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && res[r.FSId]).forEach(r => {
-    let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
-    const i = Number(r.Semaine) - 1;
-    if (i < 0 || i >= nbSem) return;
-    let v = 0;
-    if (ligne.indexOf('dec:') === 0) v = Number((d.dec || {})[ligne.slice(4)]) || 0;
-    else if (ligne === '*') Object.keys(d.mal || {}).forEach(k => { v += (d.mal[k][cat] || []).reduce((s, x) => s + x, 0); });
-    else v = ((d.mal || {})[ligne] || {})[cat] ? d.mal[ligne][cat].reduce((s, x) => s + x, 0) : 0;
-    res[r.FSId].valeurs[i] = v;
-  });
-  return { ok: true, annee: annee, semaines: nbSem, semaineCourante: max, centres: Object.keys(res).map(k => res[k]) };
 }
