@@ -25,7 +25,7 @@
       try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
       catch (err) { msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
     } },
-      h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
+      h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, 'Mot de passe oublié ? Contactez l’administrateur.'))));
     tel.focus();
@@ -36,7 +36,7 @@
     const nav = estAdmin() ? NAV_ADMIN : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     racine.innerHTML = '';
-    racine.append(h('header.entete', h('div.entete-in', h('div.marque', 'Notification des cas', h('small', estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : ''))),
+    racine.append(h('header.entete', h('div.entete-in', h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 36, height: 36 }), h('div.marque', 'Notification des cas', h('small', estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : ''))),
       h('nav', { 'aria-label': 'Navigation' }, nav.map(n => h('a', { href: n[0], 'data-r': n[0] }, n[1]))),
       h('div.moi', h('a.avatar-mini', { href: '#/compte', title: 'Mon compte', html: AVATAR_MINI }), h('span', (session.user.Prenom + ' ' + session.user.Nom).trim()), h('button', { onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter')))), contenu);
     return contenu;

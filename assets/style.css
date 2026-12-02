@@ -220,3 +220,9 @@ details.dossier, details.semaine-dossier { border-bottom: 1px solid var(--trait-
   .page-impression table.rapport.bloc tr { break-inside: avoid; } .page-impression .pied-rapport, .page-impression .signatures { break-inside: avoid; }
   .page-impression .imp-section h3 { background: #e8e8e8 !important; }
 }
+
+/* Logo & application mobile */
+.logo-connexion { display: block; width: 96px; height: 96px; margin: 0 auto 10px; border-radius: 22px; box-shadow: 0 4px 14px rgba(10,70,54,.18); }
+.logo-entete { width: 36px; height: 36px; border-radius: 9px; background: #fff; flex: none; }
+.entete { padding-top: env(safe-area-inset-top, 0px); }
+body { padding-bottom: env(safe-area-inset-bottom, 0px); }

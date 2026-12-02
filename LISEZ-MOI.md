@@ -72,3 +72,9 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 ## Sécurité
 Les mots de passe sont conservés en clair dans le Sheet à la demande de l’administration : limitez strictement le partage du classeur. 
 Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 8 échecs de connexion. Un agent ne voit que sa formation sanitaire.
+
+## Application mobile (PWA) et logo
+- Le logo se trouve dans `assets/icons/` (icônes 192/512 px, icône « maskable » Android, `apple-touch-icon`, favicons, `logo.png`). Il s’affiche sur l’écran de connexion et dans l’en-tête.
+- `manifest.webmanifest` et `sw.js` rendent le site **installable** comme une application : plein écran, icône sur l’écran d’accueil, interface chargée même avec un réseau instable (les envois à Google Sheets nécessitent toujours une connexion).
+- **Android (Chrome)** : menu ⋮ > *Installer l’application*. **iPhone (Safari)** : Partager > *Sur l’écran d’accueil*.
+- Pour changer le logo plus tard : remplacez les fichiers de `assets/icons/` en gardant les mêmes noms. Si l’ancienne icône reste affichée, augmentez `VERSION` dans `sw.js`.
