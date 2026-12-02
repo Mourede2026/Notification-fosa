@@ -1,7 +1,7 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v1';
-const COQUILLE = ['./', './index.html', './manifest.webmanifest', './assets/style.css', './assets/icons/icon-192.png', './assets/icons/logo.png'];
+const VERSION = 'notif-v2';
+const COQUILLE = ['./', './index.html', './manifest.webmanifest', './assets/style.css', './assets/installer.js', './assets/icons/icon-192.png', './assets/icons/logo.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(COQUILLE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

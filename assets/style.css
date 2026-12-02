@@ -226,3 +226,15 @@ details.dossier, details.semaine-dossier { border-bottom: 1px solid var(--trait-
 .logo-entete { width: 36px; height: 36px; border-radius: 9px; background: #fff; flex: none; }
 .entete { padding-top: env(safe-area-inset-top, 0px); }
 body { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* Invitation à installer l'application */
+.install-ouvert { overflow: hidden; }
+.install-voile { position: fixed; inset: 0; z-index: 1000; background: rgba(10,30,24,.62); display: flex; align-items: flex-end; justify-content: center; padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.install-carte { width: 100%; max-width: 420px; background: #fff; border-radius: 18px; padding: 22px 20px 14px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.install-logo { border-radius: 16px; margin-bottom: 8px; box-shadow: 0 3px 10px rgba(10,70,54,.2); }
+.install-carte h2 { margin-bottom: 8px; }
+.install-carte p { margin: 0 0 14px; color: var(--encre-2); }
+.install-etapes { text-align: left; margin: 0 0 12px; padding-left: 22px; color: var(--encre); }
+.install-etapes li { margin-bottom: 6px; }
+.install-plus-tard { background: none; border: 0; color: var(--encre-2); padding: 12px; cursor: pointer; text-decoration: underline; }
+@media (min-width: 600px) { .install-voile { align-items: center; } }
