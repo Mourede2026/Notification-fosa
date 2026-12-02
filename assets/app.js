@@ -8,7 +8,7 @@
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
   const NAV_FOCAL = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
   const NAV_ACTEUR = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/compte', 'Mon compte']];
-  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
@@ -55,10 +55,11 @@
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
       const admin = estAdmin();
-      if (admin && ['suivi', 'fs', 'comptes', 'synthese'].indexOf(page) !== -1) {
+      if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
+        if (page === 'zones') await Admin.zonesSanitaires(zone);
         if (page === 'comptes') await Admin.comptes(zone);
         if (page === 'synthese') await Admin.synthese(zone);
       }

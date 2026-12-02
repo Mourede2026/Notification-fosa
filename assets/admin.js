@@ -136,6 +136,43 @@ const Admin = (function () {
     dessiner();
   }
 
+  // ------------------------------------------------------------------ Sigles des zones sanitaires
+  async function zonesSanitaires(zone) {
+    zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
+    let zones;
+    try { zones = (await U.appel('listZones', {})).zones; } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
+    const cle = z => z.Departement + '|' + z.ZoneSanitaire;
+    const valeurs = {}; zones.forEach(z => { valeurs[cle(z)] = z.Sigle || ''; });
+    const modifies = {};
+    const etat = { departement: '', q: '' };
+    const corps = h('div'), compte = h('span.muet.petit');
+    const bEnr = h('button.btn', { onclick: enregistrer }, 'Enregistrer les sigles');
+    function dessiner() {
+      const q = U.norm(etat.q);
+      const l = zones.filter(z => (!etat.departement || z.Departement === etat.departement) && (!q || U.norm(z.ZoneSanitaire).indexOf(q) !== -1 || U.norm(valeurs[cle(z)]).indexOf(q) !== -1));
+      corps.innerHTML = '';
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires', 'Sigle (imprimé sur le rapport)'].map(t => h('th', t)))),
+        h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire)), h('td.c', String(z.NbFS)),
+          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:160px;text-transform:uppercase', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = true; } })))))))
+        : h('div.carte.vide', zones.length ? 'Aucun résultat.' : 'Aucune zone sanitaire : renseignez d’abord la zone dans les formations sanitaires.'));
+      compte.textContent = l.length + ' zone(s) sanitaire(s) · ' + zones.filter(z => (valeurs[cle(z)] || '').trim()).length + ' sigle(s) renseigné(s)';
+    }
+    async function enregistrer() {
+      const liste = zones.filter(z => modifies[cle(z)]).map(z => ({ departement: z.Departement, zoneSanitaire: z.ZoneSanitaire, sigle: (valeurs[cle(z)] || '').trim().toUpperCase() }));
+      if (!liste.length) return U.toast('Aucune modification à enregistrer.');
+      bEnr.disabled = true;
+      try { const r = await U.appel('saveZones', { zones: liste }); Object.keys(modifies).forEach(k => delete modifies[k]); U.toast(r.modifies + ' sigle(s) enregistré(s).'); zonesSanitaires(zone); }
+      catch (e) { U.toast(e.message, true); bEnr.disabled = false; }
+    }
+    window.onbeforeunload = () => Object.keys(modifies).length ? 'Des sigles ne sont pas enregistrés.' : undefined;
+    const deps = [...new Set(zones.map(z => z.Departement))].sort();
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Zones sanitaires'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet dans le champ « Zone sanitaire » du rapport hebdomadaire imprimé ; sans sigle, le nom complet est imprimé.')), h('div.barre', bEnr)),
+      h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Tous les départements'), deps.map(d => h('option', { value: d }, d))),
+        h('input', { type: 'search', placeholder: 'Rechercher une zone ou un sigle…', style: 'max-width:240px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
+    dessiner();
+  }
+
   // ------------------------------------------------------------------ Comptes
   // Services d'une formation sanitaire (maternité, dispensaire, pédiatrie…)
   function servicesBloc(fsId, nomFs) {
@@ -256,5 +293,5 @@ const Admin = (function () {
     charger();
   }
 
-  return { suivi, formationsSanitaires, comptes, equipe, synthese, selecteurSemaine, filtres };
+  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, synthese, selecteurSemaine, filtres };
 })();

@@ -97,18 +97,15 @@ const Rapport = (function () {
   // Document complet en lecture seule (écran de lecture / impression)
   function documentComplet(data, meta) { return h('div.feuille-rapport', entete(meta), tableau(data, false), pied(meta)); }
 
-  // Impression sur UNE seule page A4 portrait : le contenu est réduit automatiquement s'il est trop haut.
+  // Impression : le canevas officiel 12_BJ reproduit à l'identique (voir canevas.js), une page A4 portrait, couleurs comprises.
   function imprimer(data, meta) {
     let zone = document.getElementById('zone-impression');
     if (zone) zone.remove();
-    const L = 715, H = 1030; // zone imprimable A4 portrait (marges 10 mm), en pixels CSS
-    const ajuste = h('div.ajuste', { style: 'width:' + L + 'px;transform-origin:0 0' }, documentComplet(data, meta));
-    const page = h('div.page-impression.format-rapport', { style: 'width:' + L + 'px;overflow:hidden' }, ajuste);
+    const page = h('div.page-impression.format-canevas', Canevas.page(data, meta));
     zone = h('div', { id: 'zone-impression' }, page);
     zone.style.cssText = 'display:block;position:absolute;left:-99999px;top:0;visibility:hidden';
     document.body.appendChild(zone);
-    const hauteur = ajuste.offsetHeight, k = Math.min(1, H / hauteur);
-    ajuste.style.transform = 'scale(' + k + ')'; page.style.height = Math.ceil(hauteur * k) + 'px';
+    Canevas.ajuster(page);
     zone.style.cssText = '';
     document.body.classList.add('impr');
     setTimeout(() => window.print(), 150);

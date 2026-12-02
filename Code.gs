@@ -23,7 +23,7 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations' };
+const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', ZONES: 'ZonesSanitaires' };
 const COLS = {
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet'],
@@ -32,6 +32,7 @@ const COLS = {
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
     'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom', 'PremiereValidation'],
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
+  ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
   Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification']
 };
@@ -76,7 +77,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, listZones: listZones_, saveZones: saveZones_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_, synthese: synthese_, exportRapports: exportRapports_
@@ -354,8 +355,54 @@ function saveCachet_(a, p) {
 // ============================================================
 // FORMATIONS SANITAIRES (paramétrage par commune)
 // ============================================================
-function publicFS_(f) { return { ID: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
+function publicFS_(f) { return { ID: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, ZoneSigle: siglesZones_()[cleZone_(f.Departement, f.ZoneSanitaire)] || '', Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
 function fsParId_(id) { return lire_(SH.FS).find(f => f.ID === id) || null; }
+
+// ============================================================
+// SIGLES DES ZONES SANITAIRES (paramétrage par l'administrateur)
+// Le sigle remplace le nom complet de la zone dans le champ « Zone sanitaire » du rapport imprimé (canevas 12_BJ).
+// ============================================================
+const cleZone_ = (dep, zs) => (String(dep || '') + '|' + String(zs || '')).trim().toUpperCase();
+let SIGLES_ZONES_ = null; // lu une seule fois par exécution
+function siglesZones_() {
+  if (!SIGLES_ZONES_) {
+    SIGLES_ZONES_ = {};
+    lire_(SH.ZONES).forEach(z => { if (String(z.Sigle || '').trim()) SIGLES_ZONES_[cleZone_(z.Departement, z.ZoneSanitaire)] = String(z.Sigle).trim(); });
+  }
+  return SIGLES_ZONES_;
+}
+
+function listZones_() {
+  const sig = siglesZones_(), zones = {};
+  lire_(SH.FS).forEach(f => {
+    if (!f.ZoneSanitaire) return;
+    const k = cleZone_(f.Departement, f.ZoneSanitaire);
+    if (!zones[k]) zones[k] = { Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, NbFS: 0, Sigle: sig[k] || '' };
+    zones[k].NbFS++;
+  });
+  const l = Object.keys(zones).map(k => zones[k]).sort((a, b) => String(a.Departement).localeCompare(String(b.Departement)) || String(a.ZoneSanitaire).localeCompare(String(b.ZoneSanitaire)));
+  return { ok: true, zones: l };
+}
+
+function saveZones_(a, p) {
+  const l = Array.isArray(p.zones) ? p.zones : [];
+  if (!l.length) fail_('Aucun sigle à enregistrer.');
+  if (l.length > 500) fail_('Maximum 500 zones par enregistrement.');
+  return avecVerrou_(() => {
+    const exist = {};
+    lire_(SH.ZONES).forEach(z => { exist[cleZone_(z.Departement, z.ZoneSanitaire)] = z; });
+    let modifies = 0;
+    l.forEach(z => {
+      const dep = txt_(z.departement, 60), zs = txt_(z.zoneSanitaire, 80), sg = txt_(z.sigle, 20);
+      if (!zs) return;
+      const e = exist[cleZone_(dep, zs)];
+      if (e) { if (String(e.Sigle || '') !== sg) { ecrireLigne_(SH.ZONES, Object.assign({}, e, { Sigle: sg }), e._row); modifies++; } }
+      else if (sg) { ecrireLigne_(SH.ZONES, { ID: nouvelId_('ZS'), Departement: dep, ZoneSanitaire: zs, Sigle: sg }); modifies++; }
+    });
+    SIGLES_ZONES_ = null;
+    return { ok: true, modifies: modifies };
+  });
+}
 
 function listFS_(a) {
   let l = lire_(SH.FS);

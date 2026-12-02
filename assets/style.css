@@ -238,3 +238,45 @@ body { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .install-etapes li { margin-bottom: 6px; }
 .install-plus-tard { background: none; border: 0; color: var(--encre-2); padding: 12px; cursor: pointer; text-decoration: underline; }
 @media (min-width: 600px) { .install-voile { align-items: center; } }
+
+/* ---- Canevas 12_BJ à l'identique (impression du rapport hebdomadaire) */
+@page canevas { size: A4 portrait; margin: 0; }
+.cv, .cv * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
+.cv { --lab: 10pt; --lab-h: 10pt; --num: 9.5pt; --police: 'Tw Cen MT', Arial, Helvetica, sans-serif; position: relative; width: 595pt; height: 841pt; overflow: hidden; background: #fff; color: #000; font-family: var(--police); line-height: 1; text-align: left; }
+.cv.fb { --lab: 8.8pt; --lab-h: 8.2pt; --num: 9pt; }
+.cv.fb .val { padding-left: 6pt; }
+.cv-abs { position: absolute; white-space: nowrap; }
+.cv .arial { font: 700 9.6pt/10.6pt Arial, Helvetica, sans-serif; }
+.cv .lab { font-size: var(--lab-h); font-weight: 700; line-height: 11.5pt; }
+.cv .val { padding-left: 3.5pt; font-size: 9.5pt; font-weight: 400; line-height: 11.5pt; height: 11.5pt; overflow: hidden; }
+.cv .blanc { height: 10.6pt; border-bottom: .6pt solid #000; font-size: 9pt; line-height: 10pt; text-align: center; overflow: hidden; }
+.cv .lab-bas { font: 700 10.5pt/11pt Calibri, Carlito, Arial, sans-serif; }
+.cv .petit { font: 400 6.8pt/7.5pt Arial, Helvetica, sans-serif; overflow: hidden; }
+.cv .img-sig img { max-height: 28pt; max-width: 120pt; display: block; }
+.cv .img-cachet img { max-height: 38pt; max-width: 110pt; display: block; }
+.cv-titre { display: block; overflow: visible; }
+.cv-titre-t { font: 700 9.6pt Corbel, 'Segoe UI', Arial, sans-serif; fill: #000; }
+.cv-tab { position: absolute; left: 22.9pt; top: 72.1pt; }
+table.cv-table { border-collapse: collapse; table-layout: fixed; border: .5pt solid #000; }
+.cv-table th, .cv-table td { border: .5pt solid #000; padding: 0; margin: 0; text-align: center; vertical-align: middle; overflow: hidden; white-space: nowrap; font-weight: 400; font-size: var(--num); line-height: 1; }
+.cv-table .pe { background: #FBE4D5; font-weight: 700; }
+.cv-table .gr { background: #D9D9D9; }
+.cv-table th.lib { text-align: left; padding-left: 3.5pt; font-size: var(--lab); font-weight: 400; }
+.cv-table th.lib.pe, .cv-table th.titre-lib { font-weight: 700; }
+.cv-table tr.ligne { height: 12.5pt; }
+.cv-table tr.h1.maladies { height: 12.3pt; } .cv-table tr.h2.maladies { height: 9.3pt; } .cv-table tr.h3.maladies { height: 9.1pt; }
+.cv-table tr.h1.palu { height: 12.5pt; } .cv-table tr.h2.palu { height: 9.1pt; } .cv-table tr.h3.palu { height: 9.4pt; }
+.cv-table tr.ligne-p { height: 11.3pt; }
+.cv-table th.grp { font-size: 10pt; }
+.cv-table th.ag { font-size: 7.4pt; }
+.cv-table th.tot-h { font-size: 7.4pt; }
+.cv-table th.mf { font-size: 6.6pt; }
+.cv-table th.titre-lib { font-size: 10.5pt; }
+.cv-table th.nombre { text-align: left; padding-left: 3.5pt; font-size: var(--lab); }
+.cv-table th.pl { font: 400 7.8pt/1 Calibri, Carlito, Arial, sans-serif; padding-left: 3.5pt; }
+.cv-table .num { text-align: center; }
+
+@media print {
+  .page-impression.format-canevas { page: canevas; }
+  body.impr { margin: 0; padding: 0; background: #fff; }
+}

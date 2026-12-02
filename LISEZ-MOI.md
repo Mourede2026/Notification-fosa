@@ -79,3 +79,13 @@ Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 
 - **Android (Chrome)** : menu ⋮ > *Installer l’application*. **iPhone (Safari)** : Partager > *Sur l’écran d’accueil*.
 - Pour changer le logo plus tard : remplacez les fichiers de `assets/icons/` en gardant les mêmes noms. Si l’ancienne icône reste affichée, augmentez `VERSION` dans `sw.js`.
 - **Invitation d’installation automatique** (`assets/installer.js`) : à chaque ouverture, tant que l’application n’est pas installée, une fenêtre propose « Installer l’application » (Android, Chrome, Edge) ou explique comment l’ajouter à l’écran d’accueil (iPhone / iPad). Elle ne s’affiche plus une fois l’application installée. Les navigateurs interdisent d’installer sans un clic de l’utilisateur ; Firefox sur ordinateur ne propose pas l’installation.
+
+## Impression du rapport hebdomadaire : canevas 12_BJ à l’identique
+- **Imprimer / PDF** produit maintenant le canevas officiel *12_BJ — Rapport hebdomadaire des maladies ou événements sous surveillance (V14.11.2025)* : une page A4 portrait, mêmes libellés, mêmes colonnes, mêmes cases grisées et mêmes couleurs (en-têtes saumon, cases grises, version en rouge). Code : `assets/canevas.js` et fin de `assets/style.css`.
+- L’en-tête (département, zone sanitaire, commune, formation sanitaire, semaine et dates du lundi au dimanche) est rempli automatiquement ; le nom, la qualification, la signature, le cachet et la date de validation s’ajoutent en bas, dans les espaces libres du canevas.
+- Dans la fenêtre d’impression, laissez les **marges sur « Aucune »**, l’échelle à **100 %** et cochez **« Graphiques d’arrière-plan »** si le navigateur le propose (sinon les couleurs ne s’impriment pas). Police d’origine : Tw Cen MT (installée avec Office) ; à défaut, Arial est utilisée.
+
+## Sigles des zones sanitaires
+- Menu administrateur **Zones sanitaires** : la liste des zones est construite à partir des formations sanitaires ; saisissez le **sigle** de chaque zone (ex. DAA), puis *Enregistrer les sigles*. Ils sont mémorisés dans l’onglet `ZonesSanitaires` du Sheet (créé automatiquement).
+- Le sigle s’imprime à la place du nom complet dans le champ **Zone sanitaire** du rapport hebdomadaire 12_BJ. Une zone sans sigle garde son nom complet.
+- Mise à jour du serveur : collez le nouveau `Code.gs`, exécutez `installer`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
