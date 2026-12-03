@@ -5,10 +5,29 @@
   const racine = document.getElementById('racine');
   let session = U.Session.get();
 
+  // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/compte', 'Mon compte']];
-  const NAV_ADMIN = [['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const ICONES = {
+    accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    fiches: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
+    rapport: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/>',
+    bord: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>',
+    archives: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>',
+    courbes: '<path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/>',
+    equipe: '<circle cx="9" cy="8" r="3.5"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6"/><path d="M16 5a3.500 3.500 0 0 1 0 7M18 14c2 .8 3.200 2.700 3.500 6"/>',
+    compte: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
+    suivi: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>',
+    investigations: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>',
+    synthese: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
+    fs: '<path d="M4 21V5l8-2 8 2v16M2 21h20M12 8v6M9 11h6"/>',
+    zones: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    comptes: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'
+  };
+  const icone = href => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[href.replace('#/', '')] || '') + '</svg>';
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
@@ -35,10 +54,24 @@
   function structure() {
     const nav = estAdmin() ? NAV_ADMIN : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
+    const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
+    const fermer = () => document.body.classList.remove('lat-ouvert');
+    try { document.body.classList.toggle('lat-reduit', localStorage.getItem('notif_lat_reduit') === '1'); } catch (e) { /* stockage indisponible */ }
+    const basculer = () => { const r = document.body.classList.toggle('lat-reduit'); try { localStorage.setItem('notif_lat_reduit', r ? '1' : '0'); } catch (e) { /* ignoré */ } };
+    const quitter = () => { fermer(); U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); };
+    const nom = (session.user.Prenom + ' ' + session.user.Nom).trim();
     racine.innerHTML = '';
-    racine.append(h('header.entete', h('div.entete-in', h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 36, height: 36 }), h('div.marque', 'Notification des cas', h('small', estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : ''))),
-      h('nav', { 'aria-label': 'Navigation' }, nav.map(n => h('a', { href: n[0], 'data-r': n[0] }, n[1]))),
-      h('div.moi', h('a.avatar-mini', { href: '#/compte', title: 'Mon compte', html: AVATAR_MINI }), h('span', (session.user.Prenom + ' ' + session.user.Nom).trim()), h('button', { onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter')))), contenu);
+    racine.append(h('div.appli',
+      h('aside.lateral', { id: 'lateral', 'aria-label': 'Menu principal' },
+        h('div.lat-marque', h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 36, height: 36 }), h('div.marque.lat-txt', 'Notification des cas', h('small', sousTitre))),
+        h('nav', { 'aria-label': 'Navigation' }, nav.map(n => typeof n === 'string' ? h('div.lat-groupe.lat-txt', n) : h('a', { href: n[0], 'data-r': n[0], title: n[1], onclick: fermer, html: icone(n[0]) }, h('span.lat-txt', n[1])))),
+        h('div.lat-pied', h('a.moi-lat', { href: '#/compte', title: 'Mon compte', onclick: fermer }, h('span.avatar-mini', { html: AVATAR_MINI }), h('span.lat-txt', h('b', nom || 'Mon compte'), h('small', estAdmin() ? 'Administrateur' : session.user.Role === 'ACTEUR' ? 'Acteur' : 'Point focal'))),
+          h('button.lat-quitter', { type: 'button', onclick: quitter, title: 'Quitter' }, h('span.lat-txt', 'Quitter')),
+          h('button.lat-bascule', { type: 'button', onclick: basculer, title: 'Réduire / agrandir le panneau', 'aria-label': 'Réduire ou agrandir le panneau', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>' }))),
+      h('div.voile-lat', { onclick: fermer }),
+      h('div.principal',
+        h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
+        contenu)));
     return contenu;
   }
 
@@ -50,8 +83,8 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     const page = p[0] || defaut;
-    document.querySelectorAll('.entete nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0);
+    document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0); document.body.classList.remove('lat-ouvert');
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
       const admin = estAdmin();

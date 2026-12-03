@@ -89,3 +89,22 @@ Mots de passe stockés hachés (SHA-256 + sel), session de 12 h, blocage après 
 - Menu administrateur **Zones sanitaires** : la liste des zones est construite à partir des formations sanitaires ; saisissez le **sigle** de chaque zone (ex. DAA), puis *Enregistrer les sigles*. Ils sont mémorisés dans l’onglet `ZonesSanitaires` du Sheet (créé automatiquement).
 - Le sigle s’imprime à la place du nom complet dans le champ **Zone sanitaire** du rapport hebdomadaire 12_BJ. Une zone sans sigle garde son nom complet.
 - Mise à jour du serveur : collez le nouveau `Code.gs`, exécutez `installer`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
+
+## Nouveautés (version 5)
+- **Panneau latéral gauche** : tous les onglets sont dans un menu vertical (groupes Surveillance / Investigation / Administration), réductible en icônes (bouton « < » en bas). Sur téléphone, il devient un tiroir ouvert par le bouton ☰.
+- **Suivi hebdomadaire** : année, semaine, département, zone sanitaire et commune tiennent sur une seule ligne, avec les compteurs. La barre est flottante et se replie quand on défile ; l’en-tête du tableau reste visible dessous.
+- **Rapport d’investigation = canevas ANSSP/DSER/SSIM (V15.03.2022)** : le formulaire d’investigation (6 onglets) collecte les champs du canevas (couverture, équipe, introduction, objectifs, méthodes, résultats, auto-évaluation, conclusions, actions) ; **Imprimer / PDF** génère le document (couverture, sections I à VII, signatures, annexes : liste linéaire et photos).
+  - Calculés automatiquement à partir des cas rattachés : courbe des cas/décès par semaine, classification, statut vaccinal, sexe, âge (<1, 1-5, 6-10, 11-15, >15 ans), signes cliniques, cas index, liste linéaire. Chaque valeur peut être corrigée à la main.
+  - Taux d’attaque et létalité par localité : saisir la population ; bouton « Pré-remplir depuis les cas ».
+  - Auto-évaluation : intervalles calculés entre Date 1 et Date 2 (en rouge si l’objectif n’est pas respecté).
+- Mise à jour du serveur : collez le nouveau `Code.gs` (colonne `Donnees` ajoutée à `Investigations`), exécutez `installer`, puis *Déployer > Gérer les déploiements > Nouvelle version*. Les anciennes investigations sont reprises (Contexte → Introduction, etc.).
+
+### Investigation : textes générés automatiquement (v5, suite)
+Le formulaire suit le déroulement réel d’une investigation :
+1. **Identification** (remplie aussi à partir des cas cochés) et équipe.
+2. **Cas** : les cas déjà notifiés sont filtrés par maladie et par semaines d’enregistrement, puis cochés. Âge, sexe, signes, statut vaccinal, lieu et dates sont repris des fiches.
+3. **Constats** : cases à cocher pour ce qui ne figure pas dans les fiches (communauté, formation sanitaire, surveillance et laboratoire, + éléments propres à la maladie), recherche active, échantillons.
+4. **Mesures prises** : propositions selon la maladie (rougeole, choléra, méningite, fièvre jaune, FHV, mpox, rage, PFA, tétanos néonatal, diphtérie, autres).
+5. **Résultats** et 6. **Auto-évaluation** (tableaux calculés).
+7. **Textes et conclusion** : introduction/contexte, objectifs, méthodes, constats, mesures, conclusion et recommandations/actions sont **générés automatiquement** ; chaque texte reste modifiable (« Régénérer » rétablit le texte automatique).
+Les catalogues de constats, mesures et recommandations sont dans `assets/inv-textes.js` (faciles à compléter ou corriger). Mise à jour du serveur : nouveau `Code.gs` (paramètre `avecData` de `listFiches`).

@@ -3,7 +3,7 @@ const Admin = (function () {
   'use strict';
   const { h } = U;
 
-  function selecteurSemaine(etat, onChange) {
+  function selecteurSemaine(etat, onChange, court) {
     const cur = U.semaineEpi(U.today());
     const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; if (etat.semaine > U.nbSemaines(etat.annee)) etat.semaine = U.nbSemaines(etat.annee); remplir(); onChange(); } },
       [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: a === etat.annee }, a)));
@@ -11,7 +11,7 @@ const Admin = (function () {
     function remplir() {
       sem.innerHTML = '';
       const max = etat.annee === cur.annee ? cur.semaine : U.nbSemaines(etat.annee);
-      for (let s = max; s >= 1; s--) { const b = U.bornes(etat.annee, s); sem.appendChild(h('option', { value: s, selected: s === etat.semaine }, 'S' + s + ' (' + U.dateCourte(b.debut) + ' → ' + U.dateCourte(b.fin) + ')')); }
+      for (let s = max; s >= 1; s--) { const b = U.bornes(etat.annee, s); sem.appendChild(h('option', { value: s, selected: s === etat.semaine, title: U.dateCourte(b.debut) + ' → ' + U.dateCourte(b.fin) }, 'S' + s + ' · ' + U.dateCourte(b.debut) + (court ? '' : ' → ' + U.dateCourte(b.fin)))); }
       if (etat.semaine > max) etat.semaine = max;
     }
     remplir();
@@ -19,18 +19,18 @@ const Admin = (function () {
   }
 
   // Filtres département / zone / commune alimentés par la liste des formations sanitaires
-  function filtres(fsListe, etat, onChange) {
+  function filtres(fsListe, etat, onChange, court) {
     const dep = h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; etat.zoneSanitaire = ''; etat.commune = ''; refaire(); onChange(); } });
     const zs = h('select', { 'aria-label': 'Zone sanitaire', onchange: e => { etat.zoneSanitaire = e.target.value; etat.commune = ''; refaire(); onChange(); } });
     const com = h('select', { 'aria-label': 'Commune', onchange: e => { etat.commune = e.target.value; onChange(); } });
     const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i).sort((x, y) => x.localeCompare(y));
     function opts(sel, vals, tous, courant) { sel.innerHTML = ''; sel.appendChild(h('option', { value: '' }, tous)); vals.forEach(v => sel.appendChild(h('option', { value: v, selected: v === courant }, v))); }
     function refaire() {
-      let l = fsListe; opts(dep, uniq(l.map(f => f.Departement)), 'Tous les départements', etat.departement || '');
+      let l = fsListe; opts(dep, uniq(l.map(f => f.Departement)), (court ? 'Département' : 'Tous les départements'), etat.departement || '');
       if (etat.departement) l = l.filter(f => f.Departement === etat.departement);
-      opts(zs, uniq(l.map(f => f.ZoneSanitaire)), 'Toutes les zones', etat.zoneSanitaire || '');
+      opts(zs, uniq(l.map(f => f.ZoneSanitaire)), (court ? 'Zone sanitaire' : 'Toutes les zones'), etat.zoneSanitaire || '');
       if (etat.zoneSanitaire) l = l.filter(f => f.ZoneSanitaire === etat.zoneSanitaire);
-      opts(com, uniq(l.map(f => f.Commune)), 'Toutes les communes', etat.commune || '');
+      opts(com, uniq(l.map(f => f.Commune)), (court ? 'Commune' : 'Toutes les communes'), etat.commune || '');
     }
     refaire();
     return h('div.barre', dep, zs, com);
@@ -39,30 +39,41 @@ const Admin = (function () {
   const chargerFS = async () => (await U.appel('listFS', {})).fs;
 
   // ------------------------------------------------------------------ Suivi hebdomadaire
+  // Barre flottante : tout tient sur une ligne ; elle se replie (titre réduit, sous-titre masqué) dès qu'on défile.
+  function barreFlottante(zone, contenu) {
+    const barre = h('div.barre-flottante', contenu);
+    const maj = () => { if (!barre.isConnected) { window.removeEventListener('scroll', maj); if (barre._ro) barre._ro.disconnect(); return; } barre.classList.toggle('replie', window.scrollY > 24); };
+    window.addEventListener('scroll', maj, { passive: true });
+    if (window.ResizeObserver) { barre._ro = new ResizeObserver(() => { const p = barre.parentElement; if (p) p.style.setProperty('--haut-flot', barre.offsetHeight + 'px'); }); barre._ro.observe(barre); }
+    setTimeout(maj, 0);
+    return barre;
+  }
+
   async function suivi(zone, ouvrirRapport) {
     zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
     const fsListe = await chargerFS();
     const cur = U.semaineEpi(U.today());
     const etat = window.__suivi || (window.__suivi = { annee: cur.annee, semaine: cur.semaine, departement: '', zoneSanitaire: '', commune: '' });
-    const corps = h('div');
+    const corps = h('div'), puces = h('div.bf-puces'), progres = h('div.progres', h('i', { style: 'width:0%' }));
     async function charger() {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
       let r; try { r = await U.appel('adminOverview', etat); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       const pct = r.totaux.fs ? Math.round(100 * r.totaux.soumis / r.totaux.fs) : 0;
       const lignes = r.lignes.slice().sort((a, b) => (a.Soumis - b.Soumis) || a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom));
+      puces.innerHTML = '';
+      puces.append(h('span.puce.ok', h('b', r.totaux.soumis + '/' + r.totaux.fs), 'validés'), h('span.puce' + (r.totaux.fs - r.totaux.soumis ? '.ko' : ''), h('b', r.totaux.fs - r.totaux.soumis), 'manquants'), h('span.puce', h('b', r.totaux.fiches), 'cas'));
+      progres.firstChild.style.width = pct + '%';
       corps.innerHTML = '';
       corps.append(
-        h('div.compteurs', h('div.compteur', h('b', r.totaux.soumis + ' / ' + r.totaux.fs), h('span', 'rapports validés (' + pct + ' %)')), h('div.compteur', h('b', r.totaux.fs - r.totaux.soumis), h('span', 'rapports manquants')), h('div.compteur', h('b', r.totaux.fiches), h('span', 'cas notifiés par fiche'))),
-        h('div.progres', { style: 'margin-bottom:14px' }, h('i', { style: 'width:' + pct + '%' })),
-        r.lignes.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Commune', 'Zone sanitaire', 'Cas notifiés', 'Rapport', ''].map(t => h('th' + (t === 'Cas notifiés' ? '.num' : ''), t)))),
+        r.lignes.length ? h('div.defil.libre', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Commune', 'Zone sanitaire', 'Cas notifiés', 'Rapport', ''].map(t => h('th' + (t === 'Cas notifiés' ? '.num' : ''), t)))),
           h('tbody', lignes.map(l => h('tr', h('td', h('b', l.Nom)), h('td', l.Commune), h('td', l.ZoneSanitaire), h('td.num', l.NbFiches),
             h('td', l.Soumis ? h('span.badge.vert', l.RienASignaler ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(l.DateSoumission)) : l.Brouillon ? h('span.badge.ocre', 'Brouillon') : h('span.badge.rouge', 'Manquant')),
             h('td.droite', h('button.btn.sec.petit', { onclick: () => ouvrirRapport(l.FSId, etat.annee, etat.semaine) }, l.Soumis || l.Brouillon ? 'Voir / imprimer' : 'Saisir'))))))) : h('div.carte.vide', 'Aucune formation sanitaire active dans ce périmètre. Ajoutez-en dans « Formations sanitaires ».'),
         h('p.petit.muet', { style: 'margin-top:10px' }, h('button.btn.sec.petit', { onclick: () => U.telecharger('suivi_S' + etat.semaine + '_' + etat.annee + '.csv', U.csv([['Formation sanitaire', 'Département', 'Zone sanitaire', 'Commune', 'Cas notifiés', 'Rapport', 'Date']].concat(lignes.map(l => [l.Nom, l.Departement, l.ZoneSanitaire, l.Commune, l.NbFiches, l.Soumis ? (l.RienASignaler ? 'Rien à signaler' : 'Reçu') : 'Manquant', l.DateSoumission])))) }, 'Exporter (CSV)')));
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Suivi hebdomadaire'), h('p', 'Quelles formations sanitaires ont transmis leur rapport.'))),
-      h('div.barre', { style: 'margin-bottom:14px' }, selecteurSemaine(etat, charger), filtres(fsListe, etat, charger)), corps);
+    zone.append(barreFlottante(zone, [
+      h('div.bf-ligne', h('div.bf-titre', h('h1', 'Suivi hebdomadaire')), selecteurSemaine(etat, charger, true), filtres(fsListe, etat, charger, true), puces), progres]), corps);
     charger();
   }
 
@@ -167,8 +178,8 @@ const Admin = (function () {
     window.onbeforeunload = () => Object.keys(modifies).length ? 'Des sigles ne sont pas enregistrés.' : undefined;
     const deps = [...new Set(zones.map(z => z.Departement))].sort();
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Zones sanitaires'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet dans le champ « Zone sanitaire » du rapport hebdomadaire imprimé ; sans sigle, le nom complet est imprimé.')), h('div.barre', bEnr)),
-      h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Tous les départements'), deps.map(d => h('option', { value: d }, d))),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Zone sanitaire'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet dans le champ « Zone sanitaire » du rapport hebdomadaire imprimé ; sans sigle, le nom complet est imprimé.')), h('div.barre', bEnr)),
+      h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, (court ? 'Département' : 'Tous les départements')), deps.map(d => h('option', { value: d }, d))),
         h('input', { type: 'search', placeholder: 'Rechercher une zone ou un sigle…', style: 'max-width:240px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();
   }

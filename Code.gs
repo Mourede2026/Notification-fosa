@@ -34,7 +34,7 @@ const COLS = {
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
-  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification']
+  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees']
 };
 
 const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
@@ -121,7 +121,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v5')) return;
+  if (cache.get('migre_v6')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -135,7 +135,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v5', '1', 21600);
+  cache.put('migre_v6', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -244,7 +244,7 @@ function publicUser_(u) {
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v5');
+  CacheService.getScriptCache().remove('migre_v6');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -711,7 +711,7 @@ function listFiches_(a, p) {
   if (q) l = l.filter(f => (f.Patient + ' ' + f.Maladie + ' ' + f.ID).toLowerCase().indexOf(q) !== -1);
   l.sort((x, y) => (String(y.DateNotification) + y.DateSaisie).localeCompare(String(x.DateNotification) + x.DateSaisie));
   const total = l.length;
-  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(resumeFiche_) };
+  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f)) };
 }
 
 function getFiche_(a, p) {
@@ -1001,24 +1001,32 @@ function listInvestigations_() {
   const l = lire_(SH.INVESTIGATIONS).sort((x, y) => String(y.DateCreation).localeCompare(String(x.DateCreation)));
   return { ok: true, investigations: l.map(resumeInv_) };
 }
+// Extrait d'une fiche utile au rapport d'investigation (signes, statut vaccinal, lieu de résidence, date de début…)
+function donneesFicheInv_(f) {
+  const d = jsonSur_(f.Donnees, {});
+  return { Signes: Array.isArray(d.signes) ? d.signes : [], SignesAutre: d.signesAutre || '', Vaccinal: d.vaccinal || '', NbDoses: d.nbDoses === undefined ? '' : d.nbDoses, DateDebut: d.dateDebut || '',
+    Classification: d.classification || '', Evolution: d.evolution || '', Village: d.village || '', Arrondissement: d.arrondissement || '', ComResidence: d.comResidence || '', DepResidence: d.depResidence || '' };
+}
 function getInvestigation_(a, p) {
   const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
   if (!r) fail_('Investigation introuvable.');
   const ids = jsonSur_(r.FicheIds, []);
-  const fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.ID) !== -1).map(resumeFiche_);
-  return { ok: true, investigation: Object.assign(resumeInv_(r), { Contexte: r.Contexte, Constats: r.Constats, Mesures: r.Mesures, Conclusion: r.Conclusion, FicheIds: ids, Fichiers: jsonSur_(r.Fichiers, []), CreePar: r.CreePar, DateCreation: r.DateCreation }), fiches: fiches };
+  const fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.ID) !== -1).map(f => Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }));
+  return { ok: true, investigation: Object.assign(resumeInv_(r), { Contexte: r.Contexte, Constats: r.Constats, Mesures: r.Mesures, Conclusion: r.Conclusion, FicheIds: ids, Fichiers: jsonSur_(r.Fichiers, []), CreePar: r.CreePar, DateCreation: r.DateCreation, Donnees: jsonSur_(r.Donnees, {}) }), fiches: fiches };
 }
 function saveInvestigation_(a, p) {
   const titre = txt_(p.titre, 150);
   if (!titre) fail_('Le titre de l\u2019investigation est obligatoire.');
   const ids = (Array.isArray(p.ficheIds) ? p.ficheIds : []).map(x => txt_(x, 40)).filter(Boolean).slice(0, 300);
+  const donnees = p.donnees && typeof p.donnees === 'object' ? JSON.stringify(p.donnees) : '';
+  if (donnees.length > 48000) fail_('Le rapport est trop volumineux pour une cellule du Google Sheet (' + donnees.length + ' caractères, 48 000 maximum). Raccourcissez les textes.');
   return avecVerrou_(() => {
     const ex = p.id ? lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id) : null;
     if (p.id && !ex) fail_('Investigation introuvable.');
     const ligne = Object.assign({}, ex || { ID: nouvelId_('INV'), Fichiers: '[]', CreePar: (a.user.Prenom + ' ' + a.user.Nom).trim(), DateCreation: maintenant_() }, {
       Titre: titre, Maladie: txt_(p.maladie, 80), Annee: Number(p.annee) || semaineEpi_(aujourdhui_()).annee, Statut: p.statut === 'Clôturée' ? 'Clôturée' : 'En cours',
       Departement: txt_(p.departement, 60), Commune: txt_(p.commune, 80), Arrondissement: txt_(p.arrondissement, 80), Localite: txt_(p.localite, 120), DateDebut: txt_(p.dateDebut, 10), DateFin: txt_(p.dateFin, 10),
-      FicheIds: JSON.stringify(ids), Contexte: txt_(p.contexte, 20000), Constats: txt_(p.constats, 20000), Mesures: txt_(p.mesures, 20000), Conclusion: txt_(p.conclusion, 20000), DateModification: ex ? maintenant_() : ''
+      FicheIds: JSON.stringify(ids), Contexte: txt_(p.contexte, 20000), Constats: txt_(p.constats, 20000), Mesures: txt_(p.mesures, 20000), Conclusion: txt_(p.conclusion, 20000), Donnees: donnees || (ex ? ex.Donnees : ''), DateModification: ex ? maintenant_() : ''
     });
     ecrireLigne_(SH.INVESTIGATIONS, ligne, ex ? ex._row : 0);
     return { ok: true, id: ligne.ID };
