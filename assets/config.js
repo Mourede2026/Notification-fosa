@@ -6,6 +6,6 @@
 window.APP = {
   API_URL: 'https://script.google.com/macros/s/AKfycbygU0s4EDG_ftxEkEcE0w97Z55n37SnhuOtakEOgF5d1dXYOLeqFj6_x3NzHDqojHViKA/exec',
   NOM: 'Notification des cas',
-  TYPES_FS: ['Centre de santé', 'CSA / Dispensaire', 'Maternité isolée', 'Hôpital de zone', 'CHD', 'CHU', 'Clinique / Polyclinique', 'Cabinet', 'Autre'],
+  TYPES_FS: ['CHD', 'HZ', 'CS public', 'CS privé'],
   SECTEURS: ['Public', 'Privé', 'Confessionnel']
 };

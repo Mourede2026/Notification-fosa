@@ -25,8 +25,8 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', ZONES: 'ZonesSanitaires' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId'],
-  FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee'],
+  FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid'],
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
@@ -121,7 +121,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v6')) return;
+  if (cache.get('migre_v8')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -135,7 +135,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v6', '1', 21600);
+  cache.put('migre_v8', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -239,12 +239,12 @@ function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ACTEUR' 
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 function publicUser_(u) {
-  return { ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
 }
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v6');
+  CacheService.getScriptCache().remove('migre_v8');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -356,7 +356,7 @@ function saveCachet_(a, p) {
 // ============================================================
 // FORMATIONS SANITAIRES (paramétrage par commune)
 // ============================================================
-function publicFS_(f) { return { ID: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, ZoneSigle: siglesZones_()[cleZone_(f.Departement, f.ZoneSanitaire)] || '', Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
+function publicFS_(f) { return { ID: f.ID, Arrondissement: f.Arrondissement, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, ZoneSigle: siglesZones_()[cleZone_(f.Departement, f.ZoneSanitaire)] || '', Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
 function fsParId_(id) { return lire_(SH.FS).find(f => f.ID === id) || null; }
 
 // ============================================================
@@ -412,7 +412,13 @@ function listFS_(a) {
 }
 
 function validerFS_(p) {
-  const o = { Departement: txt_(p.departement, 60), ZoneSanitaire: txt_(p.zoneSanitaire, 80), Commune: txt_(p.commune, 60), Nom: txt_(p.nom, 120), Type: txt_(p.type, 40), Secteur: txt_(p.secteur, 30) };
+  const o = { Departement: txt_(p.departement, 60), ZoneSanitaire: txt_(p.zoneSanitaire, 80), Commune: txt_(p.commune, 60), Nom: txt_(p.nom, 120), Type: txt_(p.type, 40), Secteur: txt_(p.secteur, 30), Arrondissement: txt_(p.arrondissement, 60) };
+  // Types retenus : CHD, HZ, CS public, CS privé (le secteur s'en déduit)
+  const types = ['CHD', 'HZ', 'CS public', 'CS privé'], sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  o.Type = types.find(t => sansAccent(t) === sansAccent(o.Type));
+  if (!o.Type) fail_('Type obligatoire : CHD, HZ, CS public ou CS privé.');
+  o.Secteur = o.Type === 'CS privé' ? 'Privé' : 'Public';
+  if (!o.Arrondissement) fail_('L\u2019arrondissement est obligatoire.');
   if (!o.Departement || !o.Commune || !o.Nom) fail_('Département, commune et nom de la formation sanitaire sont obligatoires.');
   return o;
 }
@@ -512,19 +518,37 @@ function setServiceActif_(a, p) {
 // ============================================================
 // COMPTES
 // ============================================================
-function peutGererUser_(a, u) { return a.role === 'ADMIN' || (u.FSId === a.raw.FSId && roleDe_(u) === 'ACTEUR'); }
+// Formations couvertes par un point focal : son centre, sa commune ou sa zone sanitaire
+function couvertes_(focal) {
+  const toutes = lire_(SH.FS), base = toutes.find(f => f.ID === focal.FSId);
+  if (!base) return [];
+  return toutes.filter(f => focal.Portee === 'COMMUNE' ? f.Departement === base.Departement && f.Commune === base.Commune
+    : focal.Portee === 'ZONE' ? f.Departement === base.Departement && f.ZoneSanitaire === base.ZoneSanitaire : f.ID === base.ID);
+}
+function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId)); }
 
 // Inscription libre : le compte reste « Attente » jusqu'à son acceptation
-function structures_() {
+function structures_(p) {
+  let liste = lire_(SH.FS);
+  if (p && p.invitation) {
+    const focal = lire_(SH.USERS).find(u => u.ID === p.invitation && u.Role === 'FOCAL' && String(u.Actif) === 'Oui');
+    if (!focal) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+    liste = couvertes_(focal);
+  }
   const sv = lire_(SH.SERVICES).filter(x => String(x.Actif) === 'Oui');
-  return { ok: true, structures: lire_(SH.FS).filter(f => String(f.Actif) === 'Oui').map(f => ({ id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: sv.filter(x => x.FSId === f.ID).map(x => ({ id: x.ID, nom: x.Nom })) })) };
+  return { ok: true, structures: liste.filter(f => String(f.Actif) === 'Oui').map(f => {
+    let services = sv.filter(x => x.FSId === f.ID).map(x => ({ id: x.ID, nom: x.Nom }));
+    if (!services.length && /^CS /.test(f.Type)) services = ['Dispensaire', 'Maternité'].map(n => ({ id: 'NEUF:' + n, nom: n }));
+    return { id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: services };
+  }) };
 }
 function inscription_(p) {
-  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone), serviceId = txt_(p.serviceId, 40);
+  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone), serviceChoisi = txt_(p.serviceId, 40);
+  let serviceId = serviceChoisi;
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide.');
   motDePasseValide_(p.motDePasse);
-  const fs = structures_().structures.find(f => f.id === p.fsId);
+  const fs = structures_(p).structures.find(f => f.id === p.fsId);
   if (!fs) fail_('Choisissez votre formation sanitaire.');
   if (fs.services.length && !fs.services.some(x => x.id === serviceId)) fail_('Choisissez votre service.');
   const signature = p.signature ? imageValide_(p.signature) : '';
@@ -532,6 +556,12 @@ function inscription_(p) {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
+    // Dispensaire / maternité d'un centre de santé : créé au premier inscrit
+    if (serviceId.indexOf('NEUF:') === 0) {
+      const n = serviceId.slice(5), deja = lire_(SH.SERVICES).find(x => x.FSId === fs.id && x.Nom === n);
+      serviceId = deja ? deja.ID : nouvelId_('SV');
+      if (!deja) ecrireLigne_(SH.SERVICES, { ID: serviceId, FSId: fs.id, Nom: n, Actif: 'Oui', DateCreation: maintenant_() });
+    }
     const sel = Utilities.getUuid();
     ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', FSId: fs.id, ServiceId: serviceId, Qualification: txt_(p.qualification, 80), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
     return { ok: true };
@@ -562,9 +592,11 @@ function saveUser_(a, p) {
     const tous = lire_(SH.USERS);
     if (tous.some(u => u.ID !== p.id && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
     const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: fsId || '', ServiceId: serviceId, Qualification: txt_(p.qualification, 80) };
+    if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE'].indexOf(p.portee) !== -1 ? p.portee : '';
     if (p.id) {
       const u = tous.find(x => x.ID === p.id);
       if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
+      if (a.role === 'FOCAL') champs.FSId = u.FSId; // ne pas déplacer un acteur d'un autre centre
       if (u.ID === a.raw.ID && role !== 'ADMIN') fail_('Vous ne pouvez pas retirer votre propre rôle d\u2019administrateur.');
       if (p.motDePasse) { motDePasseValide_(p.motDePasse); champs.Sel = Utilities.getUuid(); champs.Hash = hash_(champs.Sel, String(p.motDePasse)); champs.MotDePasse = String(p.motDePasse); }
       ecrireLigne_(SH.USERS, Object.assign({}, u, champs), u._row);

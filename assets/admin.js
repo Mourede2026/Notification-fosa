@@ -87,8 +87,8 @@ const Admin = (function () {
       const l = fsListe.filter(f => (!etat.departement || f.Departement === etat.departement) && (!etat.zoneSanitaire || f.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || f.Commune === etat.commune) && (!q || U.norm(f.Nom).indexOf(q) !== -1))
         .sort((a, b) => a.Departement.localeCompare(b.Departement) || a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom));
       corps.innerHTML = '';
-      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Secteur', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
-        h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Secteur), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Arrondissement', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
+        h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Arrondissement), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
           h('td', f.Actif === 'Oui' ? h('span.badge.vert', 'Active') : h('span.badge', 'Désactivée')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
@@ -97,7 +97,7 @@ const Admin = (function () {
     }
     const compte = h('span.muet.petit');
     function modifier(f) {
-      const e = Object.assign({ Departement: '', ZoneSanitaire: '', Commune: '', Nom: '', Type: APP.TYPES_FS[0], Secteur: 'Public' }, f || {});
+      const e = Object.assign({ Departement: '', ZoneSanitaire: '', Commune: '', Nom: '', Arrondissement: '', Type: APP.TYPES_FS[0], Secteur: 'Public' }, f || {});
       const dep = h('select', { onchange: () => { e.Departement = dep.value; e.Commune = ''; coms(); } }, h('option', { value: '' }, '— Choisir —'), GEO_BENIN.map(d => h('option', { value: d.d, selected: d.d === e.Departement }, d.d)));
       const com = h('select', { onchange: () => { e.Commune = com.value; } });
       function coms() { const d = GEO_BENIN.find(x => x.d === e.Departement); com.innerHTML = ''; com.appendChild(h('option', { value: '' }, '— Choisir —')); (d ? d.c : []).forEach(c => com.appendChild(h('option', { value: c, selected: c === e.Commune }, c))); }
@@ -108,14 +108,14 @@ const Admin = (function () {
       const sect = h('select', { onchange: () => { e.Secteur = sect.value; } }, APP.SECTEURS.map(t => h('option', { value: t, selected: t === e.Secteur }, t)));
       const liste = h('datalist', { id: 'zs-liste' }, [...new Set(fsListe.map(x => x.ZoneSanitaire).filter(Boolean))].sort().map(z => h('option', { value: z })));
       U.modale(f ? 'Modifier la formation sanitaire' : 'Nouvelle formation sanitaire', h('div.grille', { style: 'grid-template-columns:1fr 1fr' },
-        h('div.champ', h('label', 'Département *'), dep), h('div.champ', h('label', 'Commune *'), com), h('div.champ.w2', h('label', 'Zone sanitaire'), zs, liste), h('div.champ.w2', h('label', 'Nom de la formation sanitaire *'), nom),
-        h('div.champ', h('label', 'Type'), typ), h('div.champ', h('label', 'Secteur'), sect)),
+        h('div.champ', h('label', 'Département *'), dep), h('div.champ', h('label', 'Commune *'), com), h('div.champ.w2', h('label', 'Zone sanitaire'), zs, liste), h('div.champ.w2', h('label', 'Arrondissement *'), h('input', { type: 'text', value: e.Arrondissement || '', oninput: ev => { e.Arrondissement = ev.target.value; } })), h('div.champ.w2', h('label', 'Nom de la formation sanitaire *'), nom),
+        h('div.champ', h('label', 'Type'), typ)),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-        try { await U.appel('saveFS', { id: f && f.ID, departement: e.Departement, zoneSanitaire: e.ZoneSanitaire, commune: e.Commune, nom: e.Nom, type: e.Type, secteur: e.Secteur }); fermer(); U.toast('Formation sanitaire enregistrée.'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
+        try { await U.appel('saveFS', { id: f && f.ID, departement: e.Departement, zoneSanitaire: e.ZoneSanitaire, commune: e.Commune, nom: e.Nom, arrondissement: e.Arrondissement, type: e.Type }); fermer(); U.toast('Formation sanitaire enregistrée.'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer')]);
     }
     function importer() {
-      const zoneTexte = h('textarea', { rows: 8, placeholder: 'Département;Zone sanitaire;Commune;Formation sanitaire;Type;Secteur\nBORGOU;Parakou-N’Dali;Parakou;CS Banikanni;Centre de santé;Public', style: 'font-family:monospace;font-size:.85rem' });
+      const zoneTexte = h('textarea', { rows: 8, placeholder: 'Département;Zone sanitaire;Commune;Arrondissement;Formation sanitaire;Type\nBORGOU;Parakou-N’Dali;Parakou;1er arrondissement;CS Banikanni;CS public', style: 'font-family:monospace;font-size:.85rem' });
       const apercu = h('div.petit');
       let lignes = [];
       const fichier = h('input', { type: 'file', accept: '.csv,.txt,.tsv', onchange: async e => { if (e.target.files[0]) { zoneTexte.value = await e.target.files[0].text(); analyser(); } } });
@@ -129,13 +129,14 @@ const Admin = (function () {
           if (!dep) { erreurs.push('Ligne ' + (i + 1) + ' : département « ' + c[0] + ' » inconnu'); return; }
           const com = dep.c.find(x => U.norm(x) === U.norm(c[2]));
           if (!com) { erreurs.push('Ligne ' + (i + 1) + ' : commune « ' + c[2] + ' » absente du département ' + dep.d); return; }
-          if (!c[3]) { erreurs.push('Ligne ' + (i + 1) + ' : nom de la formation sanitaire manquant'); return; }
-          lignes.push({ departement: dep.d, zoneSanitaire: c[1] || '', commune: com, nom: c[3], type: c[4] || '', secteur: c[5] || '' });
+          if (!c[3]) { erreurs.push('Ligne ' + (i + 1) + ' : arrondissement manquant'); return; }
+          if (!c[4]) { erreurs.push('Ligne ' + (i + 1) + ' : nom de la formation sanitaire manquant'); return; }
+          lignes.push({ departement: dep.d, zoneSanitaire: c[1] || '', commune: com, arrondissement: c[3], nom: c[4], type: c[5] || '' });
         });
         apercu.innerHTML = ''; apercu.append(h('p', h('b', lignes.length + ' ligne(s) valide(s)'), erreurs.length ? ' · ' + erreurs.length + ' à corriger' : ''), erreurs.length ? h('ul', { style: 'color:var(--rouge);max-height:120px;overflow:auto' }, erreurs.slice(0, 20).map(x => h('li', x))) : null);
       }
       zoneTexte.addEventListener('input', analyser);
-      U.modale('Importer des formations sanitaires', h('div', h('p.note', 'Collez la liste (copiée depuis Excel) ou choisissez un fichier CSV. Colonnes : Département ; Zone sanitaire ; Commune ; Formation sanitaire ; Type ; Secteur. Les doublons sont ignorés.'), fichier, zoneTexte, apercu),
+      U.modale('Importer des formations sanitaires', h('div', h('p.note', 'Collez la liste (copiée depuis Excel) ou choisissez un fichier CSV. Colonnes : Département ; Zone sanitaire ; Commune ; Arrondissement ; Formation sanitaire ; Type (CHD, HZ, CS public, CS privé). Les doublons sont ignorés.'), fichier, zoneTexte, apercu),
         fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
           if (!lignes.length) return U.toast('Aucune ligne valide à importer.', true);
           try { const r = await U.appel('importFS', { rows: lignes }); fermer(); U.toast(r.ajoutes + ' ajoutée(s), ' + r.ignores + ' déjà existante(s).'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
@@ -250,15 +251,20 @@ const Admin = (function () {
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
       U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'),
-        focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), blocFs, blocSv,
+        focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'Toute sa zone sanitaire']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Mot de passe (modifiable)' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
           h('span.note', 'Communiquez-le à la personne : elle pourra le changer dans « Mon compte ».'))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, motDePasse: mdp });
+        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, portee: e.Portee || '', fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, motDePasse: mdp });
           fermer(); U.toast(mdp ? 'Compte enregistré. Mot de passe : ' + mdp : 'Compte enregistré.'); comptes(zone, opt); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer')]);
     }
     zone.innerHTML = '';
+    if (focal) {
+      const lien = location.origin + location.pathname + '#/inscription/' + moi.ID;
+      setTimeout(() => zone.prepend(h('div.alerte', h('b', 'Lien d’inscription à envoyer'), h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%;margin:6px 0', onfocus: e => e.target.select() }),
+        h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien'))));
+    }
     zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Identifiants et mots de passe de tous les comptes. Les modifications faites ici ou directement dans l’onglet « Utilisateurs » du Google Sheet s’appliquent dans les deux sens.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
       users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Identifiant (téléphone)', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),
         h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), NOM_ROLE[u.Role] || u.Role)),

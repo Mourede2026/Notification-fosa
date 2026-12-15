@@ -33,7 +33,9 @@
 
   // ---------------------------------------------------------------- Connexion
   async function ecranInscription() {
-    const f = { signature: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const invitation = (location.hash.match(/^#\/inscription\/([\w-]+)/) || [])[1] || '';
+    const retour = () => { history.replaceState(null, '', location.pathname); ecranConnexion(); };
+    const f = { signature: '', invitation }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
     const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
     const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; } });
@@ -45,7 +47,7 @@
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
-      try { await U.appel('inscription', f); U.toast('Demande envoyée. Vous pourrez vous connecter après acceptation.'); ecranConnexion(); }
+      try { await U.appel('inscription', f); U.toast('Demande envoyée. Vous pourrez vous connecter après acceptation.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg,
       champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification', saisie('qualification', 'text')),
@@ -53,9 +55,9 @@
       champ('Formation sanitaire *', structure), champ('Service', service),
       champ('Ma signature (photo)', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
       padSignature(signer), apercu, btn,
-      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: ecranConnexion }, 'Retour à la connexion'))));
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     try {
-      const liste = (await U.appel('structures', {})).structures;
+      const liste = (await U.appel('structures', { invitation })).structures;
       const option = (v, t) => h('option', { value: v }, t);
       structure.append(option('', 'Choisir…'), ...liste.map(s => option(s.id, s.nom)));
       structure.onchange = () => {
@@ -67,6 +69,7 @@
   }
 
   function ecranConnexion() {
+    if (/^#\/inscription\//.test(location.hash)) return ecranInscription();
     window.onbeforeunload = null;
     const tel = h('input', { type: 'tel', id: 'tel', inputmode: 'tel', autocomplete: 'username', required: true });
     const mdp = h('input', { type: 'password', id: 'mdp', autocomplete: 'current-password', required: true });
