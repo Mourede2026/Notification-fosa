@@ -117,7 +117,7 @@ const FicheSchemas = (function () {
         mul('autresAnt', 'Autres antécédents', ['Tabagisme', 'Alcoolisme', 'Allergie', 'Traitement chronique', 'Autre']), txt('autresAntPrecise', 'Précisez', { w: 4, si: { k: 'autresAnt', inclut: 'Autre' } })]),
       sec('Information sur la maladie', [dat('dateConsultation', 'Date de consultation'), dat('dateDebutMaladie', 'Date de début de la maladie'), sel('lieuSoins', 'Lieu des soins', ['CS public', 'CS privé', 'HZ', 'CHD', 'CHU', 'Domicile', 'Guérisseur', 'Autres', 'NA']), rad('refereSoins', 'Référé pour les soins', OUI_NON)]),
       sec('Information sur le décès', [dat('dateDeces', 'Date de décès', { r: true }), heu('heureDeces', 'Heure de décès'), rad('localite', 'Localité', LOCALITE), sel('lieuDeces', 'Lieu du décès', LIEUX),
-        txt('causePrincipale', 'Principale cause du décès (CIM-11)', { r: true, w: 2 }), txt('causeSecondaire', 'Cause secondaire du décès (CIM-11)', { w: 2 })]),
+        F('cim', 'causePrincipale', 'Principale cause du décès (code CIM)', { r: true, w: 2 }), F('cim', 'causeSecondaire', 'Cause secondaire du décès (code CIM)', { w: 2 })]),
       sec('Enquête', [rad('decesConfirme', 'Décès confirmé', OUI_NON), rad('autopsieVerbale', 'Autopsie verbale réalisée', OUI_NON), rad('decesAudite', 'Décès audité', OUI_NON)].concat(audit()))
     ],
     meta: d => base(d, { nom: d.nom || '', deces: true, decesType: 'autre', statut: 'Confirmé' })

@@ -110,10 +110,15 @@ Le formulaire suit le déroulement réel d’une investigation :
 Les catalogues de constats, mesures et recommandations sont dans `assets/inv-textes.js` (faciles à compléter ou corriger). Mise à jour du serveur : nouveau `Code.gs` (paramètre `avecData` de `listFiches`).
 
 ## Nouveautés (version 6) — fiches rendues comme au stylo bleu sur le papier officiel
-- **Chaque fiche (1_BJ, 02_BJ, 3_BJ, 4_BJ, 05_BJ, 06_BJ, 07_BJ, 08_BJ, 09_BJ, 10_BJ)** s’affiche et s’imprime sur le **canevas officiel (PDF du Ministère)** : les données sont posées dessus en **écriture manuscrite bleue**, croix tracées à la main dans les cases, codes numériques dans les cases à code, dates dans les « /__/__/____/ ». Rendu identique à l’écran et à l’impression (A4, une page par page du canevas).
+- **Chaque fiche (1_BJ, 02_BJ, 3_BJ, 4_BJ, 05_BJ, 06_BJ, 07_BJ, 08_BJ, 09_BJ, 10_BJ et MAPI)** s’affiche et s’imprime sur le **canevas officiel (PDF du Ministère)** : les données sont posées dessus en **écriture manuscrite bleue**, croix tracées à la main dans les cases, codes numériques dans les cases à code, dates dans les « /__/__/____/ ». Rendu identique à l’écran et à l’impression (A4, une page par page du canevas).
 - **Boutons** : *Aperçu papier (stylo bleu)* et *Imprimer la fiche* dans la fiche ; bouton **Papier** dans les listes et les archives (ouvre la fiche telle qu’imprimée) ; *Fiche vierge (manuscrit)* imprime le canevas vide.
 - **Rapport hebdomadaire 12_BJ** : valeurs (chiffres, en-tête) en écriture bleue manuscrite sur le canevas.
-- **Fiche MAPI** : pas de canevas fourni, elle garde l’ancienne impression.
+- **Fiche MAPI** : rendue aussi sur le scan officiel « Fiche de notification des effets indésirables… » (tableau des produits suspects compris).
 - N° EPID, semaine, année, signature de l’agent et cachet du centre sont repris automatiquement.
 - Fichiers ajoutés : `assets/fiches/` (fonds des canevas), `assets/layouts.js` (position des champs), `assets/fiche-papier.js` (rendu), `assets/fonts/` (police manuscrite). Aucune mise à jour du serveur (`Code.gs`) n’est nécessaire.
 - Réglage d’un champ mal placé : modifier ses coordonnées (en points PDF, origine en haut à gauche) dans `assets/layouts.js`.
+
+## Codes CIM dans les causes de décès (version 8)
+- Fiche **02_BJ (autres décès)** : « Principale cause » et « Cause secondaire » deviennent un champ de **recherche CIM** : on tape le nom de la maladie (ex. *paludisme*) ou le code (ex. *B54*), on choisit dans la liste, et le **code est enregistré avec le libellé** puis **imprimé automatiquement dans la case « CIM »** de la fiche.
+- La liste (`assets/cim.js`, 186 codes **CIM-10 de l’OMS** courants en surveillance au Bénin) n’est **pas la classification complète** : un code absent peut être saisi librement (ex. `K80`). Pour l’étendre, ajouter des lignes `['code','libellé']` dans ce fichier.
+- Les fiches 3_BJ et 4_BJ gardent leurs codes 1 à 9 imprimés sur le canevas (causes de la liste du Ministère).

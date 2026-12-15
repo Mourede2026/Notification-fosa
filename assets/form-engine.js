@@ -36,6 +36,11 @@ const FormEngine = (function () {
       if (nouveau && f.v !== undefined && f.k && etat[f.k] === undefined) etat[f.k] = valeurDefaut(f.v, ctx);
       switch (f.t) {
         case 'text': case 'tel': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
+        case 'cim': {
+          if (!document.getElementById('cim-liste')) document.body.appendChild(h('datalist', { id: 'cim-liste' }, window.CIM.items.map(x => h('option', { value: x.txt }))));
+          ctrl = h('input', { id, type: 'text', list: 'cim-liste', autocomplete: 'off', placeholder: 'Tapez la maladie ou le code (ex. paludisme, B54)', value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value), onchange: e => { const v = window.CIM.normaliser(e.target.value); if (v !== e.target.value) e.target.value = v; maj(f.k, v); } });
+          break;
+        }
         case 'number': ctrl = h('input', { id, type: 'number', inputmode: 'decimal', min: f.min, max: f.max, step: f.step || 1, value: etat[f.k] === undefined ? '' : etat[f.k], oninput: e => maj(f.k, e.target.value) }); break;
         case 'date': ctrl = h('input', { id, type: 'date', max: U.today(), value: etat[f.k] || '', onchange: e => maj(f.k, e.target.value) }); break;
         case 'time': ctrl = h('input', { id, type: 'time', value: etat[f.k] || '', onchange: e => maj(f.k, e.target.value) }); break;

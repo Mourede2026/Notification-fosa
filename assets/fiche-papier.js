@@ -5,7 +5,7 @@ const FichePapier = (function () {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/';
   const L = () => (typeof window !== 'undefined' ? window : globalThis).FP_LAYOUTS || {};
-  const FICHES = { maladie: 'f01', autres_deces: 'f02', deces_maternel: 'f03', deces_neonatal: 'f04', fhv: 'f05', tetanos_neonatal: 'f06', mpox: 'f07', rage: 'f08', pfa: 'f09', pfa_contact: 'f10' };
+  const FICHES = { maladie: 'f01', autres_deces: 'f02', deces_maternel: 'f03', deces_neonatal: 'f04', fhv: 'f05', tetanos_neonatal: 'f06', mpox: 'f07', rage: 'f08', pfa: 'f09', pfa_contact: 'f10', mapi: 'f11' };
   const dispo = id => !!(FICHES[id] && L()[FICHES[id]]);
 
   // ---- valeurs
@@ -50,6 +50,7 @@ const FichePapier = (function () {
     if (Array.isArray(v)) return v.join(', ');
     if (fmt === 'jmy') { const i = dateIso(v); return i ? i.slice(8, 10) + ' ' + i.slice(5, 7) + ' ' + i.slice(2, 4) : ''; }
     if (fmt === 'dash') return String(v).replace(/\//g, '-');
+    if (fmt === 'cim') return (typeof window !== 'undefined' && window.CIM ? window.CIM.code(v) : String(v).split(' ')[0]);
     if (fmt === 'w1') return String(v).trim().split(/\s+/)[0];
     if (fmt === 'rest') return String(v).trim().split(/\s+/).slice(1).join(' ');
     if (fmt === 'date') { const i = dateIso(v); return i ? i.slice(8, 10) + '/' + i.slice(5, 7) + '/' + i.slice(0, 4) : ''; }
