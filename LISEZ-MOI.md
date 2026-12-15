@@ -108,3 +108,12 @@ Le formulaire suit le déroulement réel d’une investigation :
 5. **Résultats** et 6. **Auto-évaluation** (tableaux calculés).
 7. **Textes et conclusion** : introduction/contexte, objectifs, méthodes, constats, mesures, conclusion et recommandations/actions sont **générés automatiquement** ; chaque texte reste modifiable (« Régénérer » rétablit le texte automatique).
 Les catalogues de constats, mesures et recommandations sont dans `assets/inv-textes.js` (faciles à compléter ou corriger). Mise à jour du serveur : nouveau `Code.gs` (paramètre `avecData` de `listFiches`).
+
+## Nouveautés (version 6) — fiches rendues comme au stylo bleu sur le papier officiel
+- **Chaque fiche (1_BJ, 02_BJ, 3_BJ, 4_BJ, 05_BJ, 06_BJ, 07_BJ, 08_BJ, 09_BJ, 10_BJ)** s’affiche et s’imprime sur le **canevas officiel (PDF du Ministère)** : les données sont posées dessus en **écriture manuscrite bleue**, croix tracées à la main dans les cases, codes numériques dans les cases à code, dates dans les « /__/__/____/ ». Rendu identique à l’écran et à l’impression (A4, une page par page du canevas).
+- **Boutons** : *Aperçu papier (stylo bleu)* et *Imprimer la fiche* dans la fiche ; bouton **Papier** dans les listes et les archives (ouvre la fiche telle qu’imprimée) ; *Fiche vierge (manuscrit)* imprime le canevas vide.
+- **Rapport hebdomadaire 12_BJ** : valeurs (chiffres, en-tête) en écriture bleue manuscrite sur le canevas.
+- **Fiche MAPI** : pas de canevas fourni, elle garde l’ancienne impression.
+- N° EPID, semaine, année, signature de l’agent et cachet du centre sont repris automatiquement.
+- Fichiers ajoutés : `assets/fiches/` (fonds des canevas), `assets/layouts.js` (position des champs), `assets/fiche-papier.js` (rendu), `assets/fonts/` (police manuscrite). Aucune mise à jour du serveur (`Code.gs`) n’est nécessaire.
+- Réglage d’un champ mal placé : modifier ses coordonnées (en points PDF, origine en haut à gauche) dans `assets/layouts.js`.

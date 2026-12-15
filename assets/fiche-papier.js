@@ -1,0 +1,138 @@
+/* Fiches papier : chaque fiche officielle (PDF du Ministère) sert de fond de page, et les données saisies sont posées dessus
+   « au stylo bleu » (écriture manuscrite, croix tracées à la main). Rendu à l'écran et à l'impression identique au papier rempli à la main.
+   Positions des champs : assets/layouts.js (FP_LAYOUTS), mesurées sur les PDF officiels (unité : point PDF, origine en haut à gauche). */
+const FichePapier = (function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/';
+  const L = () => (typeof window !== 'undefined' ? window : globalThis).FP_LAYOUTS || {};
+  const FICHES = { maladie: 'f01', autres_deces: 'f02', deces_maternel: 'f03', deces_neonatal: 'f04', fhv: 'f05', tetanos_neonatal: 'f06', mpox: 'f07', rage: 'f08', pfa: 'f09', pfa_contact: 'f10' };
+  const dispo = id => !!(FICHES[id] && L()[FICHES[id]]);
+
+  // ---- valeurs
+  const dateIso = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : '';
+  const pad = n => String(n).padStart(2, '0');
+  function semaineIso(iso) {
+    const d = new Date(iso + 'T00:00:00Z'); if (isNaN(d)) return null;
+    const j = (d.getUTCDay() + 6) % 7, jeudi = new Date(d.getTime() + (3 - j) * 864e5);
+    return { annee: jeudi.getUTCFullYear(), semaine: 1 + Math.floor(((jeudi - new Date(Date.UTC(jeudi.getUTCFullYear(), 0, 1))) / 864e5) / 7) };
+  }
+  function special(k, d, c) {
+    const fs = c.fs || {}, u = c.user || {}, info = c.info || {};
+    const dn = dateIso(d.dateNotification) || dateIso(info.DateNotification) || (c.aujourdhui || '');
+    const se = dn ? semaineIso(dn) : null;
+    switch (k) {
+      case '@fs.Nom': return fs.Nom; case '@fs.Departement': return fs.Departement; case '@fs.Commune': return fs.Commune; case '@fs.ZoneSanitaire': return fs.ZoneSigle || fs.ZoneSanitaire;
+      case '@fs.Type': return fs.Type; case '@fs.Secteur': return fs.Secteur;
+      case '@user.nom': return ((u.Prenom || '') + ' ' + (u.Nom || '')).trim(); case '@user.tel': return u.Telephone; case '@user.qualif': return u.Qualification;
+      case '@annee': return info.Annee || (se && se.annee) || ''; case '@semaine': return info.Semaine || (se && se.semaine) || '';
+      case '@epid': return info.NumEpid || d.numEpid || '';
+      case '@recu': return dateIso(info.DateReception) || '';
+      case '@tdrPalu.fait': return d.tdrPalu ? 'Oui' : ''; case '@gePalu.fait': return d.gePalu ? 'Oui' : '';
+      case '@gps': return (d.gpsLon || d.gpsLat) ? (d.gpsLon || '') + ' ; ' + (d.gpsLat || '') : '';
+      case '@rage.autres': return (d.symptomes || []).indexOf('Autres') !== -1 ? (d.symptomesAutres || '') : '';
+      case '@age2': return (d.ageAns !== undefined && d.ageAns !== '' || d.ageMois !== undefined && d.ageMois !== '') ? (d.ageAns || '') + '/' + (d.ageMois || '') : '';
+      case '@saisie': return info.NumEpid ? 'Oui' : 'Non';
+      case '@maladie.autre': { const m = d.maladie; if (!m) return ''; if (m === 'Autre') return d.maladieAutre || ''; return ['COVID-19', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire'].indexOf(m) !== -1 ? m : ''; }
+      case '@lab.texte': return [d.labTest, d.labResultat, d.labAutres].filter(x => x).join(' — ');
+    }
+    if (k.startsWith('@age.')) { // âge calculé : @age.ans / @age.mois
+      const a = d.ageAns, m = d.ageMois; if (k === '@age.ans') return (a !== undefined && a !== '') ? a : ''; return (m !== undefined && m !== '') ? m : '';
+    }
+    return undefined;
+  }
+  const val = (k, d, c) => {
+    if (k[0] === '@') return special(k, d, c);
+    if (k.indexOf('|') !== -1) { let x = d; for (const s of k.split('|')) { if (x === undefined || x === null) return undefined; x = x[s]; } return x; }
+    return d[k];
+  };
+  const vide = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+  const fmtTexte = (v, fmt) => {
+    if (Array.isArray(v)) return v.join(', ');
+    if (fmt === 'jmy') { const i = dateIso(v); return i ? i.slice(8, 10) + ' ' + i.slice(5, 7) + ' ' + i.slice(2, 4) : ''; }
+    if (fmt === 'dash') return String(v).replace(/\//g, '-');
+    if (fmt === 'w1') return String(v).trim().split(/\s+/)[0];
+    if (fmt === 'rest') return String(v).trim().split(/\s+/).slice(1).join(' ');
+    if (fmt === 'date') { const i = dateIso(v); return i ? i.slice(8, 10) + '/' + i.slice(5, 7) + '/' + i.slice(0, 4) : ''; }
+    return String(v);
+  };
+  // petit générateur pseudo-aléatoire stable (même fiche = même écriture)
+  function alea(graine) { let h = 2166136261; for (let i = 0; i < graine.length; i++) { h ^= graine.charCodeAt(i); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
+
+  // ---- opérations de dessin (indépendantes du moteur d'affichage)
+  function ops(id, d, c) {
+    d = d || {}; c = c || {};
+    const lay = L()[FICHES[id]]; if (!lay) return null;
+    const out = [], R = alea(id + (c.info && c.info.ID || ''));
+    const texte = (p, x, y, w, s, txt, ancre, nom) => { if (txt === '' || txt === undefined || txt === null) return; const r = R(); out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s: s * (0.96 + r * .1), txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start' }); };
+    lay.f.forEach(f => {
+      const v = val(f.k, d, c);
+      if (f.t === 'img') { // signature / cachet
+        const src = f.what === 'cachet' ? (c.fs || {}).Cachet : (c.user || {}).Signature;
+        if (src && !c.vierge) out.push({ p: f.p, a: 'img', href: src, x: f.x, y: f.y, w: f.w, h: f.h });
+        return;
+      }
+      if (vide(v)) return;
+      if (f.t === 't') texte(f.p, f.c ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), f.c ? 'middle' : 'start', f.k);
+      else if (f.t === 'd' || f.t === 'h' || f.t === 'e') {
+        let parts;
+        if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
+        else if (f.t === 'h') parts = String(v).split(':').slice(0, 2);
+        else { parts = String(v).split('/').map(x => x.trim()); if (parts[0].toUpperCase() === 'BEN') parts.shift(); }
+        f.segs.forEach((sg, i) => { if (parts[i] !== undefined && parts[i] !== '') texte(f.p, (sg[0] + sg[1]) / 2, f.y, sg[1] - sg[0] + 1, f.s, parts[i], 'middle', f.k); });
+      } else if (f.t === 'c') { // code numérique (profession, statut matrimonial…)
+        const i = Array.isArray(f.codes) ? f.codes.map(String).indexOf(String(v)) : -1;
+        const code = Array.isArray(f.codes) ? (i < 0 ? '' : (f.base || 1) + i) : f.codes[v];
+        if (code !== '' && code !== undefined) texte(f.p, f.x + f.w / 2, f.y, f.w, f.s, code, 'middle', f.k);
+      } else if (f.t === 'x') {
+        const nm = x => (f.map && f.map[x] !== undefined) ? f.map[x] : x, ok = Array.isArray(v) ? v.map(nm).indexOf(f.v) !== -1 : String(nm(v)) === String(f.v);
+        if (!ok) return;
+        const j = () => (R() - .5) * 1.2, s = f.s / 12 * 3.3;
+        out.push({ p: f.p, a: 'x', segs: [[f.x - s + j(), f.y - s + j(), f.x + s + j(), f.y + s * 1.05 + j()], [f.x + s + j(), f.y - s + j(), f.x - s * 1.05 + j(), f.y + s + j()]] });
+      }
+    });
+    return { pages: lay.pages, ops: out };
+  }
+
+  // ---- rendu SVG (écran + impression)
+  const el = (n, a, kids) => { const e = document.createElementNS(NS, n); for (const k in (a || {})) e.setAttribute(k, a[k]); (kids || []).forEach(x => e.appendChild(x)); return e; };
+  function pages(id, d, c) {
+    const r = ops(id, d, c); if (!r) return null;
+    return r.pages.map((pg, i) => {
+      const svg = el('svg', { viewBox: '0 0 ' + pg.w + ' ' + pg.h, class: 'fp-svg', xmlns: NS, preserveAspectRatio: 'xMidYMin meet', 'data-w': pg.w, 'data-h': pg.h });
+      svg.appendChild(el('image', { href: DIR + pg.img, x: 0, y: 0, width: pg.w, height: pg.h }));
+      const g = el('g', { class: 'fp-encre', fill: ENCRE, stroke: ENCRE });
+      r.ops.filter(o => o.p === i).forEach(o => {
+        if (o.a === 'text') {
+          const t = el('text', { x: o.x, y: o.y, 'font-size': o.s.toFixed(1), 'text-anchor': o.ancre, 'data-w': o.w, transform: 'rotate(' + o.rot.toFixed(2) + ' ' + o.x + ' ' + o.y + ')', 'stroke-width': '.25' });
+          t.textContent = o.txt; g.appendChild(t);
+        } else if (o.a === 'x') {
+          o.segs.forEach(s => g.appendChild(el('line', { x1: s[0].toFixed(1), y1: s[1].toFixed(1), x2: s[2].toFixed(1), y2: s[3].toFixed(1), 'stroke-width': '1.25', 'stroke-linecap': 'round', fill: 'none' })));
+        } else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'xMidYMid meet' }));
+      });
+      svg.appendChild(g);
+      const page = document.createElement('div'); page.className = 'fp-page'; page.appendChild(svg); return page;
+    });
+  }
+  // Réduit les textes trop longs pour leur case (après insertion dans le document)
+  function ajuster(racine) {
+    racine.querySelectorAll('text[data-w]').forEach(t => {
+      const w = parseFloat(t.getAttribute('data-w')), L = t.getComputedTextLength ? t.getComputedTextLength() : 0;
+      if (w > 0 && L > w) { let s = parseFloat(t.getAttribute('font-size')); const k = w / L; if (k > .72) t.setAttribute('font-size', (s * k).toFixed(2)); else { t.setAttribute('font-size', (s * .72).toFixed(2)); t.setAttribute('textLength', w); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } }
+    });
+  }
+  function document_(id, d, c) { // bloc complet (toutes les pages)
+    const ps = pages(id, d, c); if (!ps) return null;
+    const racine = document.createElement('div'); racine.className = 'fp'; ps.forEach(p => racine.appendChild(p)); return racine;
+  }
+  function imprimer(id, d, c) {
+    const racine = document_(id, d, c); if (!racine) return false;
+    let zone = document.getElementById('zone-impression'); if (zone) zone.remove();
+    zone = document.createElement('div'); zone.id = 'zone-impression';
+    const page = document.createElement('div'); page.className = 'page-impression format-papier'; page.appendChild(racine); zone.appendChild(page);
+    zone.style.cssText = 'display:block;position:absolute;left:-99999px;top:0;visibility:hidden;width:595pt';
+    document.body.appendChild(zone); ajuster(racine); zone.style.cssText = '';
+    document.body.classList.add('impr'); setTimeout(() => window.print(), 250); return true;
+  }
+  return { ops, pages, document_: document_, ajuster, imprimer, dispo, FICHES, ENCRE, semaineIso };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = FichePapier;

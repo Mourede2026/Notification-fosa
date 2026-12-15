@@ -434,3 +434,28 @@ label.case-inv:has(input:checked) { background: var(--vert-pale); border-color: 
 label.case-inv input { margin-top: 3px; accent-color: var(--vert); width: 16px; height: 16px; flex: none; }
 .champ > label .badge { margin-left: 6px; vertical-align: middle; }
 .barre > select { width: auto; min-width: 110px; max-width: 240px; } .barre > input[type=search] { width: auto; }
+
+/* ======================================================================
+   Fiches papier : canevas officiel + écriture manuscrite bleue (stylo bille)
+   ====================================================================== */
+@font-face { font-family: 'Caveat'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/caveat-500.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Caveat'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/caveat-ext-500.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+.fp { display: block; }
+.fp-page { margin: 0 auto 14px; max-width: 860px; background: #fff; box-shadow: 0 1px 8px rgba(0,0,0,.25); }
+.fp-svg { display: block; width: 100%; height: auto; }
+.fp-encre text { font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive; font-weight: 500; paint-order: stroke; }
+.voile-papier { position: fixed; inset: 0; z-index: 900; background: rgba(10,30,24,.72); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 14px 8px; }
+.boite-papier { width: 100%; max-width: 900px; background: #e9ecea; border-radius: 12px; padding: 0 0 8px; }
+.barre-papier { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 14px; background: #fff; border-radius: 12px 12px 0 0; border-bottom: 1px solid #ccd; }
+.feuilles-papier { padding: 12px 8px 4px; }
+@page papier { size: A4 portrait; margin: 0; }
+@media print {
+  .page-impression.format-papier { page: papier; width: 210mm; }
+  .format-papier .fp-page { width: 210mm; height: 296.5mm; max-width: none; margin: 0; box-shadow: none; overflow: hidden; break-after: page; page-break-after: always; }
+  .format-papier .fp-page:last-child { break-after: auto; page-break-after: auto; }
+  .format-papier .fp-svg { width: 210mm; height: 296.5mm; }
+  .fp-encre, .fp-encre * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+/* Rapport hebdomadaire 12_BJ : valeurs saisies en écriture manuscrite bleue */
+.cv .val, .cv .blanc, .cv .petit, .cv-table td.num, .cv-table td.pnum { font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive !important; color: #1b3a9c; font-weight: 500; }
+.cv-table td.num { font-size: 12.5pt; } .cv .val { font-size: 12pt; } .cv .blanc { font-size: 12pt; } .cv .petit { font-size: 9pt; }

@@ -152,7 +152,7 @@
     const nouveau = a === 'new';
     let schema, donnees = {}, info = null, fsCtx = session.fs;
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[b]; if (!schema) { location.hash = '#/notifier'; return; } }
-    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type]; fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
+    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type]; fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
     const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
     if (schema.id === 'pfa_contact') ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info && info.FSId })).fiches.filter(f => f.Statut !== 'Exclu');
     const moteur = FormEngine.render(schema, donnees, ctx);
@@ -167,11 +167,37 @@
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
     window.onbeforeunload = null;
-    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', h('button.btn.sec', { onclick: () => Impression.imprimer(schema, moteur.donnees(), ctx) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => Impression.imprimer(schema, {}, ctx) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
+    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, moteur.donnees(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, moteur.donnees(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
       erreurs, moteur.el, h('div.pied-form', h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Annuler'), btn)].filter(Boolean));
+  }
+
+
+  // ---------------------------------------------------------------- Fiche papier : rendu « écrit au stylo bleu » sur le canevas officiel
+  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification } : {}, aujourdhui: U.today() }); }
+  function imprimerFiche(schema, donnees, ctx, info, vierge) {
+    const c = Object.assign(ctxPapier(ctx, vierge ? null : info), { vierge: !!vierge });
+    if (!FichePapier.imprimer(schema.id, vierge ? {} : donnees, c)) Impression.imprimer(schema, donnees, ctx);
+  }
+  function apercuPapier(schema, donnees, ctx, info) {
+    const c = ctxPapier(ctx, info), page = FichePapier.document_(schema.id, donnees, c);
+    if (!page) return U.toast('Aperçu papier indisponible pour cette fiche.', true);
+    const fond = h('div.voile-papier', { onclick: e => { if (e.target === fond) fond.remove(); } },
+      h('div.boite-papier', h('div.barre-papier', h('b', 'Fiche ' + schema.code + ' — aperçu tel qu’imprimé'),
+        h('div.barre', h('button.btn', { onclick: () => imprimerFiche(schema, donnees, ctx, info, false) }, 'Imprimer'), h('button.btn.sec', { onclick: () => fond.remove() }, 'Fermer'))), h('div.feuilles-papier', page)));
+    document.body.appendChild(fond); FichePapier.ajuster(page);
+  }
+  // Ouvre une fiche enregistrée directement en aperçu papier (archives, consultation)
+  async function ouvrirPapier(id) {
+    try {
+      const r = await U.appel('getFiche', { id }), info = r.fiche, schema = FS.SCHEMAS[info.Type];
+      const fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement };
+      const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
+      if (!FichePapier.dispo(schema.id)) { location.hash = '#/fiche/' + id; return; }
+      apercuPapier(schema, r.data, ctx, info);
+    } catch (e) { U.toast(e.message, true); }
   }
 
   // Numéro EPID : saisi par le point focal ou le RCSE une fois la fiche enregistrée dans le DHIS2
@@ -194,7 +220,7 @@
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
-        h('td.droite', h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
+        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
   }
 
   async function listeFiches(zone) {

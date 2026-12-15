@@ -151,7 +151,7 @@ const Canevas = (function () {
   function ajuster(racine) {
     racine.querySelectorAll('.fit').forEach(b => {
       b.style.whiteSpace = 'nowrap';
-      let t = 9.5; b.style.fontSize = t + 'pt';
+      let t = 12; b.style.fontSize = t + 'pt';
       while (t > 5.5 && b.scrollWidth > b.clientWidth + 0.5) { t -= 0.5; b.style.fontSize = t + 'pt'; }
       if (b.scrollWidth > b.clientWidth + 0.5) { b.style.whiteSpace = 'normal'; b.style.fontSize = '5.8pt'; b.style.lineHeight = '5.6pt'; b.style.paddingTop = '0.2pt'; }
     });
