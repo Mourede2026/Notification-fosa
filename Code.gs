@@ -66,7 +66,7 @@ function doPost(e) {
 function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg) { throw new Error(msg); }
 
-const ACTIONS_PUBLIQUES = { login: login_, ping: () => ({ ok: true }) };
+const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
@@ -296,6 +296,7 @@ function login_(p) {
     fail_('Téléphone ou mot de passe incorrect.');
   }
   u = synchroniserCompte_(u, String(p.motDePasse));
+  if (String(u.Actif) === 'Attente') fail_('Votre inscription attend la validation du point focal ou de l\u2019administrateur.');
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
@@ -512,6 +513,30 @@ function setServiceActif_(a, p) {
 // COMPTES
 // ============================================================
 function peutGererUser_(a, u) { return a.role === 'ADMIN' || (u.FSId === a.raw.FSId && roleDe_(u) === 'ACTEUR'); }
+
+// Inscription libre : le compte reste « Attente » jusqu'à son acceptation
+function structures_() {
+  const sv = lire_(SH.SERVICES).filter(x => String(x.Actif) === 'Oui');
+  return { ok: true, structures: lire_(SH.FS).filter(f => String(f.Actif) === 'Oui').map(f => ({ id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: sv.filter(x => x.FSId === f.ID).map(x => ({ id: x.ID, nom: x.Nom })) })) };
+}
+function inscription_(p) {
+  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone), serviceId = txt_(p.serviceId, 40);
+  if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
+  if (tel.length < 8) fail_('Numéro de téléphone invalide.');
+  motDePasseValide_(p.motDePasse);
+  const fs = structures_().structures.find(f => f.id === p.fsId);
+  if (!fs) fail_('Choisissez votre formation sanitaire.');
+  if (fs.services.length && !fs.services.some(x => x.id === serviceId)) fail_('Choisissez votre service.');
+  const signature = p.signature ? imageValide_(p.signature) : '';
+  return avecVerrou_(() => {
+    const tous = lire_(SH.USERS);
+    if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
+    if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
+    const sel = Utilities.getUuid();
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', FSId: fs.id, ServiceId: serviceId, Qualification: txt_(p.qualification, 80), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
+    return { ok: true };
+  });
+}
 
 function listUsers_(a) {
   const fsMap = {}, svMap = {};
@@ -908,10 +933,15 @@ function listReports_(a, p) {
 // NUMÉRO EPID (saisi par le point focal ou le RCSE après saisie dans le DHIS2)
 // ============================================================
 function setEpid_(a, p) {
-  const num = txt_(p.numEpid, 40);
+  let num = txt_(p.numEpid, 40);
   return avecVerrou_(() => {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
     if (!f || !peutVoirFiche_(a, f)) fail_('Fiche introuvable.');
+    // Seul le numéro de cas DHIS2 est saisi : Ben/Département/Commune/AA/numéro
+    if (/^\d+$/.test(num)) {
+      const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
+      num = ['Ben', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('/');
+    }
     f.NumEpid = num;
     ecrireLigne_(SH.FICHES, f, f._row);
     return { ok: true, numEpid: num };
@@ -935,8 +965,8 @@ function codePromptitude_(r, annee, semaine, maintenant) {
 function tableauBord_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee;
-  const maxS = annee === cur.annee ? cur.semaine : (annee < cur.annee ? semaineEpi_(annee + '-12-28').semaine : 0);
-  const depuis = Math.max(1, Math.min(Number(p.depuis) || Math.max(1, maxS - 11), maxS || 1));
+  const maxS = annee === cur.annee ? cur.semaine - 1 : (annee < cur.annee ? semaineEpi_(annee + '-12-28').semaine : 0);
+  const depuis = 1;
   const semaines = []; for (let i = depuis; i <= maxS; i++) semaines.push(i);
   const maint = maintenant_();
   const rapports = lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee);

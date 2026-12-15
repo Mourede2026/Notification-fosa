@@ -89,8 +89,9 @@ const Rapport = (function () {
     return h('div.pied-rapport',
       valide ? h('p', h('b', 'Rapport validé le : '), dateHeure(s.dateValidation)) : h('p.brouillon', 'BROUILLON — rapport non validé'),
       h('div.signatures',
-        h('div', h('p', h('b', 'Nom et prénom : '), nom || '………………………………'), h('p', h('b', 'Qualification : '), (v && v.Qualification) || '………………………………'),
-          h('p', h('b', 'Signature : '), v && v.Signature ? h('img.sceau', { src: v.Signature, alt: 'Signature' }) : '………………………………')),
+        h('div', h('p', h('b', 'Nom et signature du rapporteur')),
+          v && v.Signature ? h('img.sceau', { src: v.Signature, alt: 'Signature' }) : h('p', '………………………………'),
+          h('p', nom || '………………………………'), h('p', (v && v.Qualification) || '')),
         h('div.cachet', h('p', h('b', 'Cachet du centre')), fs.Cachet ? h('img.sceau.grand', { src: fs.Cachet, alt: 'Cachet' }) : h('div.cachet-vide'))));
   }
 

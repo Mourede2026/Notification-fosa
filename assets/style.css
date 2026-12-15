@@ -459,3 +459,10 @@ label.case-inv input { margin-top: 3px; accent-color: var(--vert); width: 16px; 
 /* Rapport hebdomadaire 12_BJ : valeurs saisies en écriture manuscrite bleue */
 .cv .val, .cv .blanc, .cv .petit, .cv-table td.num, .cv-table td.pnum { font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive !important; color: #1b3a9c; font-weight: 500; }
 .cv-table td.num { font-size: 12.5pt; } .cv .val { font-size: 12pt; } .cv .blanc { font-size: 12pt; } .cv .petit { font-size: 9pt; }
+
+/* Complétude et promptitude : codes couleurs seuls */
+table.bord .bp { display: inline-block; width: 26px; height: 20px; border-radius: 4px; border: 0; }
+table.bord .bp.P, .legende .bp.P { background: #1a9850; } table.bord .bp.T, .legende .bp.T { background: #f6c90e; }
+table.bord .bp.M, .legende .bp.M { background: #d73027; } table.bord .bp.E, .legende .bp.E { background: #c9ced1; }
+.legende .bp { display: inline-block; width: 18px; height: 14px; border-radius: 3px; border: 0; vertical-align: middle; }
+table.bord th:first-child, table.bord td:first-child { position: sticky; left: 0; z-index: 1; background: var(--carte, Canvas); }

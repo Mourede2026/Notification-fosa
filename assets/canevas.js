@@ -135,13 +135,16 @@ const Canevas = (function () {
 
     racine.appendChild(el('div', 'cv-tab', null, [tableau(data)]));
 
-    // Pied : validation, cachet, rapporteur
-    racine.appendChild(at('lab-bas', 407.2, 791.2, ['Nom et signature du rapporteur']));
+    // Pied : toujours APRÈS le tableau (position ajustée dans ajuster)
+    const pied = el('div', 'cv-abs cv-pied', { style: 'left:0;top:771pt;width:595pt;height:62pt' });
+    pied.appendChild(at('petit', 23.0, 1, [valide ? 'Rapport validé le ' + Rapport.dateHeure(s.dateValidation) : 'BROUILLON — rapport non validé'], 'width:230pt'));
+    if (fs.Cachet) pied.appendChild(at('img-cachet', 23.0, 12, [el('img', null, { src: fs.Cachet, alt: 'Cachet' })]));
+    pied.appendChild(at('lab-bas', 407.2, 0, ['Nom et signature du rapporteur']));
+    if (v && v.Signature) pied.appendChild(at('img-sig', 407.2, 12, [el('img', null, { src: v.Signature, alt: 'Signature' })]));
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
-    if (nom) racine.appendChild(at('petit', 407.2, 803.5, [nom + (v.Qualification ? ' — ' + v.Qualification : '')], 'width:150pt'));
-    if (v && v.Signature) racine.appendChild(at('img-sig', 407.2, 810.5, [el('img', null, { src: v.Signature, alt: 'Signature' })]));
-    racine.appendChild(at('petit', 23.0, 793.0, [valide ? 'Rapport validé le ' + Rapport.dateHeure(s.dateValidation) : 'BROUILLON — rapport non validé'], 'width:230pt'));
-    if (fs.Cachet) racine.appendChild(at('img-cachet', 23.0, 802.5, [el('img', null, { src: fs.Cachet, alt: 'Cachet' })]));
+    if (nom) pied.appendChild(at('petit', 407.2, 42, [nom], 'width:170pt'));
+    if (v && v.Qualification) pied.appendChild(at('petit', 407.2, 51, [v.Qualification], 'width:170pt'));
+    racine.appendChild(pied);
     return racine;
   }
 
@@ -149,6 +152,12 @@ const Canevas = (function () {
 
   // Réduit la taille du texte des champs d'en-tête (département, zone, commune, FS) pour qu'ils tiennent dans leur espace
   function ajuster(racine) {
+    const tab = racine.querySelector('.cv-tab'), pied = racine.querySelector('.cv-pied');
+    if (tab && pied && tab.offsetHeight) {
+      const haut = tab.offsetHeight * 0.75, k = Math.min(1, (768 - 72.1) / haut); // px → pt
+      tab.style.transformOrigin = 'top center'; tab.style.transform = 'scale(' + k + ')';
+      pied.style.top = (72.1 + haut * k + 6) + 'pt';
+    }
     racine.querySelectorAll('.fit').forEach(b => {
       b.style.whiteSpace = 'nowrap';
       let t = 12; b.style.fontSize = t + 'pt';

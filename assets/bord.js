@@ -17,18 +17,17 @@ const Bord = (function () {
       try { r = await U.appel('tableauBord', { annee: etat.annee, depuis: etat.toute ? 1 : undefined }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       const t = r.total, prompt = pct(t.promptes, t.attendus), compl = pct(t.valides, t.attendus);
       const jauge = (lib, v, aide) => h('div.carte.jauge', h('div.valeur' + (v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas'), fmtPct(v)), h('b', lib), h('span.muet.petit', aide));
-      const lib = { P: '✓', T: '◐', M: '✗', E: '·' }, titre = { P: 'Prompt', T: 'Validé en retard', M: 'Manquant', E: 'En cours' };
+      const titre = { P: 'Envoyé à temps', T: 'Envoyé en retard', M: 'Non envoyé', E: 'Délai non échu' };
       corps.innerHTML = '';
-      const lignes = r.lignes.map(l => h('tr', h('td', h('b', l.nom), l.detail ? h('div.muet.petit', l.detail) : null), l.cells.map(c => h('td.c', h('span.bp.' + c, { title: titre[c], 'aria-label': titre[c] }, lib[c])))));
+      const lignes = r.lignes.map(l => h('tr', h('td', h('b', l.nom), l.detail ? h('div.muet.petit', l.detail) : null), l.cells.map(c => h('td.c', h('span.bp.' + c, { title: titre[c], 'aria-label': titre[c] })))));
       const ligneTotal = (nom, cle) => h('tr.total', h('td', h('b', nom)), r.resume.map(x => h('td.c', fmtPct(pct(x[cle], x.attendus)))));
       const tableau = !r.semaines.length ? h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')
         : h('div.carte', h('div.defil', h('table.liste.bord', h('thead', h('tr', h('th', 'Entité'), r.semaines.map(sm => h('th.c', 'S' + sm)))), h('tbody', lignes, ligneTotal('Complétude', 'valides'), ligneTotal('Promptitude', 'promptes')))));
-      const legende = h('div.legende', ['P', 'T', 'M', 'E'].map(c => h('span', h('span.bp.' + c, lib[c]), ' ' + titre[c])), h('span.muet', 'Le rapport est évalué chaque lundi suivant la semaine, avant 10 h (première validation retenue).'));
+      const legende = h('div.legende', ['P', 'T', 'M', 'E'].map(c => h('span', h('span.bp.' + c), ' ' + titre[c])), h('span.muet', 'Le rapport est évalué chaque lundi suivant la semaine, avant 10 h (première validation retenue).'));
       corps.append(h('div.grille-jauges', jauge('Promptitude', prompt, t.promptes + ' sur ' + t.attendus + ' rapports validés avant le lundi 10 h'), jauge('Complétude', compl, t.valides + ' sur ' + t.attendus + ' rapports validés')), tableau, legende);
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Tableau de bord'), h('p', role() === 'ADMIN' ? 'Promptitude et complétude de la transmission des rapports par formation sanitaire.' : role() === 'FOCAL' ? 'Promptitude et complétude de votre centre et de ses services.' : 'Promptitude et complétude de votre service.')),
-      h('div.barre', h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; charger(); } }, optAnnees(etat.annee)),
-        h('select', { 'aria-label': 'Période', onchange: e => { etat.toute = e.target.value === 'an'; charger(); } }, h('option', { value: '12' }, '12 dernières semaines'), h('option', { value: 'an' }, 'Toute l’année')))), corps);
+      h('div.barre', h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; charger(); } }, optAnnees(etat.annee)))), corps);
     await charger();
   }
 

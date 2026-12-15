@@ -32,6 +32,40 @@
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
   // ---------------------------------------------------------------- Connexion
+  async function ecranInscription() {
+    const f = { signature: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
+    const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
+    const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; } });
+    const service = h('select', { onchange: e => { f.serviceId = e.target.value; } });
+    const structure = h('select', { required: true });
+    const apercu = h('div.apercu-image');
+    const signer = img => { f.signature = img; apercu.innerHTML = ''; apercu.appendChild(h('img', { src: img, alt: 'Votre signature' })); };
+    const btn = h('button.btn.bloc', { type: 'submit' }, 'Envoyer ma demande');
+    racine.innerHTML = '';
+    racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
+      e.preventDefault(); msg.hidden = true; btn.disabled = true;
+      try { await U.appel('inscription', f); U.toast('Demande envoyée. Vous pourrez vous connecter après acceptation.'); ecranConnexion(); }
+      catch (x) { dire(x.message); btn.disabled = false; }
+    } }, h('h1', 'Créer mon compte'), msg,
+      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification', saisie('qualification', 'text')),
+      champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
+      champ('Formation sanitaire *', structure), champ('Service', service),
+      champ('Ma signature (photo)', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
+      padSignature(signer), apercu, btn,
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: ecranConnexion }, 'Retour à la connexion'))));
+    try {
+      const liste = (await U.appel('structures', {})).structures;
+      const option = (v, t) => h('option', { value: v }, t);
+      structure.append(option('', 'Choisir…'), ...liste.map(s => option(s.id, s.nom)));
+      structure.onchange = () => {
+        f.fsId = structure.value; f.serviceId = ''; service.innerHTML = '';
+        const s = liste.find(x => x.id === f.fsId);
+        service.append(option('', s && s.services.length ? 'Choisir…' : 'Aucun service'), ...(s ? s.services : []).map(x => option(x.id, x.nom)));
+      };
+    } catch (x) { dire(x.message); }
+  }
+
   function ecranConnexion() {
     window.onbeforeunload = null;
     const tel = h('input', { type: 'tel', id: 'tel', inputmode: 'tel', autocomplete: 'username', required: true });
@@ -46,6 +80,7 @@
     } },
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: ecranInscription }, 'Créer un compte'),
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, 'Mot de passe oublié ? Contactez l’administrateur.'))));
     tel.focus();
   }
@@ -205,9 +240,9 @@
     const peut = session.user.Role === 'ADMIN' || session.user.Role === 'FOCAL';
     if (!peut) return info.NumEpid ? h('div.bandeau-fs', h('b', 'N° EPID : '), info.NumEpid) : null;
     let v = info.NumEpid || '';
-    return h('div.carte.epid', h('label', { for: 'epid' }, h('b', 'N° EPID (déjà saisi dans le DHIS2)')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' },
-      h('input', { id: 'epid', type: 'text', value: v, placeholder: 'BEN/DDD/CCC/AA/NNNN', style: 'max-width:280px', oninput: e => { v = e.target.value; } }),
-      h('button.btn.sec', { type: 'button', onclick: async () => { try { const r = await U.appel('setEpid', { id: info.ID, numEpid: v }); info.NumEpid = r.numEpid; U.toast('N° EPID enregistré.'); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer le n° EPID')));
+    return h('div.carte.epid', h('label', { for: 'epid' }, h('b', 'N° de cas généré par le DHIS2')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' },
+      h('input', { id: 'epid', type: 'text', value: v, inputmode: 'numeric', placeholder: 'ex. 723', style: 'max-width:280px', oninput: e => { v = e.target.value; } }),
+      h('button.btn.sec', { type: 'button', onclick: async () => { try { const r = await U.appel('setEpid', { id: info.ID, numEpid: v }); info.NumEpid = r.numEpid; document.getElementById('epid').value = r.numEpid; v = r.numEpid; U.toast('N° EPID : ' + r.numEpid); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer le n° EPID')));
   }
 
   // ---------------------------------------------------------------- Liste des fiches
@@ -288,6 +323,47 @@
     });
   }
 
+  // Signature : garde seulement l'encre (fond transparent) et recadre
+  function encreSeule(src) {
+    const c = document.createElement('canvas'), k = Math.min(1, 800 / src.width);
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    const x = c.getContext('2d'); x.drawImage(src, 0, 0, c.width, c.height);
+    const im = x.getImageData(0, 0, c.width, c.height), p = im.data, lum = i => .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2];
+    let total = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 20) { total += lum(i); n++; }
+    const clair = src.getContext ? 256 : (total / (n || 1)) * .75; // pad : déjà transparent
+    let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i + 3] <= 20 || lum(i) >= clair) { p[i + 3] = 0; continue; }
+      const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width);
+      x1 = Math.min(x1, px); x2 = Math.max(x2, px); y1 = Math.min(y1, py); y2 = Math.max(y2, py);
+    }
+    if (x2 < 0) throw new Error('Signature introuvable. Signez à l’encre foncée sur papier blanc.');
+    x.putImageData(im, 0, 0);
+    for (const l of [420, 320, 240, 160]) {
+      const w = x2 - x1 + 1, h2 = y2 - y1 + 1, r = Math.min(1, l / w), o = document.createElement('canvas');
+      o.width = Math.max(1, Math.round(w * r)); o.height = Math.max(1, Math.round(h2 * r));
+      o.getContext('2d').drawImage(c, x1, y1, w, h2, 0, 0, o.width, o.height);
+      const png = o.toDataURL('image/png'); if (png.length < 44000) return png;
+    }
+    throw new Error('Image trop complexe.');
+  }
+  const signaturePhoto = fic => new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(fic);
+    img.onload = () => { URL.revokeObjectURL(url); try { res(encreSeule(img)); } catch (e) { rej(e); } };
+    img.onerror = () => rej(new Error('Ce fichier n’est pas une image valide.'));
+    img.src = url;
+  });
+  function padSignature(surSignature) {
+    const c = h('canvas', { width: 600, height: 220, style: 'width:100%;max-width:420px;background:#fff;border:1px dashed #888;border-radius:6px;touch-action:none' });
+    const x = c.getContext('2d'); let trace = false;
+    const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+    c.onpointerdown = e => { trace = true; c.setPointerCapture(e.pointerId); x.lineWidth = 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#14286e'; x.beginPath(); x.moveTo(...pt(e)); };
+    c.onpointermove = e => { if (trace) { x.lineTo(...pt(e)); x.stroke(); } };
+    c.onpointerup = c.onpointercancel = () => { if (!trace) return; trace = false; try { surSignature(encreSeule(c)); } catch (e) {} };
+    return h('div', h('span.note', 'Ou signez ici avec le doigt ou la souris :'), c,
+      h('button.btn.sec.petit', { type: 'button', onclick: () => x.clearRect(0, 0, c.width, c.height) }, 'Effacer le dessin'));
+  }
+
   function compte(zone) {
     const u = session.user, f = {};
     const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
@@ -300,7 +376,7 @@
     dessinerImg(apercuSig, profil.signature, 'Aucune signature'); dessinerImg(apercuCachet, cachet, 'Aucun cachet');
     const choisir = (cible) => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => {
       const fic = e.target.files[0]; if (!fic) return;
-      try { const img = await reduireImage(fic); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
+      try { const img = await (cible === 'signature' ? signaturePhoto(fic) : reduireImage(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
       catch (x) { U.toast(x.message, true); }
       e.target.value = '';
     } });
@@ -319,7 +395,7 @@
       } }, h('h2', 'Mes informations'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 })),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
-          h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
+          h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
           session.fs ? h('div.champ', h('label', 'Cachet de ' + session.fs.Nom), apercuCachet, choisir('cachet'), h('span.note', 'Partagé par tous les agents de la formation sanitaire. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer')) : null),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {

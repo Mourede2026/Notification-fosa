@@ -77,11 +77,11 @@ const FicheSchemas = (function () {
 
   // ==================== 1_BJ — Maladies sous surveillance (fiche générique) ====================
   const MALADIES_GEN = ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Intoxication alimentaire', 'Hépatites', 'Fièvre typhoïde', 'Syphilis endémique', 'Noma', 'Dracunculose (ver de Guinée)', 'Lèpre', 'Peste', 'Ulcère de Buruli', 'Pian', 'Zika', 'Anthrax (charbon)', 'Grippe aviaire hautement pathogène', 'COVID-19', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire', 'Autre'];
-  const LIGNE_GEN = { 'Rougeole': 'Rougeole', 'Fièvre jaune': 'Fièvre jaune', 'Choléra': 'Choléra', 'Shigellose': 'Shigellose', 'Méningite': 'Méningite', 'Intoxication alimentaire': 'Intoxication alimentaire', 'Hépatites': 'Hépatites', 'Fièvre typhoïde': 'Fièvre typhoïde', 'Noma': 'Noma', 'Dracunculose (ver de Guinée)': 'Ver de Guinée', 'Peste': 'Peste', 'Zika': 'Zika', 'Anthrax (charbon)': 'Charbon bactéridien', 'Grippe aviaire hautement pathogène': 'Grippe (*IAHP_HxNy)', 'COVID-19': 'COVID-19', 'Varicelle': 'Varicelle', 'Diphtérie': 'Diphtérie', 'Gale': 'Gale', 'Bilharziose urinaire': 'Bilharziose urinaire' };
+  const LIGNE_GEN = { 'Rougeole': 'Rougeole', 'Fièvre jaune': 'Fièvre jaune', 'Choléra': 'Choléra', 'Shigellose': 'Shigellose', 'Méningite': 'Méningite', 'Intoxication alimentaire': 'Intoxication alimentaire', 'Hépatites': 'Hépatites', 'Fièvre typhoïde': 'Fièvre typhoïde', 'Noma': 'Noma', 'Dracunculose (ver de Guinée)': 'Ver de Guinée', 'Peste': 'Peste', 'Zika': 'Zika', 'Anthrax (charbon)': 'Charbon bactéridien', 'Grippe aviaire hautement pathogène': 'Grippe (*IAHP_HxNy)', 'COVID-19': 'COVID-19', 'Varicelle': 'Varicelle', 'Diphtérie': 'Diphtérie', 'Gale': 'Gale', 'Bilharziose urinaire': 'Bilharziose urinaire', 'Syphilis endémique': 'Syphilis endémique', 'Lèpre': 'Lèpre', 'Ulcère de Buruli': 'Ulcère de Buruli', 'Pian': 'Pian' };
   SCHEMAS.maladie = {
     id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, COVID-19, varicelle, diphtérie, gale, bilharziose urinaire… et toute autre maladie non couverte par une fiche spécifique.',
     sections: [
-      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Maladie (précisez)', { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
+      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), sel('maladieAutre', 'Choisissez la maladie', ['Dengue', 'Chikungunya'], { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
       sec('Identification du patient', identite().concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
       residence(), socio(),
       sec('Histoire de la maladie', [
@@ -102,7 +102,7 @@ const FicheSchemas = (function () {
         txt('labAutres', 'Autres résultats', { w: 2 }), dat('labReceptionZS', 'Date de réception des résultats à la ZS'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')
       ], { repli: true })
     ].concat([notificateur()]),
-    meta: d => base(d, { maladie: d.maladie === 'Autre' ? 'Autres' : (LIGNE_GEN[d.maladie] || 'Autres'), deces: d.evolution === 'Décédé', statut: confirme(d.classification) ? 'Confirmé' : 'Suspect' })
+    meta: d => base(d, { maladie: d.maladie === 'Autre' ? (d.maladieAutre || '') : (LIGNE_GEN[d.maladie] || d.maladie || ''), deces: d.evolution === 'Décédé', statut: confirme(d.classification) ? 'Confirmé' : 'Suspect' })
   };
 
   // ==================== 02_BJ — Autres décès ====================
@@ -189,7 +189,7 @@ const FicheSchemas = (function () {
       sec('Informations biologiques', [rad('testPalu', 'Test du paludisme réalisé', OUI_NON), dat('dateTestPalu', 'Date du test', { si: on('testPalu', 'Oui') }), sel('tdrPalu', 'TDR paludisme', ['Pos', 'Nég'], { si: on('testPalu', 'Oui') }), sel('gePalu', 'Goutte épaisse', ['Pos', 'Nég'], { si: on('testPalu', 'Oui') }),
         rad('tdrDengue', 'TDR dengue réalisé', OUI_NON), dat('dateTdrDengue', 'Date du TDR dengue', { si: on('tdrDengue', 'Oui') }), sel('marqueTdr', 'Marque du TDR', ['SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre'], { si: on('tdrDengue', 'Oui') }),
         sel('ns1', 'NS1', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') }), sel('igm', 'IgM', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') }), sel('igg', 'IgG', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') })]),
-      notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche')]),
+      notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche', { v: '@today' })]),
       sec('Envoi des échantillons au LNFHV', [rad('prelevement', 'Prélèvement effectué', OUI_NON), mul('prelType', 'Type de prélèvement', ['Sang', 'Écouvillon', 'Urine'], { si: on('prelevement', 'Oui') }), dat('datePrelevement', 'Date de prélèvement', { si: on('prelevement', 'Oui') }), heu('heurePrelevement', 'Heure de prélèvement', { si: on('prelevement', 'Oui') }),
         sel('prelPourquoi', 'Si non, pourquoi', ['État du malade', 'Refusé', 'Manque d\u2019intrants', 'Autre'], { si: on('prelevement', 'Non') }), sel('conservation', 'Conservation avant transport', ['Température ambiante', 'Frais (4–8 °C)', 'Congelé'], { si: on('prelevement', 'Oui') }),
         dat('dateEnvoi', 'Date d\u2019envoi', { si: on('prelevement', 'Oui') }), heu('heureEnvoi', 'Heure d\u2019envoi', { si: on('prelevement', 'Oui') }), txt('envoiAgent', 'Agent qui envoie l\u2019échantillon', { si: on('prelevement', 'Oui') }), tel('envoiTel', 'Téléphone', { si: on('prelevement', 'Oui') })], { repli: true }),
@@ -254,7 +254,7 @@ const FicheSchemas = (function () {
         mul('priseEnCharge', 'Prise en charge à l\u2019exposition', ['Soins locaux', 'Sérum antirabique', 'Vaccin antirabique', 'Sérum antitétanique', 'Autre traitement']), txt('priseEnChargeAutre', 'Autre traitement (précisez)', { w: 4, si: { k: 'priseEnCharge', inclut: 'Autre traitement' } }),
         mul('symptomes', 'Symptômes présentés si rage', ['Fièvre', 'Hallucinations', 'Agitation', 'Comportements agressifs', 'Peur de l\u2019eau', 'Céphalée', 'Faiblesse musculaire', 'Paralysie grave', 'Altération de la conscience', 'Coma', 'Salivation excessive', 'Photophobie', 'Pupille dilatée', 'Anxiété', 'Irritation', 'Perte d\u2019appétit', 'Autres'], { si: on('typeCas', 'Cas de rage humaine (signes de rage)') }),
         rad('consultation', 'Type de consultation', ['Externe', 'Hospitalisé']), rad('evolution', 'Évolution', ['Vivant', 'Décédé', 'Inconnu'], { r: true })]),
-      sec('Animal', [sel('animal', 'Nature de l\u2019animal', ['Chien', 'Chat', 'Singe', 'Serpent', 'Insectes', 'Autre'], { r: true }), txt('animalAutre', 'Autre animal (précisez)', { si: on('animal', 'Autre') }), rad('animalVacc', 'Animal vacciné', OUI_NON), num('animalDoses', 'Nombre de doses', { min: 0, si: on('animalVacc', 'Oui') }), dat('animalDerniereDose', 'Date de la dernière dose', { si: on('animalVacc', 'Oui') }),
+      sec('Animal', [sel('animal', 'Nature de l\u2019animal', ['Chien', 'Chat', 'Singe', 'Serpent', 'Scorpion', 'Insectes', 'Autre'], { r: true }), txt('animalAutre', 'Autre animal (précisez)', { si: on('animal', 'Autre') }), rad('animalVacc', 'Animal vacciné', OUI_NON), num('animalDoses', 'Nombre de doses', { min: 0, si: on('animalVacc', 'Oui') }), dat('animalDerniereDose', 'Date de la dernière dose', { si: on('animalVacc', 'Oui') }),
         rad('animalIsole', 'Animal isolé', OUI_NON), rad('animalType', 'Animal', ['À domicile', 'Errant']), rad('animalDevenir', 'Devenir de l\u2019animal', ['Vivant', 'Décédé', 'Inconnu']), rad('animalTraite', 'Si vivant, a-t-il été traité ?', OUI_NON, { si: on('animalDevenir', 'Vivant') })]),
       notificateur(),
       sec('Prélèvement et laboratoire', [mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'Tête de l\u2019animal', 'Cerveau de l\u2019animal']), dat('datePrelevement', 'Date de prélèvement'), heu('heurePrelevement', 'Heure de prélèvement'), dat('dateEnvoi', 'Date d\u2019envoi au laboratoire de santé animale'), heu('heureEnvoi', 'Heure d\u2019envoi'),
@@ -263,8 +263,8 @@ const FicheSchemas = (function () {
         rad('autreTest', 'Autre test réalisé', OUI_NON), sel('autreTestResultat', 'Résultat autre test', ['Positif', 'Négatif'], { si: on('autreTest', 'Oui') }), dat('labResultatsZS', 'Date de réception des résultats à la zone sanitaire'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')], { repli: true })
     ],
     meta: d => {
-      const env = d.animal === 'Serpent' || d.animal === 'Insectes', rageHumaine = d.typeCas === 'Cas de rage humaine (signes de rage)';
-      const ligne = env ? 'Envenimation' : rageHumaine ? 'Rage' : d.animal === 'Chien' ? 'Morsure de chien' : 'Autres';
+      const env = ['Serpent', 'Scorpion', 'Insectes'].indexOf(d.animal) !== -1, rageHumaine = d.typeCas === 'Cas de rage humaine (signes de rage)';
+      const ligne = env ? 'Envenimation' : rageHumaine ? 'Rage' : 'Morsure de chien'; // chien, chat, singe, autre
       return base(d, { maladie: ligne, deces: d.evolution === 'Décédé', statut: rageHumaine && lignePositif(d) ? 'Confirmé' : 'Suspect' });
     }
   };
@@ -355,7 +355,7 @@ const FicheSchemas = (function () {
   const REPORT = {
     // Maladies, dans l'ordre du canevas. auto = calculé à partir des fiches notifiées dans la semaine.
     maladies: ['Choléra', 'Méningite', 'Fièvre jaune', 'Tétanos néonatal', 'PFA', 'Rougeole', 'Shigellose', 'Rage', 'Charbon bactéridien', 'Intoxication alimentaire', 'Fièvre Lassa', 'Fièvre Ebola', 'Dengue', 'Fièvre Marburg', 'Chikungunya', 'Zika', 'Grippe (*IAHP_HxNy)', 'Ver de Guinée', 'Peste', 'Fièvre typhoïde', 'Mpox']
-      .map(A).concat([A('COVID-19'), A('Morsure de chien'), A('MAPI ou Effets Indésirable'), A('Hépatites'), M('Asthme'), M('HTA'), A('Noma'), A('Varicelle'), A('Diphtérie'), A('Gale'), A('Bilharziose urinaire'), A('Envenimation'), A('Autres')]),
+      .map(A).concat([A('COVID-19'), A('Morsure de chien'), A('MAPI ou Effets Indésirable'), A('Hépatites'), M('Asthme'), M('HTA'), A('Noma'), A('Varicelle'), A('Diphtérie'), A('Gale'), A('Bilharziose urinaire'), A('Envenimation'), A('Syphilis endémique'), A('Lèpre'), A('Ulcère de Buruli'), A('Pian')]),
     manuelles: ['Asthme', 'HTA'],
     deces: [{ k: 'maternel', l: 'Décès maternel', auto: true }, { k: 'nearMiss', l: 'Near miss', auto: false }, { k: 'neonatal', l: 'Décès néonatal (0 à 28 jours)', auto: true }, { k: 'infantile', l: 'Décès infantile (< 1 an, avec décès néonatals)', auto: true }, { k: 'infantoJuvenile', l: 'Décès infanto-juvénile (0 à 5 ans)', auto: true }, { k: 'plus5', l: 'Décès de 5 ans et plus', auto: true }],
     flambees: [{ k: 'suspicion', l: 'Nouvelle suspicion de flambée' }, { k: 'investiguee', l: 'Nouvelle flambée investiguée' }, { k: 'confirmee', l: 'Nouvelle épidémie confirmée' }, { k: 'riposte', l: 'Nouvelle épidémie avec riposte' }],
