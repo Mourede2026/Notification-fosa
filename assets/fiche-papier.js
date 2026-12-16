@@ -121,13 +121,29 @@ const FichePapier = (function () {
       if (w > 0 && L > w) { let s = parseFloat(t.getAttribute('font-size')); const k = w / L; if (k > .72) t.setAttribute('font-size', (s * k).toFixed(2)); else { t.setAttribute('font-size', (s * .72).toFixed(2)); t.setAttribute('textLength', w); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } }
     });
   }
+  function resumeLabo(d) {
+    const l = d && d.labo; if (!l) return '';
+    const x = Object.assign({}, l.lcr, l.champs), date = v => String(v).replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1');
+    const lib = [['labReception', 'reçu le'], ['labHeure', 'à'], ['labEchantillon', 'échantillon'], ['labTest', 'test'], ['labResultat', 'résultat'], ['aspect', 'LCR'], ['gb', 'leucocytes/mm³'], ['gr', 'globules rouges/mm³'], ['proteino', 'protéinorachie (mg/dl)'], ['glyco', 'glycorachie (mg/dl)'], ['gram', 'Gram'], ['dateReceptionLabo', 'reçu le'], ['idLabo', 'n° labo'], ['conditionSelles', 'selles'], ['typeTest', 'type de test'], ['resPcr', 'PCR'], ['resSero', 'sérologie'], ['elisa', 'ELISA réalisé'], ['elisaResultat', 'résultat ELISA'], ['pcr', 'PCR réalisée'], ['pcrResultat', 'résultat PCR'], ['autreTest', 'autre test'], ['autreTestResultat', 'résultat autre test'], ['p1', 'P1'], ['p2', 'P2'], ['p3', 'P3'], ['npev', 'NPEV'], ['dateResultats', 'résultats envoyés le'], ['commentaires', 'commentaires'], ['dateTdrDengue', 'TDR dengue du'], ['marqueTdr', 'marque'], ['ns1', 'NS1'], ['igm', 'IgM'], ['igg', 'IgG'], ['labAutres', 'autres résultats'], ['labEnvoiResultats', 'résultats envoyés à la ZS le']];
+    const t = lib.filter(c => x[c[0]]).map(c => c[1] + ' : ' + date(x[c[0]]));
+    if (l.convoye) t.push('convoyé au laboratoire national le ' + date(l.convoye));
+    return t.join(' ; ');
+  }
   function document_(id, d, c) { // bloc complet (toutes les pages)
     const ps = pages(id, d, c); if (!ps) return null;
     const racine = document.createElement('div'); racine.className = 'fp'; ps.forEach(p => racine.appendChild(p));
-    const l = d && d.labo;
-    if (l && ps.length) { const b = document.createElement('div'); b.style.cssText = 'position:absolute;left:6%;right:6%;bottom:1.5%;font:10pt Caveat,cursive;color:' + ENCRE;
-      const x = l.lcr || {}; b.textContent = 'Laboratoire — ' + (l.lcr ? 'LCR : ' + (x.aspect || '—') + ' ; leucocytes ' + (x.gb || '—') + '/mm³ ; GR ' + (x.gr || '—') + '/mm³ ; protéino ' + (x.proteino || '—') + ' ; glyco ' + (x.glyco || '—') + ' ; Gram ' + (x.gram || '—') : '') + (l.convoye ? ' ; convoyé au LNR le ' + l.convoye : '');
-      const p0 = ps[0]; if (!p0.style.position) p0.style.position = 'relative'; p0.appendChild(b); }
+    // Résultats du laboratoire dans le blanc du bas de la dernière page, séparés par des points-virgules
+    const texte = resumeLabo(d);
+    if (texte && ps.length) {
+      const svg = ps[ps.length - 1].querySelector('svg'), W = +svg.getAttribute('data-w'), H = +svg.getAttribute('data-h');
+      // hauteur du blanc au bas de chaque canevas (points), mesurée sur l'image
+      const BLANC = { f01: 70, f02: 26, f03: 29, f04: 74, f05: 55, f06: 31, f07: 90, f08: 65, f09: 90, f10: 68, f11: 53 };
+      const m = BLANC[(svg.querySelector('image').getAttribute('href').match(/(f\d\d)-/) || [])[1]] || 26;
+      const zone = el('foreignObject', { x: 36, y: H - m + 1, width: W - 72, height: m - 2 }), b = document.createElement('div');
+      b.style.cssText = 'font:' + (m < 40 ? 7.5 : texte.length > 260 ? 8 : 9.5) + 'px/1.1 Caveat,cursive;color:' + ENCRE;
+      b.textContent = 'Laboratoire : ' + texte;
+      zone.appendChild(b); svg.appendChild(zone);
+    }
     return racine;
   }
   function imprimer(id, d, c) {
@@ -139,6 +155,6 @@ const FichePapier = (function () {
     document.body.appendChild(zone); ajuster(racine); zone.style.cssText = '';
     document.body.classList.add('impr'); setTimeout(() => window.print(), 250); return true;
   }
-  return { ops, pages, document_: document_, ajuster, imprimer, dispo, FICHES, ENCRE, semaineIso };
+  return { ops, pages, resumeLabo, document_: document_, ajuster, imprimer, dispo, FICHES, ENCRE, semaineIso };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FichePapier;

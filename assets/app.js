@@ -56,7 +56,7 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
-      try { await U.appel('inscription', f); U.toast('Demande envoyée. Votre point focal doit l’accepter avant votre première connexion.'); retour(); }
+      try { await U.appel('inscription', f); U.toast('Demande envoyée. L’administrateur ou le point focal doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
@@ -72,7 +72,7 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
-      if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.hidden = true; }
+      if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append('Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom));
       btn.disabled = false;
     } catch (x) { lieu.remove(); dire(x.message); }
@@ -127,6 +127,22 @@
     return contenu;
   }
 
+  // ---------------------------------------------------------------- Demandes de compte à valider (administrateur, point focal)
+  async function alerteDemandes() {
+    if (!session || ['ADMIN', 'FOCAL'].indexOf(session.user.Role) === -1) return;
+    let users; try { users = (await U.appel('listUsers', {})).users; } catch (e) { return; }
+    const contenu = document.getElementById('contenu'); if (!contenu) return;
+    const ancien = document.getElementById('demandes'); if (ancien) ancien.remove();
+    const attente = users.filter(u => u.Actif === 'Attente'); if (!attente.length) return;
+    const agir = async (action, donnees) => { try { await U.appel(action, donnees); route(); } catch (e) { U.toast(e.message, true); } };
+    contenu.prepend(h('div.alerte', { id: 'demandes', role: 'alert' }, h('b', attente.length + ' demande(s) de création de compte à valider'),
+      attente.map(u => h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px' },
+        h('span', (u.Prenom + ' ' + u.Nom).trim() + ' · ' + u.Telephone + ' · ' + (u.ServiceNom || 'sans service') + (u.FSNom ? ' · ' + u.FSNom : '')),
+        h('button.btn.petit', { onclick: () => agir('setUserActif', { id: u.ID, actif: true }) }, 'Accepter'),
+        h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Refuser et supprimer la demande de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Refuser', true)) agir('deleteUser', { id: u.ID }); } }, 'Refuser')))));
+  }
+  setInterval(() => { if (!document.hidden) alerteDemandes(); }, 60000);
+
   // ---------------------------------------------------------------- Routeur
   async function route() {
     if (!session) return;
@@ -168,6 +184,7 @@
       else if (page === 'rapport') { pret(); await rapportEcran(zone, p); }
       else if (page === 'compte') { pret(); compte(zone); }
       else location.hash = '#/' + defaut;
+      alerteDemandes();
     } catch (e) { contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
   }
 
@@ -225,6 +242,16 @@
         U.toast('Fiche enregistrée — semaine S' + r.semaine + '.'); window.onbeforeunload = null; location.hash = '#/fiches'; }
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
+    // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
+    let partieLabo = null;
+    if (labo() && info) {
+      const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
+      if (f) partieLabo = Labo.partie(f, r, () => route());
+    }
+    const resumeLabo = FichePapier.resumeLabo(donnees);
+    const blocResume = resumeLabo ? h('div.carte', h('h2', 'Résultats du laboratoire'), h('p', resumeLabo), donnees.labo.par ? h('p.petit.muet', 'Renseigné par ' + donnees.labo.par + (donnees.labo.le ? ' le ' + U.fmtDate(donnees.labo.le) : '')) : null) : null;
+    const saisies = () => donnees.labo ? Object.assign({}, moteur.donnees(), donnees.labo.champs, { labo: donnees.labo }) : moteur.donnees();
+    Object.keys((donnees.labo && donnees.labo.champs) || {}).forEach(k => { const c = moteur.el.querySelector('[data-k="' + k + '"]'); if (c) c.querySelectorAll('input,select,textarea').forEach(e => e.disabled = true); });
     window.onbeforeunload = null;
     if (labo()) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
     else if (schema.id === 'fhv' && /^(HZ|CHD)$/.test(fsCtx.Type || '')) ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'].forEach((k, i) => {
@@ -232,11 +259,11 @@
       c.querySelectorAll('input,select').forEach(e => e.disabled = true);
       if (!i) c.appendChild(h('p.note', 'Test de dengue : renseigné par le laboratoire.'));
     });
-    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, moteur.donnees(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, moteur.donnees(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
+    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, saisies(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, saisies(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
-      erreurs, moteur.el, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Annuler'), btn)].filter(Boolean));
+      erreurs, moteur.el, blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
   }
 
 
@@ -281,7 +308,7 @@
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     const avecSv = fiches.some(f => f.ServiceNom);
     return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
-      h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—')), h('td', f.NumEpid || '—'), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
+      h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—'), f.LaboRecu ? [' ', h('span.badge.vert', 'Résultats labo')] : null), h('td', f.NumEpid || '—'), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,

@@ -50,6 +50,7 @@ const Impression = (function () {
         h('h2.titre-rapport', schema.titre.toUpperCase()), h('p.ligne-id', 'Fiche ' + schema.code + ' — À conserver au niveau de la zone sanitaire')),
       h('p.ligne-id', h('b', 'Formation sanitaire : '), fs.Nom || '………………………', '   ', h('b', 'Commune : '), fs.Commune || '………………………', '   ', h('b', 'Zone sanitaire : '), fs.ZoneSanitaire || '………………………', '   ', h('b', 'Département : '), fs.Departement || '………………………'),
       sections,
+      FichePapier.resumeLabo(d) ? h('p.ligne-id', h('b', 'Laboratoire : '), FichePapier.resumeLabo(d)) : null,
       h('div.signatures', h('div', h('p', h('b', 'Nom et prénom du notificateur : '), d.notifNom || nom || '………………………………'), h('p', h('b', 'Signature : '), u.Signature ? h('img.sceau', { src: u.Signature, alt: 'Signature' }) : '………………………………')),
         h('div.cachet', h('p', h('b', 'Cachet du centre')), fs.Cachet ? h('img.sceau.grand', { src: fs.Cachet, alt: 'Cachet' }) : h('div.cachet-vide'))));
   }
