@@ -244,9 +244,11 @@
     } }, 'Enregistrer la fiche');
     // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
     let partieLabo = null;
-    if (labo() && info) {
-      const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
-      if (f) partieLabo = Labo.partie(f, r, () => route());
+    if (info && (labo() || session.user.Role === 'FOCAL')) {
+      try {
+        const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
+        if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null, f.echantillon && r.convoyage ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : null);
+      } catch (e) { U.toast(e.message, true); }
     }
     const resumeLabo = FichePapier.resumeLabo(donnees);
     const blocResume = resumeLabo ? h('div.carte', h('h2', 'Résultats du laboratoire'), h('p', resumeLabo), donnees.labo.par ? h('p.petit.muet', 'Renseigné par ' + donnees.labo.par + (donnees.labo.le ? ' le ' + U.fmtDate(donnees.labo.le) : '')) : null) : null;

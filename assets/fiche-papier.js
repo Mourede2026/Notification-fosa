@@ -126,7 +126,7 @@ const FichePapier = (function () {
     const x = Object.assign({}, l.lcr, l.champs), date = v => String(v).replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1');
     const lib = [['labReception', 'reçu le'], ['labHeure', 'à'], ['labEchantillon', 'échantillon'], ['labTest', 'test'], ['labResultat', 'résultat'], ['aspect', 'LCR'], ['gb', 'leucocytes/mm³'], ['gr', 'globules rouges/mm³'], ['proteino', 'protéinorachie (mg/dl)'], ['glyco', 'glycorachie (mg/dl)'], ['gram', 'Gram'], ['dateReceptionLabo', 'reçu le'], ['idLabo', 'n° labo'], ['conditionSelles', 'selles'], ['typeTest', 'type de test'], ['resPcr', 'PCR'], ['resSero', 'sérologie'], ['elisa', 'ELISA réalisé'], ['elisaResultat', 'résultat ELISA'], ['pcr', 'PCR réalisée'], ['pcrResultat', 'résultat PCR'], ['autreTest', 'autre test'], ['autreTestResultat', 'résultat autre test'], ['p1', 'P1'], ['p2', 'P2'], ['p3', 'P3'], ['npev', 'NPEV'], ['dateResultats', 'résultats envoyés le'], ['commentaires', 'commentaires'], ['dateTdrDengue', 'TDR dengue du'], ['marqueTdr', 'marque'], ['ns1', 'NS1'], ['igm', 'IgM'], ['igg', 'IgG'], ['labAutres', 'autres résultats'], ['labEnvoiResultats', 'résultats envoyés à la ZS le']];
     const t = lib.filter(c => x[c[0]]).map(c => c[1] + ' : ' + date(x[c[0]]));
-    if (l.convoye) t.push('convoyé au laboratoire national le ' + date(l.convoye));
+    if (l.convoye) t.push('échantillon envoyé au laboratoire national le ' + date(l.convoye));
     return t.join(' ; ');
   }
   function document_(id, d, c) { // bloc complet (toutes les pages)

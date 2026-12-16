@@ -70,7 +70,7 @@ const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription:
 const ACTIONS_CONNECTE = {
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -735,7 +735,7 @@ function resumeFiche_(f) {
   return o;
 }
 
-function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f) || (estLabo_(a) && f.FSId === a.raw.FSId); }
+function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f) || (estLabo_(a) && f.FSId === a.raw.FSId && ficheLabo_(f)); }
 
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
@@ -1359,18 +1359,18 @@ function probable_(f) { // null = résultat en attente ou incomplet
 const CHAMPS_DENGUE = ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'];
 const CHAMPS_LCR = ['aspect', 'gb', 'gr', 'proteino', 'glyco', 'gram'];
 const CHAMPS_LABO = ['labReception', 'labHeure', 'labEchantillon', 'labTest', 'labResultat', 'labAutres', 'labEnvoiResultats'];
-// Rubriques que le laboratoire renseigne selon la fiche (les autres fiches reçoivent CHAMPS_LABO)
-const CHAMPS_PAR_TYPE = {
-  fhv: CHAMPS_DENGUE.filter(k => k !== 'tdrDengue').concat(CHAMPS_LABO),
-  mpox: ['dateReceptionLabo', 'typeTest', 'resPcr', 'resSero', 'labAutres'],
-  rage: ['labReception', 'labHeure', 'labEchantillon', 'elisa', 'elisaResultat', 'pcr', 'pcrResultat', 'autreTest', 'autreTestResultat', 'labAutres'],
-  pfa_contact: ['dateReceptionLabo', 'idLabo', 'conditionSelles', 'p1', 'p2', 'p3', 'npev', 'dateResultats', 'commentaires']
-};
-const champsLabo_ = f => CHAMPS_PAR_TYPE[f.Type] || CHAMPS_LABO;
+// Le laboratoire n'accède qu'aux fiches de méningite et de fièvre hémorragique virale
+const ficheLabo_ = f => f.Type === 'fhv' || (f.Type === 'maladie' && estMeningite_(f));
+// Un échantillon de sang ou de LCR prélevé (toute fiche), ou déjà analysé : son envoi au laboratoire national peut être coché
+function echantillon_(f) {
+  const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
+  return /sang|lcr/i.test([].concat(d.prelevements || [], d.prelType || []).join(' ')) || !!(l.par || l.convoye);
+}
 function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
 function fichesLabo_(a) {
   if (a.raw.Role !== 'ADMIN' && !estLabo_(a) && a.role !== 'FOCAL') fail_('Page réservée au laboratoire, au point focal et à l\u2019administrateur.');
-  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || f.FSId === a.raw.FSId));
+  // Laboratoire : méningite et FHV seulement ; point focal et administrateur : en plus, les fiches avec échantillon
+  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || f.FSId === a.raw.FSId) && (ficheLabo_(f) || (!estLabo_(a) && echantillon_(f))));
 }
 function labListe_(a, p) {
   const annee = Number(aujourdhui_().slice(0, 4)), syn = {};
@@ -1378,37 +1378,53 @@ function labListe_(a, p) {
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {}, men = estMeningite_(f), ev = men ? evaluerLcr_(l.lcr, f.AgeAns) : null, pr = ev ? ev.probable : null;
     if (Number(f.Annee) === annee) {
       const s = syn[f.FSId] || (syn[f.FSId] = { fs: f.FSNom, recues: 0, renseignees: 0, suspects: 0, probables: 0, attente: 0, convoyes: 0 });
-      s.recues++; if (l.par) s.renseignees++;
+      if (ficheLabo_(f)) { s.recues++; if (l.par) s.renseignees++; }
       if (men) { s.suspects++; if (pr) s.probables++; if (pr === null) s.attente++; }
       if (l.convoye) s.convoyes++;
     }
-    const deja = champsLabo_(f).reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
-    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, valeurs: Object.assign(deja, l.champs, men ? l.lcr : {}) };
+    const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
+    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
   fiches.sort((x, y) => (x.saisi - y.saisi) || String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
 }
 function labSave_(a, p) {
-  if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Saisie réservée au laboratoire.');
+  if (!estLabo_(a)) fail_('Saisie réservée au laboratoire.');
   return avecVerrou_(() => {
     const f = fichesLabo_(a).find(x => x.ID === p.id);
     if (!f) fail_('Fiche introuvable.');
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {}, v = p.valeurs || {};
     const garder = cles => cles.reduce((o, k) => { if (v[k] !== undefined && v[k] !== '') o[k] = txt_(v[k], k === 'labAutres' ? 200 : 80); return o; }, {});
-    if (estLabo_(a)) {
-      if (estMeningite_(f)) l.lcr = garder(CHAMPS_LCR);
-      const cles = champsLabo_(f);
-      Object.keys(l.champs || {}).concat(cles).forEach(k => delete d[k]);
-      l.champs = garder(cles);
-      if (f.Type === 'fhv') { delete d.tdrDengue; if (CHAMPS_DENGUE.some(k => l.champs[k])) l.champs.tdrDengue = 'Oui'; }
+    if (estMeningite_(f)) {
+      const recu = (l.champs || {}).labReception; // la date de réception ne change plus une fois enregistrée
+      l.lcr = garder(CHAMPS_LCR);
+      CHAMPS_LABO.forEach(k => delete d[k]);
+      l.champs = garder(CHAMPS_LABO);
+      if (recu) l.champs.labReception = recu;
       Object.assign(d, l.champs);
-      l.par = a.user.Prenom + ' ' + a.user.Nom; l.le = aujourdhui_();
+    } else {
+      l.champs = garder(['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg']); if (Object.keys(l.champs).length) l.champs.tdrDengue = 'Oui';
+      CHAMPS_DENGUE.forEach(k => delete d[k]); Object.assign(d, l.champs);
     }
-    l.convoye = p.convoye ? l.convoye || aujourdhui_() : '';
-    d.labo = l; f.Donnees = JSON.stringify(d);
-    ecrireLigne_(SH.FICHES, f, f._row);
-    ecrireFicheDetail_(f.Type, f.ID, Object.assign({ fsNom: f.FSNom, commune: f.Commune, annee: f.Annee, semaine: f.Semaine }, d));
-    rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId);
+    l.par = a.user.Prenom + ' ' + a.user.Nom; l.le = aujourdhui_();
+    ecrireLabo_(f, d, l);
+    return { ok: true };
+  });
+}
+function ecrireLabo_(f, d, l) {
+  d.labo = l; f.Donnees = JSON.stringify(d);
+  ecrireLigne_(SH.FICHES, f, f._row);
+  ecrireFicheDetail_(f.Type, f.ID, Object.assign({ fsNom: f.FSNom, commune: f.Commune, annee: f.Annee, semaine: f.Semaine }, d));
+  rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId);
+}
+function labEnvoi_(a, p) {
+  if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Réservé au laboratoire et au point focal.');
+  return avecVerrou_(() => {
+    const f = fichesLabo_(a).find(x => x.ID === p.id);
+    if (!f || !echantillon_(f)) fail_('Aucun échantillon de sang ou de LCR pour cette fiche.');
+    const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
+    l.convoye = p.envoye ? l.convoye || aujourdhui_() : '';
+    ecrireLabo_(f, d, l);
     return { ok: true };
   });
 }

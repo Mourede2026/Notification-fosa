@@ -63,7 +63,7 @@ const FormEngine = (function () {
           ctrl = h('div.choix', { role: multi ? 'group' : 'radiogroup', 'aria-label': f.l }, f.o.map(o => {
             const [v, l] = opt(o);
             return h('label', h('input', { type: multi ? 'checkbox' : 'radio', name: 'r_' + f.k, value: v, checked: multi ? etat[f.k].indexOf(v) !== -1 : etat[f.k] === v,
-              onchange: e => { if (multi) { const a = etat[f.k].filter(x => x !== v); if (e.target.checked) a.push(v); maj(f.k, a); } else maj(f.k, v); } }), LIB[l] || l);
+              onchange: e => { if (multi && f.unique) { if (e.target.checked) e.target.closest('.choix').querySelectorAll('input').forEach(x => { if (x !== e.target) x.checked = false; }); maj(f.k, e.target.checked ? [v] : []); } else if (multi) { const a = etat[f.k].filter(x => x !== v); if (e.target.checked) a.push(v); maj(f.k, a); } else maj(f.k, v); } }), LIB[l] || l);
           }));
           break;
         }
