@@ -256,6 +256,13 @@ const Admin = (function () {
   }
 
   // ------------------------------------------------------------------ Comptes
+  // Lien d'inscription propre à UN service (jamais plusieurs services ni plusieurs structures)
+  function lienService(sv) {
+    const lien = location.origin + location.pathname + '#/inscription/S-' + sv.ID;
+    U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ce service uniquement. En l’ouvrant, elles choisissent leur fonction : ', h('b', 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
+      h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%', onfocus: e => e.target.select() })),
+      fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien')]);
+  }
   // Services d'une formation sanitaire (maternité, dispensaire, pédiatrie…)
   function servicesBloc(fsId, nomFs) {
     const cont = h('div.carte');
@@ -269,7 +276,7 @@ const Admin = (function () {
         h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le point focal voit tous les services et valide le rapport du centre.'),
         h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
         services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
-          h('td.droite', h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
+          h('td.droite', sv.Actif === 'Oui' ? [h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, 'Lien d’inscription'), ' '] : null, h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
               fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => { try { await U.appel('saveService', { id: sv.ID, fsId, nom: n }); fermer(); dessiner(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')]); } }, 'Renommer'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setServiceActif', { id: sv.ID, actif: sv.Actif !== 'Oui' }); dessiner(); } catch (e) { U.toast(e.message, true); } } }, sv.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
           : h('p.muet', 'Aucun service : les acteurs voient alors les données du centre entier.'));
@@ -320,7 +327,7 @@ const Admin = (function () {
       afficher(); chargerServices();
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
-      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Responsable de service ou chef de centre (interface complète)')),
+      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
         focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'Toute sa zone sanitaire']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Mot de passe (modifiable)' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
           h('span.note', 'Communiquez-le à la personne : elle pourra le changer dans « Mon compte ».'))),
@@ -330,32 +337,9 @@ const Admin = (function () {
       } }, 'Enregistrer')]);
     }
     zone.innerHTML = '';
-    if (focal) {
-      const lien = location.origin + location.pathname + '#/inscription/' + moi.ID;
-      setTimeout(() => zone.prepend(h('div.alerte', h('b', 'Lien d’inscription à envoyer'), h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%;margin:6px 0', onfocus: e => e.target.select() }),
-        h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien'))));
-      // un lien par service
-      U.appel('structures', { invitation: moi.ID }).then(r => r.structures.forEach(st => {
-        const svs = st.services.filter(x => x.id.indexOf('NEUF:') !== 0);
-        if (svs.length) zone.appendChild(h('div.alerte', h('b', 'Liens par service — ' + st.nom), svs.map(x => {
-          const l = location.origin + location.pathname + '#/inscription/S-' + x.id;
-          return h('div', { style: 'margin-top:8px' }, h('span', x.nom), h('input', { type: 'text', readonly: true, value: l, 'aria-label': 'Lien ' + x.nom, style: 'width:100%', onfocus: e => e.target.select() }),
-            h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(l); U.toast('Lien ' + x.nom + ' copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier'));
-        })));
-      })).catch(e => U.toast(e.message, true));
-    }
-    if (!focal) {
-      // Administrateur : un lien d'inscription par commune
-      const communes = {}; fsListe.filter(f => f.Actif === 'Oui').forEach(f => { communes[f.Commune + ' (' + f.Departement + ')'] = f.ID; });
-      const champLien = h('input', { type: 'text', readonly: true, placeholder: 'Choisissez une commune', style: 'width:100%;margin:6px 0', onfocus: e => e.target.select() });
-      const choix = h('select', { 'aria-label': 'Commune du lien', onchange: e => { champLien.value = e.target.value ? location.origin + location.pathname + '#/inscription/C-' + e.target.value : ''; } },
-        h('option', { value: '' }, 'Commune…'), Object.keys(communes).sort().map(c => h('option', { value: communes[c] }, c)));
-      setTimeout(() => zone.prepend(h('div.alerte', h('b', 'Lien d’inscription par commune '), choix, champLien,
-        h('button.btn.sec.petit', { type: 'button', onclick: async () => { if (!champLien.value) return U.toast('Choisissez d’abord une commune.', true); try { await navigator.clipboard.writeText(champLien.value); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien'))));
-    }
     zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Identifiants et mots de passe de tous les comptes. Les modifications faites ici ou directement dans l’onglet « Utilisateurs » du Google Sheet s’appliquent dans les deux sens.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
       users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Identifiant (téléphone)', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),
-        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), NOM_ROLE[u.Role] || u.Role)),
+        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), u.Role === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Surveillant / chef de service' : 'Agent') : (NOM_ROLE[u.Role] || u.Role))),
           h('td', focal ? (u.ServiceNom || 'Tout le centre') : (u.FSNom ? u.FSNom + ' (' + u.Commune + ')' + (u.ServiceNom ? ' — ' + u.ServiceNom : '') : '—')),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', u.Actif === 'Attente' ? 'En attente' : 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',

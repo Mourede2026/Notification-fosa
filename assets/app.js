@@ -35,41 +35,41 @@
 
   // ---------------------------------------------------------------- Connexion
   async function ecranInscription() {
-    const invitation = (location.hash.match(/^#\/inscription\/([\w-]+)/) || [])[1] || '';
+    const invitation = (location.hash.match(/^#\/inscription\/(S-[\w-]+)/) || [])[1] || '';
     const retour = () => { history.replaceState(null, '', location.pathname); ecranConnexion(); };
-    const f = { signature: '', invitation }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const f = { signature: '', invitation, fonction: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
     const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
     const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; } });
-    const service = h('select', { onchange: e => { f.serviceId = e.target.value; } });
-    const structure = h('select', { required: true });
+    const lieu = h('div.alerte', 'Chargement du service…');
+    const fonction = (v, titre, detail) => h('label', { style: 'display:block;border:1px solid #cfd8d3;border-radius:8px;padding:10px;margin-bottom:8px;cursor:pointer' },
+      h('input', { type: 'radio', name: 'fonction', required: true, onchange: () => { f.fonction = v; } }), ' ', h('b', titre), h('div.petit.muet', detail));
     const apercu = h('div.apercu-image');
     const signer = img => { f.signature = img; apercu.innerHTML = ''; apercu.appendChild(h('img', { src: img, alt: 'Votre signature' })); };
-    const btn = h('button.btn.bloc', { type: 'submit' }, 'Envoyer ma demande');
+    const btn = h('button.btn.bloc', { type: 'submit', disabled: true }, 'Envoyer ma demande');
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
-      try { await U.appel('inscription', f); U.toast('Demande envoyée. Vous pourrez vous connecter après acceptation.'); retour(); }
+      if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
+      try { await U.appel('inscription', f); U.toast('Demande envoyée. Votre point focal doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
-    } }, h('h1', 'Créer mon compte'), msg,
+    } }, h('h1', 'Créer mon compte'), msg, lieu,
+      h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
+        fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
+        fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
       champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification', saisie('qualification', 'text')),
       champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
-      champ('Formation sanitaire *', structure), champ('Service', service),
       champ('Ma signature (photo)', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
       padSignature(signer), apercu, btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
+    // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
     try {
-      const liste = (await U.appel('structures', { invitation })).structures;
-      const option = (v, t) => h('option', { value: v }, t);
-      structure.append(option('', 'Choisir…'), ...liste.map(s => option(s.id, s.nom)));
-      structure.onchange = () => {
-        f.fsId = structure.value; f.serviceId = ''; service.innerHTML = '';
-        const s = liste.find(x => x.id === f.fsId);
-        service.append(option('', s && s.services.length ? 'Choisir…' : 'Aucun service'), ...(s ? s.services : []).map(x => option(x.id, x.nom)));
-      };
-      // lien d'un service : la formation et le service sont déjà choisis
-      if (invitation.indexOf('S-') === 0 && liste.length === 1) { structure.value = liste[0].id; structure.onchange(); service.value = f.serviceId = liste[0].services[0].id; }
-    } catch (x) { dire(x.message); }
+      if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
+      const st = (await U.appel('structures', { invitation })).structures[0];
+      f.fsId = st.id; f.serviceId = st.services[0].id;
+      lieu.className = 'alerte'; lieu.textContent = ''; lieu.append('Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom));
+      btn.disabled = false;
+    } catch (x) { lieu.remove(); dire(x.message); }
   }
 
   function ecranConnexion() {
@@ -87,8 +87,7 @@
     } },
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
-      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: ecranInscription }, 'Créer un compte'),
-      h('p.petit.muet.centre', { style: 'margin-top:14px' }, 'Mot de passe oublié ? Contactez l’administrateur.'))));
+      h('p.petit.muet.centre', { style: 'margin-top:14px' }, 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
   }
 

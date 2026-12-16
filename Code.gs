@@ -560,51 +560,35 @@ function couvertes_(focal) {
 }
 function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId)); }
 
-// Inscription libre : le compte reste « Attente » jusqu'à son acceptation
+// Inscription : UNIQUEMENT par le lien d'un service (envoyé par le point focal ou l'administrateur).
+// Un lien = un service d'une formation sanitaire ; il ne donne jamais le choix d'une autre structure ou d'un autre service.
+// Le compte reste « Attente » jusqu'à son acceptation.
 function structures_(p) {
-  let liste = lire_(SH.FS);
-  let seulService = '';
-  if (p && String(p.invitation).indexOf('S-') === 0) { // lien d'un seul service
-    const s = sv.find(x => x.ID === String(p.invitation).slice(2));
-    if (!s) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
-    seulService = s.ID; liste = liste.filter(f => f.ID === s.FSId);
-  } else if (p && String(p.invitation).indexOf('C-') === 0) { // lien par commune (administrateur)
-    liste = couvertes_({ FSId: String(p.invitation).slice(2), Portee: 'COMMUNE' });
-    if (!liste.length) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
-  } else if (p && p.invitation) {
-    const focal = lire_(SH.USERS).find(u => u.ID === p.invitation && u.Role === 'FOCAL' && String(u.Actif) === 'Oui');
-    if (!focal) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
-    liste = couvertes_(focal);
-  }
-  const sv = lire_(SH.SERVICES).filter(x => String(x.Actif) === 'Oui');
-  return { ok: true, structures: liste.filter(f => String(f.Actif) === 'Oui').map(f => {
-    let services = sv.filter(x => x.FSId === f.ID && (!seulService || x.ID === seulService)).map(x => ({ id: x.ID, nom: x.Nom }));
-    if (!services.length && /^CS /.test(f.Type)) services = unitesSelonNom_(f.Nom).map(n => ({ id: 'NEUF:' + n, nom: n }));
-    return { id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: services };
-  }) };
+  const inv = String((p && p.invitation) || '');
+  if (inv.indexOf('S-') !== 0) fail_('L\u2019inscription se fait avec le lien de votre service, envoyé par votre point focal.');
+  const s = lire_(SH.SERVICES).find(x => x.ID === inv.slice(2) && String(x.Actif) === 'Oui');
+  const f = s && fsParId_(s.FSId);
+  if (!f || String(f.Actif) !== 'Oui') fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+  return { ok: true, structures: [{ id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: [{ id: s.ID, nom: s.Nom }] }] };
 }
+// fonction : 'RESP' = surveillant de pavillon / chef de service (renseigne le rapport hebdomadaire du service)
+//            'AGENT' = collecte seulement les fiches de notification
 function inscription_(p) {
-  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone), serviceChoisi = txt_(p.serviceId, 40);
-  let serviceId = serviceChoisi;
+  const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone);
+  const fonction = p.fonction === 'RESP' ? 'RESP' : p.fonction === 'AGENT' ? 'AGENT' : '';
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide.');
+  if (!fonction) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
   motDePasseValide_(p.motDePasse);
-  const fs = structures_(p).structures.find(f => f.id === p.fsId);
-  if (!fs) fail_('Choisissez votre formation sanitaire.');
-  if (fs.services.length && !fs.services.some(x => x.id === serviceId)) fail_('Choisissez votre service.');
+  const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
   return avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
-    // Dispensaire / maternité d'un centre de santé : créé au premier inscrit
-    if (serviceId.indexOf('NEUF:') === 0) {
-      const n = serviceId.slice(5), deja = lire_(SH.SERVICES).find(x => x.FSId === fs.id && x.Nom === n);
-      serviceId = deja ? deja.ID : nouvelId_('SV');
-      if (!deja) ecrireLigne_(SH.SERVICES, { ID: serviceId, FSId: fs.id, Nom: n, Actif: 'Oui', DateCreation: maintenant_() });
-    }
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', FSId: fs.id, ServiceId: serviceId, Qualification: txt_(p.qualification, 80), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', Portee: fonction === 'RESP' ? 'RESP' : '', FSId: st.id, ServiceId: st.services[0].id,
+      Qualification: txt_(p.qualification, 80) || (fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
     return { ok: true };
   });
 }
@@ -937,7 +921,8 @@ function contexte_(a, p) {
 }
 function peutValiderRapport_(a, serviceId) {
   if (a.role === 'ADMIN' || a.role === 'FOCAL') return true;
-  return !!serviceId && a.raw.ServiceId === serviceId; // le rapport du centre est validé par le point focal
+  // un acteur ne renseigne le rapport que s'il est surveillant de pavillon / chef de service (Portee RESP) ; l'agent collecte seulement les fiches
+  return a.raw.Portee === 'RESP' && !!serviceId && a.raw.ServiceId === serviceId; // le rapport du centre est validé par le point focal
 }
 
 // Somme des données agrégées VALIDÉES (paludisme, asthme, HTA, near miss, flambées) d'une formation sanitaire ou d'un service
@@ -971,7 +956,7 @@ function reportPrefill_(a, p) {
 // Valide (ou enregistre en brouillon) le rapport. Son contenu est toujours recalculé : fiches + données agrégées validées.
 function saveReport_(a, p) {
   const c = contexte_(a, p), fs = c.fs, w = c.w;
-  if (!peutValiderRapport_(a, c.serviceId)) fail_('Le rapport du centre est validé par le point focal.');
+  if (!peutValiderRapport_(a, c.serviceId)) fail_('Le rapport est renseigné par le surveillant de pavillon / chef de service de ce service, et celui du centre par le point focal.');
   const valider = p.statut === 'Validé';
   return avecVerrou_(() => {
     const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine, c.serviceId));
@@ -1228,6 +1213,7 @@ function getAgregat_(a, p) {
 
 function saveAgregat_(a, p) {
   if (a.role === 'ADMIN') fail_('Les données agrégées sont saisies par les acteurs de la formation sanitaire.');
+  if (a.role === 'ACTEUR' && a.raw.Portee !== 'RESP') fail_('Les données du rapport hebdomadaire sont saisies par le surveillant de pavillon / chef de service. L\u2019agent notifie seulement les cas.');
   if (TYPES_AGREGATS.indexOf(p.type) === -1) fail_('Type de données inconnu.');
   const c = contexte_(a, p), valider = p.statut === 'Validé';
   return avecVerrou_(() => {

@@ -122,3 +122,14 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Fiche **02_BJ (autres décès)** : « Principale cause » et « Cause secondaire » deviennent un champ de **recherche CIM** : on tape le nom de la maladie (ex. *paludisme*) ou le code (ex. *B54*), on choisit dans la liste, et le **code est enregistré avec le libellé** puis **imprimé automatiquement dans la case « CIM »** de la fiche.
 - La liste (`assets/cim.js`, 186 codes **CIM-10 de l’OMS** courants en surveillance au Bénin) n’est **pas la classification complète** : un code absent peut être saisi librement (ex. `K80`). Pour l’étendre, ajouter des lignes `['code','libellé']` dans ce fichier.
 - Les fiches 3_BJ et 4_BJ gardent leurs codes 1 à 9 imprimés sur le canevas (causes de la liste du Ministère).
+
+## Inscription par lien de service (version 9)
+- **Un lien = un service d'une seule formation sanitaire.** Le point focal (Mon équipe > Services) ou l'administrateur (Formations sanitaires > Services) clique sur **Lien d'inscription** à côté du service et l'envoie aux personnes de ce service. Ce lien n'est pas celui du point focal et ne permet de s'inscrire dans aucun autre service ni aucune autre structure ; le formulaire n'affiche ni liste de structures ni liste de services.
+- Les anciens liens (lien du point focal, lien par commune) et le bouton « Créer un compte » de l'écran de connexion sont supprimés.
+- En ouvrant le lien, la personne choisit sa **fonction** :
+  - **Surveillant de pavillon / chef de service** : renseigne le rapport hebdomadaire du service (données agrégées, validation) et notifie les cas ;
+  - **Agent** : collecte seulement les fiches de notification.
+- Le compte reste « En attente » jusqu'à son acceptation par le point focal (ou l'administrateur) dans la liste des comptes.
+- Ces droits sont maintenant **contrôlés aussi par le serveur** : un agent ne peut ni saisir de données agrégées ni enregistrer ou valider le rapport, même en contournant l'écran.
+- Correction : les liens par service échouaient côté serveur (erreur de variable `sv` dans `structures_`).
+- Mise à jour : collez le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version* ; redéposez le site dans GitHub.
