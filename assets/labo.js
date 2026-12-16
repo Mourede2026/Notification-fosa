@@ -16,8 +16,9 @@ const Labo = (function () {
         e.disabled = !r.saisie; saisies[c[0]] = e; return h('label', { style: 'display:block' }, c[1], e); });
       const conv = h('input', { type: 'checkbox', checked: !!f.convoye });
       conv.disabled = !r.convoyage;
-      return h('details.carte', h('summary', (f.men ? 'Méningite' : 'FHV') + ' · ' + f.patient + ' · ' + U.fmtDate(f.date) + ' · ' + f.fs + (f.men ? (f.probable === null ? ' · en attente' : f.probable ? ' · PROBABLE' : ' · suspect') : '') + (f.convoye ? ' · convoyé' : '')),
+      return h('details.carte', h('summary', (f.men ? 'Méningite' : 'FHV') + ' · ' + f.patient + ' · ' + U.fmtDate(f.date) + ' · ' + f.fs + (f.service ? ' · ' + f.service : '') + (f.men ? (f.probable === null ? ' · en attente' : f.probable ? ' · PROBABLE' : ' · suspect') : '') + (f.convoye ? ' · convoyé' : '')),
         f.men ? h('p.petit.muet', (f.nourrisson ? 'Nourrisson (< 1 an) : probable si > 100 leucocytes/mm³, ou 10 à 100 avec protéines > 100 mg/dl ou glucose < 40 mg/dl. ' : 'Probable si liquide trouble, opaque ou purulent, ou > 10 leucocytes/mm³, ou bactérie vue au Gram. ') + (f.probable === null ? 'Résultats à compléter.' : f.probable ? 'Retenu comme cas probable (' + f.critere + ').' : 'Aucun critère rempli : cas non retenu.')) : null,
+        h('p', h('a.btn.sec.petit', { href: '#/fiche/' + f.id }, 'Voir la fiche de notification')),
         entrees, h('label', { style: 'display:block' }, conv, ' Échantillon convoyé au laboratoire national'),
         r.convoyage ? h('button.btn', { onclick: async () => { const valeurs = {}; Object.keys(saisies).forEach(k => valeurs[k] = saisies[k].value);
           try { await U.appel('labSave', { id: f.id, valeurs, convoye: conv.checked }); U.toast('Enregistré.'); page(zone); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer') : null);

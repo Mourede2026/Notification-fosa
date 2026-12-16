@@ -8,8 +8,10 @@
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/labo', 'Laboratoire']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas']];
+  const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
   const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const ICONES = {
@@ -70,6 +72,7 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
+      if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.hidden = true; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append('Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom));
       btn.disabled = false;
     } catch (x) { lieu.remove(); dire(x.message); }
@@ -101,7 +104,7 @@
 
   // ---------------------------------------------------------------- Structure
   function structure() {
-    const nav = estAdmin() ? NAV_ADMIN : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    const nav = estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -133,8 +136,9 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
-    if (collecteur() && ['notifier', 'fiche', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
-    if (collecteur() && page === 'fiche' && p[1] !== 'new') page = 'notifier';
+    if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
+    else if (collecteur() && ['notifier', 'fiche', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
+    if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0); document.body.classList.remove('lat-ouvert');
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
@@ -222,11 +226,17 @@
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
     window.onbeforeunload = null;
-    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, moteur.donnees(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, moteur.donnees(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
+    if (labo()) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
+    else if (schema.id === 'fhv' && /^(HZ|CHD)$/.test(fsCtx.Type || '')) ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'].forEach((k, i) => {
+      const c = moteur.el.querySelector('[data-k="' + k + '"]'); if (!c) return;
+      c.querySelectorAll('input,select').forEach(e => e.disabled = true);
+      if (!i) c.appendChild(h('p.note', 'Test de dengue : renseigné par le laboratoire.'));
+    });
+    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, moteur.donnees(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, moteur.donnees(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
-      erreurs, moteur.el, h('div.pied-form', h('a.btn.sec', { href: nouveau ? '#/notifier' : '#/fiches' }, 'Annuler'), btn)].filter(Boolean));
+      erreurs, moteur.el, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Annuler'), btn)].filter(Boolean));
   }
 
 
@@ -310,7 +320,7 @@
     zone.append(h('div.titre-page', h('div', h('h1', acteur ? 'Rapport du service' : 'Rapport hebdomadaire'), h('p', estAdmin() ? 'Consultation du rapport d’une formation sanitaire.' : 'Calculé à partir des fiches notifiées et des données agrégées validées. Vérifiez, validez, puis imprimez.')),
       estAdmin() ? h('a.btn.sec', { href: '#/suivi' }, 'Retour au suivi') : null));
     let services = null;
-    if (!acteur) { try { services = (await U.appel('listServices', { fsId })).services; } catch (e) { services = null; } }
+    if (!acteur) { try { services = (await U.appel('listServices', { fsId })).services.filter(x => !/labo/i.test(x.Nom)); } catch (e) { services = null; } }
     const z = h('div'); zone.appendChild(z);
     const lien = (a, s, sv) => '#/rapport/' + a + '/' + s + '/' + (fsId || '_') + (sv ? '/' + sv : '');
     await Rapport.ecran(z, { annee, semaine, fsId, serviceId, services, onSemaine: w => { location.hash = lien(w.annee, w.semaine, serviceId); }, onService: sv => { location.hash = lien(annee, semaine, sv); } });

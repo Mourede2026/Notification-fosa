@@ -517,7 +517,22 @@ function setFSActif_(a, p) {
 // ============================================================
 // SERVICES (d'une formation sanitaire : maternité, dispensaire, pédiatrie, urgences…)
 // ============================================================
+// Le laboratoire est un service standard des hôpitaux (HZ, CHD), transversal : ni créé ni désactivé à la main
+const estNomLabo_ = n => /labo/i.test(String(n || ''));
+const estHopital_ = fs => !!fs && (fs.Type === 'HZ' || fs.Type === 'CHD');
+function assurerLabo_(fsId) {
+  if (!fsId || !estHopital_(fsParId_(fsId))) return;
+  const actif = () => lire_(SH.SERVICES).some(x => x.FSId === fsId && estNomLabo_(x.Nom) && String(x.Actif) === 'Oui');
+  if (actif()) return;
+  avecVerrou_(() => {
+    if (actif()) return;
+    const x = lire_(SH.SERVICES).find(s => s.FSId === fsId && estNomLabo_(s.Nom));
+    if (x) { x.Actif = 'Oui'; ecrireLigne_(SH.SERVICES, x, x._row); }
+    else ecrireLigne_(SH.SERVICES, { ID: nouvelId_('SV'), FSId: fsId, Nom: 'Laboratoire', Actif: 'Oui', DateCreation: maintenant_() });
+  });
+}
 function listServices_(a, p) {
+  assurerLabo_(a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId);
   let l = lire_(SH.SERVICES);
   if (a.raw.Role !== 'ADMIN') {
     l = l.filter(x => x.FSId === a.raw.FSId);
@@ -537,9 +552,11 @@ function saveService_(a, p) {
     if (p.id) {
       const x = tous.find(y => y.ID === p.id);
       if (!x || x.FSId !== fsId) fail_('Service introuvable.');
+      if (estNomLabo_(x.Nom) || estNomLabo_(nom)) fail_('Le laboratoire est un service standard : il ne se crée pas et ne se renomme pas.');
       ecrireLigne_(SH.SERVICES, Object.assign({}, x, { Nom: nom }), x._row);
       return { ok: true, id: x.ID };
     }
+    if (estNomLabo_(nom)) fail_('Le laboratoire est un service standard, créé automatiquement dans les hôpitaux.');
     const id = nouvelId_('SV');
     ecrireLigne_(SH.SERVICES, { ID: id, FSId: fsId, Nom: nom, Actif: 'Oui', DateCreation: maintenant_() });
     return { ok: true, id: id };
@@ -549,6 +566,7 @@ function setServiceActif_(a, p) {
   return avecVerrou_(() => {
     const x = lire_(SH.SERVICES).find(y => y.ID === p.id);
     if (!x || (a.role !== 'ADMIN' && x.FSId !== a.raw.FSId)) fail_('Service introuvable.');
+    if (!p.actif && estNomLabo_(x.Nom) && estHopital_(fsParId_(x.FSId))) fail_('Le laboratoire est un service standard : il ne peut pas être désactivé.');
     x.Actif = p.actif ? 'Oui' : 'Non';
     ecrireLigne_(SH.SERVICES, x, x._row);
     return { ok: true };
@@ -585,7 +603,8 @@ function inscription_(p) {
   const fonction = p.fonction === 'RESP' ? 'RESP' : p.fonction === 'AGENT' ? 'AGENT' : '';
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide.');
-  if (!fonction) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
+  const labo = estNomLabo_(structures_(p).structures[0].services[0].nom);
+  if (!fonction && !labo) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
   motDePasseValide_(p.motDePasse);
   const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
@@ -594,8 +613,8 @@ function inscription_(p) {
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', Portee: fonction === 'RESP' ? 'RESP' : '', FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', Portee: !labo && fonction === 'RESP' ? 'RESP' : '', FSId: st.id, ServiceId: st.services[0].id,
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
     return { ok: true };
   });
 }
@@ -715,12 +734,13 @@ function resumeFiche_(f) {
   return o;
 }
 
-function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f); }
+function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f) || (estLabo_(a) && f.FSId === a.raw.FSId && (estMeningite_(f) || f.Type === 'fhv')); }
 
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
   const data = p.data && typeof p.data === 'object' ? p.data : fail_('Données manquantes.');
   if (!p.id && a.role !== 'ADMIN') data.notifNom = (a.user.Nom + ' ' + a.user.Prenom).trim();
+  if (estLabo_(a)) fail_('Le laboratoire ne notifie pas de cas : il saisit ses résultats dans la page Laboratoire.');
   const dn = txt_(data.dateNotification, 10);
   const sem = semaineEpi_(dn);
   if (!sem) fail_('La date de notification est obligatoire (format valide).');
@@ -752,6 +772,8 @@ function saveFiche_(a, p) {
     const id = existante ? existante.ID : nouvelId_('F');
     const d2 = Object.assign({}, data); delete d2.labo;
     const av = existante ? jsonSur_(existante.Donnees, {}) || {} : {};
+    // À l'hôpital, le test de dengue (FHV) est réservé au laboratoire
+    if (p.type === 'fhv' && estHopital_(fs)) CHAMPS_DENGUE.forEach(k => { delete d2[k]; if (av[k] !== undefined) d2[k] = av[k]; });
     if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
     const ligne = Object.assign({
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
@@ -924,6 +946,7 @@ function contexte_(a, p) {
   const fs = fsCible_(a, p), w = semaineValide_(p), serviceId = serviceCible_(a, p);
   let service = null;
   if (serviceId) { service = serviceParId_(serviceId); if (!service || service.FSId !== fs.ID) fail_('Service introuvable pour cette formation sanitaire.'); }
+  if (service && estNomLabo_(service.Nom)) fail_('Le laboratoire n\u2019a pas de rapport hebdomadaire.');
   return { fs: fs, w: w, serviceId: serviceId, service: service };
 }
 function peutValiderRapport_(a, serviceId) {
@@ -1057,10 +1080,10 @@ function tableauBord_(a, p) {
     lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
       .sort((x, y) => String(x.Commune).localeCompare(y.Commune) || String(x.Nom).localeCompare(y.Nom)).forEach(f => entites.push({ fsId: f.ID, serviceId: '', nom: f.Nom, detail: f.Commune }));
   } else if (a.role === 'ACTEUR' && a.raw.ServiceId) {
-    entites.push({ fsId: a.raw.FSId, serviceId: a.raw.ServiceId, nom: 'Service ' + (a.service ? a.service.Nom : ''), detail: '' });
+    if (!estLabo_(a)) entites.push({ fsId: a.raw.FSId, serviceId: a.raw.ServiceId, nom: 'Service ' + (a.service ? a.service.Nom : ''), detail: '' });
   } else {
     entites.push({ fsId: a.raw.FSId, serviceId: '', nom: 'Centre (tous services)', detail: a.fs ? a.fs.Nom : '' });
-    if (a.role === 'FOCAL') lire_(SH.SERVICES).filter(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui').sort((x, y) => String(x.Nom).localeCompare(y.Nom)).forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' }));
+    if (a.role === 'FOCAL') lire_(SH.SERVICES).filter(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui' && !estNomLabo_(x.Nom)).sort((x, y) => String(x.Nom).localeCompare(y.Nom)).forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' }));
   }
   const resume = semaines.map(() => ({ attendus: 0, valides: 0, promptes: 0 }));
   const total = { attendus: 0, valides: 0, promptes: 0 };
@@ -1332,6 +1355,7 @@ function probable_(f) { // null = résultat en attente ou incomplet
   const l = (jsonSur_(f.Donnees, {}) || {}).labo || {};
   return evaluerLcr_(l.lcr, f.AgeAns).probable;
 }
+const CHAMPS_DENGUE = ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'];
 function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
 function fichesLabo_(a) {
   if (a.raw.Role !== 'ADMIN' && !estLabo_(a) && a.role !== 'FOCAL') fail_('Page réservée au laboratoire, au point focal et à l\u2019administrateur.');
@@ -1344,7 +1368,7 @@ function labListe_(a, p) {
     const s = syn[f.FSId] || (syn[f.FSId] = { fs: f.FSNom, suspects: 0, probables: 0, attente: 0, convoyes: 0 });
     if (men) { s.suspects++; if (pr) s.probables++; if (pr === null) s.attente++; }
     if (l.convoye) s.convoyes++;
-    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', valeurs: (men ? l.lcr : l.champs) || {} };
+    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', valeurs: (men ? l.lcr : l.champs) || {} };
   });
   fiches.sort((x, y) => String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
@@ -1358,7 +1382,7 @@ function labSave_(a, p) {
     const garder = cles => cles.reduce((o, k) => { if (v[k] !== undefined && v[k] !== '') o[k] = txt_(v[k], 60); return o; }, {});
     if (estLabo_(a)) {
       if (estMeningite_(f)) l.lcr = garder(['aspect', 'gb', 'gr', 'proteino', 'glyco', 'gram']);
-      else { l.champs = garder(['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg']); if (Object.keys(l.champs).length) l.champs.tdrDengue = 'Oui'; Object.assign(d, l.champs); }
+      else { l.champs = garder(['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg']); if (Object.keys(l.champs).length) l.champs.tdrDengue = 'Oui'; CHAMPS_DENGUE.forEach(k => delete d[k]); Object.assign(d, l.champs); }
       l.par = a.user.Prenom + ' ' + a.user.Nom;
     }
     l.convoye = p.convoye ? l.convoye || aujourdhui_() : '';
