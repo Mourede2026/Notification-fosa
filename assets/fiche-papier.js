@@ -123,7 +123,12 @@ const FichePapier = (function () {
   }
   function document_(id, d, c) { // bloc complet (toutes les pages)
     const ps = pages(id, d, c); if (!ps) return null;
-    const racine = document.createElement('div'); racine.className = 'fp'; ps.forEach(p => racine.appendChild(p)); return racine;
+    const racine = document.createElement('div'); racine.className = 'fp'; ps.forEach(p => racine.appendChild(p));
+    const l = d && d.labo;
+    if (l && ps.length) { const b = document.createElement('div'); b.style.cssText = 'position:absolute;left:6%;right:6%;bottom:1.5%;font:10pt Caveat,cursive;color:' + ENCRE;
+      const x = l.lcr || {}; b.textContent = 'Laboratoire — ' + (l.lcr ? 'LCR : ' + (x.aspect || '—') + ' ; GB ' + (x.gb || '—') + '/mm³ ; GR ' + (x.gr || '—') + '/mm³ ; protéino ' + (x.proteino || '—') + ' ; glyco ' + (x.glyco || '—') + ' ; Gram ' + (x.gram || '—') : '') + (l.convoye ? ' ; convoyé au LNR le ' + l.convoye : '');
+      const p0 = ps[0]; if (!p0.style.position) p0.style.position = 'relative'; p0.appendChild(b); }
+    return racine;
   }
   function imprimer(id, d, c) {
     const racine = document_(id, d, c); if (!racine) return false;

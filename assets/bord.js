@@ -50,44 +50,60 @@ const Bord = (function () {
     const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null };
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
     const liste = [].concat(...Object.keys(APP.ARRONDISSEMENTS).map(c => APP.ARRONDISSEMENTS[c].map(a => ({ commune: c, nom: a }))));
-    function contours(noms) {
-      const NS = 'http://www.w3.org/2000/svg';
-      const points = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
-      // même nom ailleurs au Bénin : on ne garde que la région d'Abomey
+    const DECES = { maternel: 'Décès maternels', neonatal: 'Décès néonatals', autre: 'Autres décès' };
+    const POLICE = "'Arial Narrow', 'Roboto Condensed', Arial, sans-serif";
+    function uneCarte(evt, cas) {
+      const NS = 'http://www.w3.org/2000/svg', points = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
+      const zones = liste.map(z => Object.assign({ n: cas.filter(c => cleNom(c.commune) === cleNom(z.commune) && cleNom(c.arrondissement) === cleNom(z.nom)).length }, z));
+      const pas = Math.ceil(Math.max(1, ...zones.map(z => z.n)) / 4), noms = {};
+      zones.forEach(z => { z.couleur = TEINTES[z.n ? Math.min(4, Math.ceil(z.n / pas)) : 0]; noms[cleNom(z.nom)] = z; });
       const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
       if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
       const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
-      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = 600 / (Math.max(...xs) - x0), H = (y1 - Math.min(...ys)) * k;
-      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '-5 -5 610 ' + (H + 10)); svg.setAttribute('style', 'width:100%;max-width:640px');
-      const creer = (nom, att, texte) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte) e.textContent = texte; svg.appendChild(e); return e; };
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(600 / (Math.max(...xs) - x0), 620 / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k, T = 70;
+      const svg = document.createElementNS(NS, 'svg');
+      const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
+      svg.setAttribute('viewBox', '0 0 640 ' + (H + T + 110)); svg.setAttribute('style', 'width:100%;max-width:640px;background:#fff'); svg.setAttribute('font-family', POLICE);
+      creer('rect', { width: '100%', height: '100%', fill: '#fff' });
+      const sem = etat.annee === U.semaineEpi(U.today()).annee ? 'semaines 1 à ' + U.semaineEpi(U.today()).semaine + ' de ' : '';
+      const titre = (DECES[evt] || Object.values(DECES).includes(evt) ? 'Répartition des ' + evt.toLowerCase() : 'Répartition des cas notifiés : ' + evt) + ' par arrondissement de résidence,';
+      [titre, 'communes de ' + Object.keys(APP.ARRONDISSEMENTS).join(', ') + ', ' + sem + etat.annee].forEach((t, i) => creer('text', { x: 320, y: 24 + i * 20, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold', fill: '#111' }, t));
+      const g = creer('g', { transform: 'translate(20,' + T + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
-      fs.forEach(x => creer('path', { d: points(x.f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join(''), fill: x.z.couleur, stroke: '#444', 'stroke-width': .8, 'fill-rule': 'evenodd' }));
-      fs.forEach(x => { const r = points(x.f)[0][0], m = [0, 1].map(i => r.reduce((s, p) => s + p[i], 0) / r.length), c = pos(m).split(' '); creer('text', { x: c[0], y: c[1], 'text-anchor': 'middle', 'font-size': 10, fill: '#111', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke' }, x.z.nom + ' (' + x.z.n + ')'); });
-      return svg;
+      const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
+      fs.forEach(x => creer('path', { d: chemin(x.f), fill: x.z.couleur, stroke: '#555', 'stroke-width': .7, 'fill-rule': 'evenodd' }, undefined, g));
+      etat.communes.features.forEach(f => creer('path', { d: chemin(f), fill: 'none', stroke: '#000', 'stroke-width': 3, 'stroke-linejoin': 'round' }, undefined, g));
+      fs.forEach(x => { const r = points(x.f)[0][0], c = pos([0, 1].map(i => r.reduce((s, p) => s + p[i], 0) / r.length)).split(' '); creer('text', { x: c[0], y: c[1], 'text-anchor': 'middle', 'font-size': 11, fill: '#111', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke' }, x.z.nom, g); });
+      TEINTES.forEach((t, i) => { const x = 30 + i * 118, y = H + T + 30; creer('rect', { x, y, width: 18, height: 14, fill: t, stroke: '#555' }); creer('text', { x: x + 24, y: y + 12, 'font-size': 13, fill: '#111' }, (i ? ((i - 1) * pas + 1) + (pas > 1 ? '–' + i * pas : '') : '0') + ' cas'); });
+      const places = zones.reduce((s, z) => s + z.n, 0);
+      creer('line', { x1: 30, x2: 60, y1: H + T + 70, y2: H + T + 70, stroke: '#000', 'stroke-width': 3 });
+      creer('text', { x: 66, y: H + T + 74, 'font-size': 13, fill: '#111' }, 'Limite de commune');
+      creer('text', { x: 30, y: H + T + 96, 'font-size': 12, fill: '#333' }, places + ' cas placé(s) sur ' + cas.length + ' notifié(s)');
+      return h('div.carte', svg, h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)'));
+    }
+    function exporter(svg, evt) {
+      const v = svg.viewBox.baseVal, copie = svg.cloneNode(true), img = new Image();
+      copie.setAttribute('width', v.width); copie.setAttribute('height', v.height);
+      img.onload = () => { const c = document.createElement('canvas'); c.width = v.width * 3; c.height = v.height * 3; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Carte_' + evt.replace(/[^\p{L}\d]+/gu, '_') + '_' + etat.annee + '.png'; document.body.appendChild(a); a.click(); a.remove(); }); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copie));
     }
     function dessiner() {
-      const cas = etat.cas.filter(c => !etat.maladie || c.maladie === etat.maladie);
-      const zones = liste.map(z => Object.assign({ n: cas.filter(c => cleNom(c.commune) === cleNom(z.commune) && cleNom(c.arrondissement) === cleNom(z.nom)).length }, z));
-      const max = Math.max(1, ...zones.map(z => z.n)), pas = Math.ceil(max / 4), noms = {};
-      zones.forEach(z => { z.couleur = TEINTES[z.n ? Math.min(4, Math.ceil(z.n / pas)) : 0]; noms[cleNom(z.nom)] = z; });
-      const places = zones.reduce((s, z) => s + z.n, 0);
-      const echelle = h('div.legende', TEINTES.map((t, i) => h('span', h('span', { style: 'display:inline-block;width:18px;height:14px;border:1px solid #666;background:' + t }), ' ' + (i ? ((i - 1) * pas + 1) + (pas > 1 ? '–' + i * pas : '') : '0') + ' cas')));
-      const importer = h('div.alerte', h('b', 'Fond de carte absent. '), 'Choisissez le fichier GeoJSON des arrondissements, ou placez-le dans assets/geo/arrondissements.geojson. ',
-        h('input', { type: 'file', accept: '.geojson,.json', onchange: async e => { try { etat.geo = JSON.parse(await e.target.files[0].text()); dessiner(); } catch (x) { U.toast('Fichier GeoJSON illisible.', true); } } }));
       corps.innerHTML = '';
-      corps.append(h('div.carte', echelle, etat.geo ? contours(noms) : importer),
-        h('p.muet', places + ' cas placé(s) sur ' + cas.length + '. Les autres résident hors zone ou n’ont pas d’arrondissement reconnu.'),
-        h('div.defil', h('table.liste', h('thead', h('tr', ['Commune', 'Arrondissement', 'Cas'].map(t => h('th', t)))), h('tbody', zones.map(z => h('tr', h('td', z.commune), h('td', z.nom), h('td', { style: 'background:' + z.couleur + ';color:' + (z.couleur === TEINTES[4] ? '#fff' : '#111') }, String(z.n))))))));
+      if (!etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', 'Fond de carte absent (dossier assets/geo).')); return; }
+      const evts = Array.from(new Set(etat.cas.map(c => c.maladie).filter(Boolean))).sort().filter(m => !etat.maladie || m === etat.maladie);
+      if (!evts.length) corps.appendChild(h('div.carte.vide', 'Aucun événement notifié en ' + etat.annee + '.'));
+      evts.forEach(m => corps.appendChild(uneCarte(m, etat.cas.filter(c => c.maladie === m))));
     }
     async function charger() {
-      try { etat.cas = (await U.appel('carte', { annee: etat.annee })).cas; } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
-      choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Toutes les affections'));
+      try { etat.cas = (await U.appel('carte', { annee: etat.annee })).cas; etat.cas.forEach(c => { c.maladie = c.maladie || { maternel: 'Décès maternels', neonatal: 'Décès néonatals', autre: 'Autres décès' }[c.deces] || ''; }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Toutes les cartes (une par événement)'));
       Array.from(new Set(etat.cas.map(c => c.maladie).filter(Boolean))).sort().forEach(m => choix.appendChild(h('option', { value: m }, m)));
       etat.maladie = ''; dessiner();
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon l’arrondissement de résidence du patient.')),
       h('div.barre', choix, h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
-    try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); } catch (e) { /* fichier non fourni */ }
+    try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); const c = await fetch('assets/geo/communes.geojson'); if (c.ok) etat.communes = await c.json(); } catch (e) { /* fichier non fourni */ }
     await charger();
   }
 

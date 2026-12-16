@@ -70,7 +70,7 @@ const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription:
 const ACTIONS_CONNECTE = {
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -759,16 +759,19 @@ function saveFiche_(a, p) {
     }
     if (!fs) fail_('Formation sanitaire introuvable pour ce compte.');
     const id = existante ? existante.ID : nouvelId_('F');
+    const d2 = Object.assign({}, data); delete d2.labo;
+    const av = existante ? jsonSur_(existante.Donnees, {}) || {} : {};
+    if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
     const ligne = Object.assign({
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
       FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
       CreePar: existante ? existante.CreePar : a.user.Prenom + ' ' + a.user.Nom, DateSaisie: existante ? existante.DateSaisie : maintenant_(),
-      ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: json,
+      ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: JSON.stringify(d2),
       ServiceId: svc ? svc.ID : '', ServiceNom: svc ? svc.Nom : '', NumEpid: existante ? existante.NumEpid : ''
     }, meta);
     if (existante && existante.Type !== p.type) fail_('Le type d\u2019une fiche ne peut pas être modifié.');
     ecrireLigne_(SH.FICHES, ligne, existante ? existante._row : 0);
-    ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, data));
+    ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, d2));
     // Tient à jour les rapports déjà soumis (parties automatiques)
     rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
     if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
@@ -819,7 +822,7 @@ function carte_(a, p) {
   const annee = Number(p.annee) || Number(aujourdhui_().slice(0, 4));
   const cas = lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && peutVoirFiche_(a, f)).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {};
-    return { maladie: f.Maladie, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
+    return { maladie: f.Maladie, deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
   return { ok: true, cas: cas };
 }
@@ -847,7 +850,7 @@ function agreger_(fiches) {
     if (f.Statut === 'Exclu') return;
     nb++;
     const age = f.AgeAns === '' || f.AgeAns === undefined ? null : Number(f.AgeAns);
-    if (f.Maladie) {
+    if (f.Maladie && (!estMeningite_(f) || probable_(f) === true)) {
       const r = mal[f.Maladie] || (mal[f.Maladie] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] });
       const i = (age !== null && age < 5 ? 0 : 2) + (f.Sexe === 'F' ? 1 : 0);
       r.S[i]++;
@@ -1301,4 +1304,49 @@ function exportRapports_(a, p) {
     });
   });
   return { ok: true, lignes: lignes };
+}
+
+// ============================================================
+// LABORATOIRE (service dont le nom contient « labo »)
+// ============================================================
+function estMeningite_(f) { return /m[ée]ningite/i.test(String(f.Maladie)); }
+function probable_(f) { // null = résultat en attente
+  const l = (jsonSur_(f.Donnees, {}) || {}).labo || {}, gb = (l.lcr || {}).gb;
+  return gb === undefined || gb === '' ? null : Number(gb) >= 10;
+}
+function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
+function fichesLabo_(a) {
+  if (a.raw.Role !== 'ADMIN' && !estLabo_(a) && a.role !== 'FOCAL') fail_('Page réservée au laboratoire, au point focal et à l\u2019administrateur.');
+  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (estMeningite_(f) || f.Type === 'fhv') && (a.raw.Role === 'ADMIN' || f.FSId === a.raw.FSId));
+}
+function labListe_(a, p) {
+  const annee = Number(aujourdhui_().slice(0, 4)), syn = {};
+  const fiches = fichesLabo_(a).filter(f => Number(f.Annee) === annee).map(f => {
+    const l = (jsonSur_(f.Donnees, {}) || {}).labo || {}, men = estMeningite_(f), pr = men ? probable_(f) : null;
+    const s = syn[f.FSId] || (syn[f.FSId] = { fs: f.FSNom, suspects: 0, probables: 0, attente: 0, convoyes: 0 });
+    if (men) { s.suspects++; if (pr) s.probables++; if (pr === null) s.attente++; }
+    if (l.convoye) s.convoyes++;
+    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, probable: pr, convoye: l.convoye || '', valeurs: (men ? l.lcr : l.champs) || {} };
+  });
+  fiches.sort((x, y) => String(y.date).localeCompare(String(x.date)));
+  return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
+}
+function labSave_(a, p) {
+  if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Saisie réservée au laboratoire.');
+  return avecVerrou_(() => {
+    const f = fichesLabo_(a).find(x => x.ID === p.id);
+    if (!f) fail_('Fiche introuvable.');
+    const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {}, v = p.valeurs || {};
+    const garder = cles => cles.reduce((o, k) => { if (v[k] !== undefined && v[k] !== '') o[k] = txt_(v[k], 60); return o; }, {});
+    if (estLabo_(a)) {
+      if (estMeningite_(f)) l.lcr = garder(['aspect', 'gb', 'gr', 'proteino', 'glyco', 'gram']);
+      else { l.champs = garder(['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg']); if (Object.keys(l.champs).length) l.champs.tdrDengue = 'Oui'; Object.assign(d, l.champs); }
+      l.par = a.user.Prenom + ' ' + a.user.Nom;
+    }
+    l.convoye = p.convoye ? l.convoye || aujourdhui_() : '';
+    d.labo = l; f.Donnees = JSON.stringify(d);
+    ecrireLigne_(SH.FICHES, f, f._row);
+    rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId);
+    return { ok: true };
+  });
 }
