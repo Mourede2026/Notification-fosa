@@ -259,7 +259,7 @@ const Admin = (function () {
   // Lien d'inscription propre à UN service (jamais plusieurs services ni plusieurs structures)
   function lienService(sv) {
     const lien = location.origin + location.pathname + '#/inscription/S-' + sv.ID;
-    U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ce service uniquement. En l’ouvrant, elles choisissent leur fonction : ', h('b', 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
+    U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ce service uniquement. Il ouvre la page de connexion de ce service (celles qui ont déjà un compte se connectent, et n’entrent que dans ce service). Les autres cliquent sur « m’inscrire » : le centre et le service sont déjà fixés, elles choisissent leur fonction : ', h('b', 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
       h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%', onfocus: e => e.target.select() })),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien')]);
   }

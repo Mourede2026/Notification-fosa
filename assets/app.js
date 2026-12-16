@@ -34,9 +34,12 @@
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
   // ---------------------------------------------------------------- Connexion
+  // Lien d'un service : #/inscription/S-<id> (un lien par service). Il ouvre TOUJOURS la page de connexion de ce service,
+  // même si quelqu'un est déjà connecté dans ce navigateur ; de là, on se connecte ou on crée son compte.
+  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+)/) || [])[1] || '';
   async function ecranInscription() {
-    const invitation = (location.hash.match(/^#\/inscription\/(S-[\w-]+)/) || [])[1] || '';
-    const retour = () => { history.replaceState(null, '', location.pathname); ecranConnexion(); };
+    const invitation = lienService();
+    const retour = () => ecranConnexion();   // on reste sur le lien du service : retour à SA page de connexion
     const f = { signature: '', invitation, fonction: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
     const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
@@ -73,8 +76,9 @@
   }
 
   function ecranConnexion() {
-    if (/^#\/inscription\//.test(location.hash)) return ecranInscription();
+    const invitation = lienService();
     window.onbeforeunload = null;
+    const lieu = invitation ? h('div.alerte', 'Chargement du service…') : null;
     const tel = h('input', { type: 'tel', id: 'tel', inputmode: 'tel', autocomplete: 'username', required: true });
     const mdp = h('input', { type: 'password', id: 'mdp', autocomplete: 'current-password', required: true });
     const msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
@@ -82,13 +86,17 @@
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true; btn.textContent = 'Connexion…';
-      try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
+      try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value, invitation }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
       catch (err) { msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
     } },
-      h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), msg,
+      h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), lieu, msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
-      h('p.petit.muet.centre', { style: 'margin-top:14px' }, 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
+      invitation ? h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:12px', onclick: ecranInscription }, 'Je n’ai pas encore de compte : m’inscrire') : null,
+      h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez le point focal ou l’administrateur.' : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
+    if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
+      lieu.textContent = ''; lieu.append('Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)); })
+      .catch(x => { lieu.className = 'alerte rouge'; lieu.textContent = x.message; });
   }
 
   // ---------------------------------------------------------------- Structure
@@ -421,10 +429,10 @@
   // ---------------------------------------------------------------- Démarrage
   async function demarrer() {
     session = U.Session.get();
-    if (!session) return ecranConnexion();
+    if (lienService() || !session) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
     try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => { if (lienService()) ecranConnexion(); else if (session) route(); });
   demarrer();
 })();

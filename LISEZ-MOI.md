@@ -133,3 +133,8 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Ces droits sont maintenant **contrôlés aussi par le serveur** : un agent ne peut ni saisir de données agrégées ni enregistrer ou valider le rapport, même en contournant l'écran.
 - Correction : les liens par service échouaient côté serveur (erreur de variable `sv` dans `structures_`).
 - Mise à jour : collez le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version* ; redéposez le site dans GitHub.
+
+## Nouveautés (version 5)
+- **Lien d'un service** : chaque service a son propre lien. Il ouvre toujours la page de connexion de ce service (même si une autre personne est déjà connectée dans le navigateur). Un compte déjà créé se connecte et n'entre que dans ce service (un compte d'un autre service, un point focal ou l'administrateur sont refusés avec un message clair). Sans compte : bouton « m'inscrire », centre et service imposés par le lien.
+- **Méningite — cas probable** (définition de cas), un seul critère suffit (OU) : *tout cas suspect avec LCR* : aspect trouble, opaque ou purulent, **ou** > 10 leucocytes/mm³, **ou** bactérie vue au Gram ; *chez le nourrisson (< 1 an)* : > 100 leucocytes/mm³, **ou** 10 à 100 leucocytes/mm³ avec protéines > 100 mg/dl ou glucose < 40 mg/dl. Le laboratoire saisit : aspect, leucocytes, globules rouges, protéines (mg/dl), glucose (mg/dl), Gram. Seuls les cas probables entrent dans le rapport hebdomadaire ; tant que les résultats sont incomplets, le cas reste « en attente ».
+- Après avoir collé le nouveau `Code.gs` : **Déployer > Gérer les déploiements > Nouvelle version**. Le site publie ensuite la nouvelle version (`sw.js` passé à `notif-v29`).

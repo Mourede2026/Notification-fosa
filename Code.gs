@@ -303,6 +303,13 @@ function login_(p) {
   if (roleDe_(u) !== 'ADMIN' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
   const svc = u.ServiceId ? serviceParId_(u.ServiceId) : null;
   if (u.ServiceId && (!svc || String(svc.Actif) !== 'Oui')) fail_('Votre service est désactivé. Contactez le point focal.');
+  // Connexion par le lien d'un service : on entre dans CE service, jamais dans un autre service ni en tant que centre
+  const inv = String((p && p.invitation) || '');
+  if (inv) {
+    const cible = inv.indexOf('S-') === 0 ? serviceParId_(inv.slice(2)) : null;
+    if (!cible || String(cible.Actif) !== 'Oui') fail_('Ce lien de service n\u2019est plus valable.');
+    if (roleDe_(u) !== 'ACTEUR' || u.ServiceId !== cible.ID) fail_('Ce lien est celui du service \u00ab ' + cible.Nom + ' \u00bb. Votre compte n\u2019est pas rattaché à ce service : utilisez le lien de votre propre service.');
+  }
   return { ok: true, token: creerToken_(u.ID), user: publicUser_(u), fs: fs ? publicFS_(fs) : null, service: svc ? publicService_(svc) : null };
 }
 
@@ -1296,9 +1303,34 @@ function exportRapports_(a, p) {
 // LABORATOIRE (service dont le nom contient « labo »)
 // ============================================================
 function estMeningite_(f) { return /m[ée]ningite/i.test(String(f.Maladie)); }
-function probable_(f) { // null = résultat en attente
-  const l = (jsonSur_(f.Donnees, {}) || {}).labo || {}, gb = (l.lcr || {}).gb;
-  return gb === undefined || gb === '' ? null : Number(gb) >= 10;
+// Cas probable de méningite (définition de cas) : on retient le cas dès qu'UN critère est rempli (OU).
+//  Tout cas suspect avec LCR : aspect trouble / opaque / purulent, OU > 10 leucocytes/mm³, OU bactérie vue au Gram.
+//  Chez le nourrisson (< 1 an) : > 100 leucocytes/mm³, OU 10 à 100 leucocytes/mm³ avec protéines > 100 mg/dl ou glucose < 40 mg/dl.
+//  Retour : { probable: true | false | null (résultat incomplet / en attente), critere: texte }
+function nombreLabo_(v) { return v === undefined || v === null || String(v).trim() === '' || isNaN(Number(String(v).replace(',', '.'))) ? null : Number(String(v).replace(',', '.')); }
+function evaluerLcr_(lcr, ageAns) {
+  lcr = lcr || {};
+  const nourrisson = ageAns !== '' && ageAns !== null && ageAns !== undefined && isFinite(Number(ageAns)) && Number(ageAns) < 1;
+  const aspect = String(lcr.aspect || ''), gram = String(lcr.gram || '');
+  const gb = nombreLabo_(lcr.gb), prot = nombreLabo_(lcr.proteino), glu = nombreLabo_(lcr.glyco);
+  const raisons = [];
+  if (/trouble|opaque|purulent/i.test(aspect)) raisons.push('liquide ' + aspect.toLowerCase());
+  if (/^(pos|bact)/i.test(gram.trim())) raisons.push('bactérie vue au Gram');
+  if (nourrisson) {
+    if (gb !== null && gb > 100) raisons.push('LCR > 100 leucocytes/mm\u00b3');
+    else if (gb !== null && gb >= 10 && gb <= 100) {
+      if (prot !== null && prot > 100) raisons.push('10 à 100 leucocytes/mm\u00b3 avec protéines > 100 mg/dl');
+      if (glu !== null && glu < 40) raisons.push('10 à 100 leucocytes/mm\u00b3 avec glucose < 40 mg/dl');
+    }
+  } else if (gb !== null && gb > 10) raisons.push('> 10 leucocytes/mm\u00b3');
+  if (raisons.length) return { probable: true, critere: raisons.join(' ; '), nourrisson: nourrisson };
+  const bandeIncomplete = nourrisson && gb !== null && gb >= 10 && gb <= 100 && (prot === null || glu === null);
+  if (gb === null || bandeIncomplete) return { probable: null, critere: 'résultats incomplets', nourrisson: nourrisson };
+  return { probable: false, critere: 'aucun critère rempli', nourrisson: nourrisson };
+}
+function probable_(f) { // null = résultat en attente ou incomplet
+  const l = (jsonSur_(f.Donnees, {}) || {}).labo || {};
+  return evaluerLcr_(l.lcr, f.AgeAns).probable;
 }
 function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
 function fichesLabo_(a) {
@@ -1308,11 +1340,11 @@ function fichesLabo_(a) {
 function labListe_(a, p) {
   const annee = Number(aujourdhui_().slice(0, 4)), syn = {};
   const fiches = fichesLabo_(a).filter(f => Number(f.Annee) === annee).map(f => {
-    const l = (jsonSur_(f.Donnees, {}) || {}).labo || {}, men = estMeningite_(f), pr = men ? probable_(f) : null;
+    const l = (jsonSur_(f.Donnees, {}) || {}).labo || {}, men = estMeningite_(f), ev = men ? evaluerLcr_(l.lcr, f.AgeAns) : null, pr = ev ? ev.probable : null;
     const s = syn[f.FSId] || (syn[f.FSId] = { fs: f.FSNom, suspects: 0, probables: 0, attente: 0, convoyes: 0 });
     if (men) { s.suspects++; if (pr) s.probables++; if (pr === null) s.attente++; }
     if (l.convoye) s.convoyes++;
-    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, probable: pr, convoye: l.convoye || '', valeurs: (men ? l.lcr : l.champs) || {} };
+    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', valeurs: (men ? l.lcr : l.champs) || {} };
   });
   fiches.sort((x, y) => String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
