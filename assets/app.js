@@ -9,6 +9,8 @@
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
   const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
   const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/compte', 'Mon compte']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas']];
+  const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
   const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const ICONES = {
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -90,7 +92,7 @@
 
   // ---------------------------------------------------------------- Structure
   function structure() {
-    const nav = estAdmin() ? NAV_ADMIN : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    const nav = estAdmin() ? NAV_ADMIN : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -120,7 +122,9 @@
     const contenu = document.getElementById('contenu'); if (!contenu) return;
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
-    const page = p[0] || defaut;
+    let page = p[0] || defaut;
+    if (collecteur() && ['notifier', 'fiche', 'compte'].indexOf(page) === -1) page = 'notifier';
+    if (collecteur() && page === 'fiche' && p[1] !== 'new') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0); document.body.classList.remove('lat-ouvert');
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
@@ -175,6 +179,7 @@
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
         h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA, near miss et flambées'))));
+    if (collecteur()) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
   }
 
   async function agregatEcran(zone, p) {

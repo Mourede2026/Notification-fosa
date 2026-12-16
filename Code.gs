@@ -433,12 +433,30 @@ function saveFS_(a, p) {
       const f = tous.find(x => x.ID === p.id);
       if (!f) fail_('Formation sanitaire introuvable.');
       ecrireLigne_(SH.FS, Object.assign({}, f, o), f._row);
+      servicesParDefaut_(f.ID, o.Type, o.Nom, p.unites);
       return { ok: true, id: f.ID };
     }
     const id = nouvelId_('FS');
     ecrireLigne_(SH.FS, Object.assign({ ID: id, Actif: 'Oui', DateCreation: maintenant_() }, o));
+    servicesParDefaut_(id, o.Type, o.Nom, p.unites);
     return { ok: true, id: id };
   });
+}
+
+// Unités (CS) et services (HZ, CHD) créés d'office ; modifiables ensuite
+function unitesSelonNom_(nom) {
+  if (/^\s*csi\b/i.test(nom)) return ['Dispensaire'];
+  if (/gyn|accouch|maternit/i.test(nom)) return ['Maternité'];
+  return ['Dispensaire', 'Maternité'];
+}
+// choix : '' (selon le nom), 'D', 'M' ou 'DM' ; un choix explicite met à jour les unités existantes
+function servicesParDefaut_(fsId, type, nom, choix) {
+  const tous = lire_(SH.SERVICES).filter(x => x.FSId === fsId), cs = /^CS /.test(type);
+  const voulu = cs && { D: ['Dispensaire'], M: ['Maternité'], DM: ['Dispensaire', 'Maternité'] }[choix];
+  if (tous.length && !voulu) return;
+  const noms = voulu || (cs ? unitesSelonNom_(nom) : ['Médecine', 'Pédiatrie', 'Maternité', 'Chirurgie', 'Urgences', 'Laboratoire']);
+  if (voulu) tous.filter(x => x.Nom === 'Dispensaire' || x.Nom === 'Maternité').forEach(x => ecrireLigne_(SH.SERVICES, Object.assign({}, x, { Actif: noms.indexOf(x.Nom) === -1 ? 'Non' : 'Oui' }), x._row));
+  noms.filter(n => !tous.some(x => x.Nom === n)).forEach(n => ecrireLigne_(SH.SERVICES, { ID: nouvelId_('SV'), FSId: fsId, Nom: n, Actif: 'Oui', DateCreation: maintenant_() }));
 }
 
 function importFS_(a, p) {
@@ -460,6 +478,7 @@ function importFS_(a, p) {
       ajoutes++;
     });
     aAjouter.forEach(v => sh.appendRow(v));
+    aAjouter.forEach(v => servicesParDefaut_(v[COLS.FormationsSanitaires.indexOf('ID')], v[COLS.FormationsSanitaires.indexOf('Type')], v[COLS.FormationsSanitaires.indexOf('Nom')]));
     return { ok: true, ajoutes: ajoutes, ignores: ignores, erreurs: erreurs };
   });
 }
@@ -538,7 +557,7 @@ function structures_(p) {
   const sv = lire_(SH.SERVICES).filter(x => String(x.Actif) === 'Oui');
   return { ok: true, structures: liste.filter(f => String(f.Actif) === 'Oui').map(f => {
     let services = sv.filter(x => x.FSId === f.ID).map(x => ({ id: x.ID, nom: x.Nom }));
-    if (!services.length && /^CS /.test(f.Type)) services = ['Dispensaire', 'Maternité'].map(n => ({ id: 'NEUF:' + n, nom: n }));
+    if (!services.length && /^CS /.test(f.Type)) services = unitesSelonNom_(f.Nom).map(n => ({ id: 'NEUF:' + n, nom: n }));
     return { id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: services };
   }) };
 }
@@ -592,7 +611,8 @@ function saveUser_(a, p) {
     const tous = lire_(SH.USERS);
     if (tous.some(u => u.ID !== p.id && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
     const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: fsId || '', ServiceId: serviceId, Qualification: txt_(p.qualification, 80) };
-    if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE'].indexOf(p.portee) !== -1 ? p.portee : '';
+    if (role === 'ACTEUR') champs.Portee = p.responsable ? 'RESP' : '';
+    else if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE'].indexOf(p.portee) !== -1 ? p.portee : '';
     if (p.id) {
       const u = tous.find(x => x.ID === p.id);
       if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
@@ -687,6 +707,7 @@ function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f); }
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
   const data = p.data && typeof p.data === 'object' ? p.data : fail_('Données manquantes.');
+  if (!p.id && a.role !== 'ADMIN') data.notifNom = (a.user.Nom + ' ' + a.user.Prenom).trim();
   const dn = txt_(data.dateNotification, 10);
   const sem = semaineEpi_(dn);
   if (!sem) fail_('La date de notification est obligatoire (format valide).');
@@ -777,7 +798,8 @@ function getFiche_(a, p) {
   if (!peutVoirFiche_(a, f)) fail_('Cette fiche appartient à une autre formation sanitaire.');
   let data = {};
   try { data = JSON.parse(f.Donnees); } catch (e) {}
-  return { ok: true, fiche: resumeFiche_(f), data: data };
+  const auteur = lire_(SH.USERS).find(u => (u.Prenom + ' ' + u.Nom) === f.CreePar);
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '' }), data: data };
 }
 
 // ============================================================

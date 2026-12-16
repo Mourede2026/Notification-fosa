@@ -68,7 +68,7 @@ const FichePapier = (function () {
     lay.f.forEach(f => {
       const v = val(f.k, d, c);
       if (f.t === 'img') { // signature / cachet
-        const src = f.what === 'cachet' ? (c.fs || {}).Cachet : (c.user || {}).Signature;
+        const src = f.what === 'cachet' ? (c.fs || {}).Cachet : (c.info && c.info.ID ? c.info : c.user || {}).Signature;
         if (src && !c.vierge) out.push({ p: f.p, a: 'img', href: src, x: f.x, y: f.y, w: f.w, h: f.h });
         return;
       }
