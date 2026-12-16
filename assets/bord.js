@@ -30,7 +30,7 @@ const Bord = (function () {
       if (g.nom) { const row = rang(['', g.nom.toUpperCase()], true); fond(row.getCell(2), 'FFF1F1F1'); }
       g.lignes.forEach(l => {
         const row = rang([++num, l.nom, ...l.cells.map(c => CODE[c][0])]), plage = col(3) + row.number + ':' + col(n + 2) + row.number;
-        l.cells.forEach((c, i) => { fond(row.getCell(i + 3), CODE[c][1]); });
+        l.cells.forEach((c, i) => { const cel = row.getCell(i + 3); fond(cel, CODE[c][1]); cel.font = { color: { argb: CODE[c][1] } }; }); // lettre de la couleur du fond : invisible, les calculs restent
         row.getCell(n + 3).value = { formula: 'IFERROR(ROUND(COUNTIF(' + plage + ',"T")*100/COUNTA(' + plage + '),0),"")', result: taux([l], 0) };
         row.getCell(fin).value = { formula: 'IFERROR(ROUND((COUNTIF(' + plage + ',"T")+COUNTIF(' + plage + ',"R"))*100/COUNTA(' + plage + '),0),"")', result: taux([l], 1) };
       });

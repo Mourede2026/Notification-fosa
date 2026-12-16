@@ -87,7 +87,7 @@ const Rapport = (function () {
     const s = meta.soumis, v = s && s.validateur, fs = meta.fs || {}, valide = s && s.statut === 'Validé';
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
     return h('div.pied-rapport',
-      valide ? h('p', h('b', 'Rapport validé le : '), dateHeure(s.dateValidation)) : h('p.brouillon', 'BROUILLON — rapport non validé'),
+      valide ? null : h('p.brouillon', 'BROUILLON — rapport non validé'),
       h('div.signatures',
         h('div', h('p', h('b', 'Nom et signature du rapporteur')),
           v && v.Signature ? h('img.sceau', { src: v.Signature, alt: 'Signature' }) : h('p', '………………………………'),
@@ -107,6 +107,7 @@ const Rapport = (function () {
     zone.style.cssText = 'display:block;position:absolute;left:-99999px;top:0;visibility:hidden';
     document.body.appendChild(zone);
     Canevas.ajuster(page);
+    if (document.fonts) document.fonts.ready.then(() => Canevas.ajuster(page));
     zone.style.cssText = '';
     document.body.classList.add('impr');
     setTimeout(() => window.print(), 150);

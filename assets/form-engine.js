@@ -55,13 +55,7 @@ const FormEngine = (function () {
           ctrl = h('select', { id, onchange: e => { etat[f.k] = e.target.value; const dep = lignes.find(l => l.f.dep === f.k); if (dep) { etat[dep.f.k] = ''; remplirCommunes(dep); } rafraichir(); } },
             h('option', { value: '' }, '— Choisir —'), GEO_BENIN.map(d => h('option', { value: d.d, selected: etat[f.k] === d.d }, d.d)));
           break;
-        case 'text_arr': {
-          const dl = h('datalist', { id: id + '-l' });
-          const remplir = () => { dl.innerHTML = ''; ((APP.ARRONDISSEMENTS || {})[etat.comResidence] || []).forEach(a => dl.appendChild(h('option', { value: a }))); };
-          remplir();
-          ctrl = h('div', h('input', { id, type: 'text', list: id + '-l', autocomplete: 'off', value: etat[f.k] || '', onfocus: remplir, oninput: e => maj(f.k, e.target.value) }), dl);
-          break;
-        }
+        case 'text_arr': ctrl = h('select', { id, onchange: e => maj(f.k, e.target.value) }); break;
         case 'geoCom': ctrl = h('select', { id, onchange: e => maj(f.k, e.target.value) }); break;
         case 'radio': case 'multi': {
           const multi = f.t === 'multi';
@@ -109,7 +103,9 @@ const FormEngine = (function () {
       const sel = l.el.querySelector('select'), dep = GEO_BENIN.find(d => d.d === etat[l.f.dep]);
       sel.innerHTML = '';
       sel.appendChild(h('option', { value: '' }, dep ? '— Choisir —' : '— Choisir d’abord le département —'));
-      (dep ? dep.c : []).forEach(c => sel.appendChild(h('option', { value: c, selected: etat[l.f.k] === c }, c)));
+      const groupes = {};
+      (dep ? dep.c : []).forEach(c => { const z = (DECOUPAGE[c] || {}).z || 'Zone non renseignée'; (groupes[z] = groupes[z] || []).push(c); });
+      Object.keys(groupes).sort().forEach(z => sel.appendChild(h('optgroup', { label: 'ZS ' + z }, groupes[z].map(c => h('option', { value: c, selected: etat[l.f.k] === c }, c)))));
       if (dep && etat[l.f.k] && dep.c.indexOf(etat[l.f.k]) === -1) etat[l.f.k] = '';
     }
 
@@ -123,6 +119,16 @@ const FormEngine = (function () {
     lignes.filter(l => l.f.t === 'geoCom').forEach(remplirCommunes);
 
     function rafraichir() {
+      lignes.filter(l => l.f.k === 'arrondissement').forEach(l => {
+        const com = etat.comResidence || '', sel = l.el.querySelector('select');
+        if (!sel || sel.dataset.com === com) return;
+        if (sel.dataset.com !== undefined) etat.arrondissement = ''; // la commune a changé
+        sel.dataset.com = com; sel.innerHTML = '';
+        const liste = ((DECOUPAGE[com] || {}).a || []).slice();
+        if (etat.arrondissement && liste.indexOf(etat.arrondissement) === -1) liste.push(etat.arrondissement);
+        sel.appendChild(h('option', { value: '' }, com ? '— Choisir —' : '— Choisir d’abord la commune —'));
+        liste.forEach(a => sel.appendChild(h('option', { value: a, selected: etat.arrondissement === a }, a)));
+      });
       sections.forEach(s => {
         const vs = FS.cond(s.sec.si, etat); s.noeud.hidden = !vs;
       });

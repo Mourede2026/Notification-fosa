@@ -67,6 +67,8 @@
         const s = liste.find(x => x.id === f.fsId);
         service.append(option('', s && s.services.length ? 'Choisir…' : 'Aucun service'), ...(s ? s.services : []).map(x => option(x.id, x.nom)));
       };
+      // lien d'un service : la formation et le service sont déjà choisis
+      if (invitation.indexOf('S-') === 0 && liste.length === 1) { structure.value = liste[0].id; structure.onchange(); service.value = f.serviceId = liste[0].services[0].id; }
     } catch (x) { dire(x.message); }
   }
 
@@ -118,6 +120,7 @@
   // ---------------------------------------------------------------- Routeur
   async function route() {
     if (!session) return;
+    if (!session.decoupage) { try { Object.assign(DECOUPAGE, (await U.appel('getDecoupage', {})).communes); session.decoupage = true; } catch (e) { /* valeurs de départ */ } }
     window.onbeforeunload = null;
     const contenu = document.getElementById('contenu'); if (!contenu) return;
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');

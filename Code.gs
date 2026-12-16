@@ -77,7 +77,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, listZones: listZones_, saveZones: saveZones_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, getDecoupage: getDecoupage_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_, synthese: synthese_, exportRapports: exportRapports_
@@ -373,6 +373,20 @@ function siglesZones_() {
   return SIGLES_ZONES_;
 }
 
+// Corrections du découpage faites par l'administrateur (une propriété par commune)
+function getDecoupage_() {
+  const p = PropertiesService.getScriptProperties().getProperties(), communes = {};
+  Object.keys(p).filter(c => c.indexOf('DEC_') === 0).forEach(c => { communes[c.slice(4)] = JSON.parse(p[c]); });
+  return { ok: true, communes: communes };
+}
+function saveDecoupage_(a, p) {
+  if (a.role !== 'ADMIN') fail_('Réservé à l\u2019administrateur.');
+  const commune = txt_(p.commune, 60), liste = (Array.isArray(p.arrondissements) ? p.arrondissements : []).map(x => txt_(x, 60)).filter(x => x).slice(0, 40);
+  if (!commune || !liste.length) fail_('Indiquez la commune et ses arrondissements.');
+  PropertiesService.getScriptProperties().setProperty('DEC_' + commune, JSON.stringify({ z: txt_(p.zone, 80), a: liste }));
+  return { ok: true };
+}
+
 function listZones_() {
   const sig = siglesZones_(), zones = {};
   lire_(SH.FS).forEach(f => {
@@ -549,7 +563,12 @@ function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'AC
 // Inscription libre : le compte reste « Attente » jusqu'à son acceptation
 function structures_(p) {
   let liste = lire_(SH.FS);
-  if (p && String(p.invitation).indexOf('C-') === 0) { // lien par commune (administrateur)
+  let seulService = '';
+  if (p && String(p.invitation).indexOf('S-') === 0) { // lien d'un seul service
+    const s = sv.find(x => x.ID === String(p.invitation).slice(2));
+    if (!s) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+    seulService = s.ID; liste = liste.filter(f => f.ID === s.FSId);
+  } else if (p && String(p.invitation).indexOf('C-') === 0) { // lien par commune (administrateur)
     liste = couvertes_({ FSId: String(p.invitation).slice(2), Portee: 'COMMUNE' });
     if (!liste.length) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
   } else if (p && p.invitation) {
@@ -559,7 +578,7 @@ function structures_(p) {
   }
   const sv = lire_(SH.SERVICES).filter(x => String(x.Actif) === 'Oui');
   return { ok: true, structures: liste.filter(f => String(f.Actif) === 'Oui').map(f => {
-    let services = sv.filter(x => x.FSId === f.ID).map(x => ({ id: x.ID, nom: x.Nom }));
+    let services = sv.filter(x => x.FSId === f.ID && (!seulService || x.ID === seulService)).map(x => ({ id: x.ID, nom: x.Nom }));
     if (!services.length && /^CS /.test(f.Type)) services = unitesSelonNom_(f.Nom).map(n => ({ id: 'NEUF:' + n, nom: n }));
     return { id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: services };
   }) };
