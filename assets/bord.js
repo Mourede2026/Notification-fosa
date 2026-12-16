@@ -8,6 +8,41 @@ const Bord = (function () {
   const fmtPct = v => v === null ? '—' : v + ' %';
 
   // ------------------------------------------------------------ Tableau de bord
+  // Export Excel avec couleurs et mise en forme (bibliothèque chargée à la demande)
+  async function excel(semaines, groupes) {
+    if (!window.ExcelJS) await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.onload = ok; sc.onerror = () => ko(new Error('Connexion internet requise pour créer le fichier Excel.')); document.head.appendChild(sc); });
+    const annee = +(document.querySelector('[aria-label="Année"]') || {}).value || new Date().getFullYear();
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Promptitude', { views: [{ state: 'frozen', xSplit: 2, ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    const n = semaines.length, fin = n + 4, CODE = { P: ['T', 'FF00B050'], T: ['R', 'FFFFFF00'], M: ['N', 'FFFF0000'], E: ['', 'FFC9CED1'] };
+    const fond = (c, a) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: a } }; };
+    const col = i => ws.getColumn(i).letter;
+    ws.getColumn(1).width = 5; ws.getColumn(2).width = 34; for (let i = 3; i <= n + 2; i++) ws.getColumn(i).width = 5; ws.getColumn(n + 3).width = ws.getColumn(fin).width = 16;
+    const titre = (l, texte) => { ws.mergeCells(l, 1, l, fin); const c = ws.getCell(l, 1); c.value = texte; c.font = { bold: true, size: 13 }; c.alignment = { horizontal: 'center' }; };
+    titre(1, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + annee); titre(2, 'Semaine Epidémiologique');
+    const mois = semaines.map(s => new Date(new Date(U.bornes(annee, s).debut).getTime() + 3 * 864e5).toLocaleDateString('fr-FR', { month: 'long' }));
+    for (let i = 0, d = 0; i <= n; i++) if (i === n || mois[i] !== mois[d]) { if (i - d > 1) ws.mergeCells(3, d + 3, 3, i + 2); ws.getCell(3, d + 3).value = mois[d]; d = i; }
+    ws.getRow(4).values = ['N°', 'FORMATIONS SANITAIRES', ...semaines, 'Promptitude (%)', 'Complétude (%)'];
+    const rang = (vals, gras) => { const row = ws.addRow(vals); row.font = { bold: !!gras }; return row; };
+    const taux = (ls, k, i) => { const c = [].concat(...ls.map(l => i === undefined ? l.cells : [l.cells[i]])).filter(x => x !== 'E'); return c.length ? Math.round(c.filter(x => x === 'P' || (k && x === 'T')).length * 100 / c.length) : ''; };
+    const totaux = (nom, ls) => [0, 1].forEach(k => { const row = rang(['', (k ? 'Complétude ' : 'Promptitude ') + nom, ...semaines.map((s, i) => taux(ls, k, i))], true); row.getCell(n + 3 + k).value = taux(ls, k); row.eachCell({ includeEmpty: true }, c => fond(c, 'FFFBE3D5')); });
+    let num = 0;
+    groupes.forEach(g => {
+      if (g.nom) { const row = rang(['', g.nom.toUpperCase()], true); fond(row.getCell(2), 'FFF1F1F1'); }
+      g.lignes.forEach(l => {
+        const row = rang([++num, l.nom, ...l.cells.map(c => CODE[c][0])]), plage = col(3) + row.number + ':' + col(n + 2) + row.number;
+        l.cells.forEach((c, i) => { fond(row.getCell(i + 3), CODE[c][1]); });
+        row.getCell(n + 3).value = { formula: 'IFERROR(ROUND(COUNTIF(' + plage + ',"T")*100/COUNTA(' + plage + '),0),"")', result: taux([l], 0) };
+        row.getCell(fin).value = { formula: 'IFERROR(ROUND((COUNTIF(' + plage + ',"T")+COUNTIF(' + plage + ',"R"))*100/COUNTA(' + plage + '),0),"")', result: taux([l], 1) };
+      });
+      if (g.nom) totaux(g.nom, g.lignes);
+    });
+    totaux('globale', [].concat(...groupes.map(g => g.lignes)));
+    ws.eachRow(row => { if (row.number > 2) for (let i = 1; i <= fin; i++) { const c = row.getCell(i); c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }; if (i !== 2) c.alignment = { horizontal: 'center' }; if (row.number < 5) { fond(c, 'FFFBE3D5'); c.font = { bold: true }; } } });
+    ws.addRow([]); rang(['', 'SYNTHÈSE PAR COMMUNE', 'Prompt. (%)', '', '', 'Compl. (%)'], true);
+    groupes.filter(g => g.nom).concat({ nom: 'GLOBAL', lignes: [].concat(...groupes.map(g => g.lignes)) }).forEach(g => { const row = rang(['', g.nom, taux(g.lignes, 0), '', '', taux(g.lignes, 1)]); ws.mergeCells(row.number, 3, row.number, 5); ws.mergeCells(row.number, 6, row.number, 8); });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()])); a.download = 'Promptitude_Completude_' + annee + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   async function tableauBord(zone) {
     const etat = { annee: U.semaineEpi(U.today()).annee, toute: false };
     const corps = h('div');
@@ -18,13 +53,29 @@ const Bord = (function () {
       const t = r.total, prompt = pct(t.promptes, t.attendus), compl = pct(t.valides, t.attendus);
       const jauge = (lib, v, aide) => h('div.carte.jauge', h('div.valeur' + (v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas'), fmtPct(v)), h('b', lib), h('span.muet.petit', aide));
       const titre = { P: 'Envoyé à temps', T: 'Envoyé en retard', M: 'Non envoyé', E: 'Délai non échu' };
+      const admin = role() === 'ADMIN';
+      // Taux d’un ensemble de cases : [promptitude, complétude]
+      const taux = cells => { const n = cells.filter(c => c !== 'E').length, p = cells.filter(c => c === 'P').length, t = cells.filter(c => c === 'T').length; return [pct(p, n), pct(p + t, n)]; };
+      const groupes = [];
+      r.lignes.forEach(l => { const nom = admin ? l.detail : ''; let g = groupes.find(x => x.nom === nom); if (!g) groupes.push(g = { nom, lignes: [] }); g.lignes.push(l); });
+      const tous = ls => [].concat(...ls.map(l => l.cells));
+      const parSemaine = (ls, k) => r.semaines.map((s, i) => taux(ls.map(l => l.cells[i]))[k]);
+      const couleur = v => v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas';
+      const carte = (nom, ls) => { const t = taux(tous(ls)); return h('div.carte.jauge', { style: 'padding:8px 12px;min-width:150px' }, h('b', nom),
+        ['Promptitude', 'Complétude'].map((lib, k) => h('div.petit', lib + ' ', h('b' + couleur(t[k]), fmtPct(t[k]))))); };
+      const rangTotal = (lib, ls, k) => h('tr.total', h('td', h('b', lib)), parSemaine(ls, k).map(v => h('td.c', fmtPct(v))), h('td.c', k === 0 ? h('b', fmtPct(taux(tous(ls))[0])) : ''), h('td.c', k === 1 ? h('b', fmtPct(taux(tous(ls))[1])) : ''));
+      const rangs = [];
+      groupes.forEach(g => {
+        if (g.nom) rangs.push(h('tr.total', h('td', h('b', g.nom.toUpperCase())), h('td', { colspan: r.semaines.length + 2 })));
+        g.lignes.forEach(l => { const t = taux(l.cells); rangs.push(h('tr', h('td', h('b', l.nom)), l.cells.map(c => h('td.c', h('span.bp.' + c, { title: titre[c], 'aria-label': titre[c] }))), h('td.c', fmtPct(t[0])), h('td.c', fmtPct(t[1])))); });
+        if (g.nom) rangs.push(rangTotal('Promptitude ' + g.nom, g.lignes, 0), rangTotal('Complétude ' + g.nom, g.lignes, 1));
+      });
       corps.innerHTML = '';
-      const lignes = r.lignes.map(l => h('tr', h('td', h('b', l.nom), l.detail ? h('div.muet.petit', l.detail) : null), l.cells.map(c => h('td.c', h('span.bp.' + c, { title: titre[c], 'aria-label': titre[c] })))));
-      const ligneTotal = (nom, cle) => h('tr.total', h('td', h('b', nom)), r.resume.map(x => h('td.c', fmtPct(pct(x[cle], x.attendus)))));
       const tableau = !r.semaines.length ? h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')
-        : h('div.carte', h('div.defil', h('table.liste.bord', h('thead', h('tr', h('th', 'Entité'), r.semaines.map(sm => h('th.c', 'S' + sm)))), h('tbody', lignes, ligneTotal('Complétude', 'valides'), ligneTotal('Promptitude', 'promptes')))));
+        : h('div.carte', h('button.btn.sec.petit', { style: 'margin-bottom:8px', onclick: () => excel(r.semaines, groupes).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'),
+          h('div.defil', h('table.liste.bord', h('thead', h('tr', h('th', 'Formations sanitaires'), r.semaines.map(sm => h('th.c', 'S' + sm)), h('th.c', 'Promptitude'), h('th.c', 'Complétude'))), h('tbody', rangs, rangTotal('Promptitude globale', r.lignes, 0), rangTotal('Complétude globale', r.lignes, 1)))));
       const legende = h('div.legende', ['P', 'T', 'M', 'E'].map(c => h('span', h('span.bp.' + c), ' ' + titre[c])), h('span.muet', 'Le rapport est évalué chaque lundi suivant la semaine, avant 10 h (première validation retenue).'));
-      corps.append(h('div.grille-jauges', jauge('Promptitude', prompt, t.promptes + ' sur ' + t.attendus + ' rapports validés avant le lundi 10 h'), jauge('Complétude', compl, t.valides + ' sur ' + t.attendus + ' rapports validés')), tableau, legende);
+      corps.append(h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, admin ? groupes.map(g => carte(g.nom, g.lignes)) : null, carte('Global', r.lignes)), tableau, legende);
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Tableau de bord'), h('p', role() === 'ADMIN' ? 'Promptitude et complétude de la transmission des rapports par formation sanitaire.' : role() === 'FOCAL' ? 'Promptitude et complétude de votre centre et de ses services.' : 'Promptitude et complétude de votre service.')),
       h('div.barre', h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; charger(); } }, optAnnees(etat.annee)))), corps);

@@ -466,3 +466,8 @@ table.bord .bp.P, .legende .bp.P { background: #1a9850; } table.bord .bp.T, .leg
 table.bord .bp.M, .legende .bp.M { background: #d73027; } table.bord .bp.E, .legende .bp.E { background: #c9ced1; }
 .legende .bp { display: inline-block; width: 18px; height: 14px; border-radius: 3px; border: 0; vertical-align: middle; }
 table.bord th:first-child, table.bord td:first-child { position: sticky; left: 0; z-index: 1; background: var(--carte, Canvas); }
+
+/* En-têtes figés : chaque grand tableau défile dans son cadre */
+.defil:not(.libre) { overflow: auto; max-height: 72vh; }
+table.liste thead th { position: sticky; top: 0; z-index: 2; background: #f3f7f5; }
+table.bord thead th:first-child { z-index: 3; }

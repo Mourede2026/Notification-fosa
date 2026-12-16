@@ -120,35 +120,83 @@ const Admin = (function () {
       } }, 'Enregistrer et saisir la suivante')]);
     }
     function importer() {
-      const zoneTexte = h('textarea', { rows: 8, placeholder: 'Département;Zone sanitaire;Commune;Arrondissement;Formation sanitaire;Type\nBORGOU;Parakou-N’Dali;Parakou;1er arrondissement;CS Banikanni;CS public', style: 'font-family:monospace;font-size:.85rem' });
-      const apercu = h('div.petit');
-      let lignes = [];
-      const fichier = h('input', { type: 'file', accept: '.csv,.txt,.tsv,.xlsx,.xls', onchange: async e => { if (e.target.files[0]) { const fic = e.target.files[0], octets = await fic.arrayBuffer();
-        if (/\.xlsx?$/i.test(fic.name)) { U.toast('Fichier Excel non lu : copiez les cellules et collez-les dans le cadre.', true); return; }
-        let texte; try { texte = new TextDecoder('utf-8', { fatal: true }).decode(octets); } catch (x) { texte = new TextDecoder('windows-1252').decode(octets); } // CSV d’Excel
-        zoneTexte.value = texte; analyser(); } } });
-      function analyser() {
-        lignes = []; const erreurs = [];
-        const brut = zoneTexte.value.replace(/^\ufeff/, '').split(/\r?\n/).filter(x => x.trim());
-        brut.forEach((ligne, i) => {
-          const c = ligne.split(ligne.indexOf(';') !== -1 ? ';' : ligne.indexOf('\t') !== -1 ? '\t' : ',').map(x => x.trim().replace(/^"|"$/g, ''));
-          if (i === 0 && /^d[ée]partement$/i.test(c[0])) return;
-          const dep = GEO_BENIN.find(d => U.norm(d.d) === U.norm(c[0]));
-          if (!dep) { erreurs.push('Ligne ' + (i + 1) + ' : département « ' + c[0] + ' » inconnu'); return; }
-          const com = dep.c.find(x => U.norm(x) === U.norm(c[2]));
-          if (!com) { erreurs.push('Ligne ' + (i + 1) + ' : commune « ' + c[2] + ' » absente du département ' + dep.d); return; }
-          if (!c[3]) { erreurs.push('Ligne ' + (i + 1) + ' : arrondissement manquant'); return; }
-          if (!c[4]) { erreurs.push('Ligne ' + (i + 1) + ' : nom de la formation sanitaire manquant'); return; }
-          lignes.push({ departement: dep.d, zoneSanitaire: c[1] || '', commune: com, arrondissement: c[3], nom: c[4], type: c[5] || '' });
+      const COL = ['Département', 'Zone sanitaire', 'Commune', 'Arrondissement', 'Formation sanitaire', 'Type'];
+      const TYPES = ['CHD', 'HZ', 'CS public', 'CS privé'];
+      const ALIAS = { 'hopital de zone': 'HZ', 'centre de sante': 'CS public', 'cs': 'CS public', 'centre de sante public': 'CS public', 'centre de sante prive': 'CS privé' };
+      const lignes = [], corpsG = h('tbody'), bilan = h('div', { role: 'status', style: 'margin:8px 0' });
+      function ajouterLigne() {
+        const l = { champs: [], note: h('td.petit', { style: 'color:var(--rouge);min-width:200px' }) };
+        const tr = h('tr');
+        COL.forEach((nom, j) => {
+          const c = j === 5 ? h('select', h('option', { value: '' }, ''), TYPES.map(t => h('option', { value: t }, t))) : h('input', { type: 'text' });
+          c.setAttribute('aria-label', nom); c.style.minWidth = j === 4 ? '190px' : '120px';
+          c.addEventListener('change', verifier);
+          c.addEventListener('paste', ev => coller(ev, lignes.indexOf(l), j));
+          l.champs.push(c); tr.appendChild(h('td', { style: 'padding:2px' }, c));
         });
-        apercu.innerHTML = ''; apercu.append(h('p', h('b', lignes.length + ' ligne(s) valide(s)'), erreurs.length ? ' · ' + erreurs.length + ' à corriger' : ''), erreurs.length ? h('ul', { style: 'color:var(--rouge);max-height:120px;overflow:auto' }, erreurs.slice(0, 20).map(x => h('li', x))) : null);
+        tr.appendChild(l.note); corpsG.appendChild(tr); lignes.push(l);
       }
-      zoneTexte.addEventListener('input', analyser);
-      U.modale('Importer des formations sanitaires', h('div', h('p.note', 'Collez la liste (copiée depuis Excel) ou choisissez un fichier CSV. Colonnes : Département ; Zone sanitaire ; Commune ; Arrondissement ; Formation sanitaire ; Type (CHD, HZ, CS public, CS privé). Les doublons sont ignorés.'), fichier, zoneTexte, apercu),
-        fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-          if (!lignes.length) return U.toast('Aucune ligne valide à importer.', true);
-          try { const r = await U.appel('importFS', { rows: lignes }); fermer(); U.toast(r.ajoutes + ' ajoutée(s), ' + r.ignores + ' déjà existante(s).'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
-        } }, 'Importer')]);
+      function poser(c, j, v) {
+        v = v.trim();
+        if (j === 5) v = TYPES.find(t => U.norm(t) === U.norm(v)) || ALIAS[U.norm(v)] || '';
+        c.value = v;
+      }
+      // Collage d'un bloc copié depuis Excel, à partir de la cellule choisie
+      function coller(ev, i, j) {
+        const texte = ev.clipboardData.getData('text');
+        if (!/[\t\n]/.test(texte.trim())) return;
+        ev.preventDefault();
+        texte.replace(/\r/g, '').split('\n').filter(x => x.trim()).map(x => x.split('\t'))
+          .filter((r, n) => !(n === 0 && /^d[ée]partement$/i.test(r[0].trim())))
+          .forEach((r, n) => {
+            while (lignes.length <= i + n) ajouterLigne();
+            r.forEach((v, k) => { if (j + k < 6) poser(lignes[i + n].champs[j + k], j + k, v); });
+          });
+        verifier();
+      }
+      function verifier() {
+        let bonnes = 0, fausses = 0;
+        lignes.forEach(l => {
+          const v = l.champs.map(c => c.value.trim()), err = [];
+          l.champs.forEach(c => { c.style.background = ''; c.style.borderColor = ''; });
+          l.valeurs = null; l.note.textContent = '';
+          if (!v.some(x => x)) return;
+          const faux = (j, m) => { l.champs[j].style.borderColor = 'var(--rouge)'; l.champs[j].style.background = 'rgba(215,48,39,.18)'; err.push(m); };
+          const dep = GEO_BENIN.find(d => U.norm(d.d) === U.norm(v[0]));
+          const com = dep && dep.c.find(x => U.norm(x) === U.norm(v[2]));
+          if (!dep) faux(0, 'Département inconnu');
+          if (!v[2] || (dep && !com)) faux(2, 'Commune absente du département');
+          if (!v[3]) faux(3, 'Arrondissement manquant');
+          if (!v[4]) faux(4, 'Nom manquant');
+          if (!v[5]) faux(5, 'Choisir le type');
+          l.note.textContent = err.join(' · ');
+          if (err.length) fausses++;
+          else { bonnes++; l.valeurs = { departement: dep.d, zoneSanitaire: v[1], commune: com, arrondissement: v[3], nom: v[4], type: v[5] }; }
+        });
+        bilan.textContent = bonnes + ' ligne(s) prête(s) · ' + fausses + ' à corriger';
+      }
+      async function enregistrer(fermer) {
+        verifier();
+        const prêtes = lignes.filter(l => l.valeurs);
+        if (!prêtes.length) return U.toast('Aucune ligne prête à enregistrer.', true);
+        try {
+          const r = await U.appel('importFS', { rows: prêtes.map(l => l.valeurs) });
+          const refus = {};
+          (r.erreurs || []).forEach(m => { const x = m.match(/^Ligne (\d+) : (.*)$/); if (x) refus[x[1] - 1] = x[2]; });
+          // Les lignes enregistrées se vident, les autres restent à corriger
+          prêtes.forEach((l, n) => { if (refus[n]) l.note.textContent = refus[n]; else { l.champs.forEach(c => { c.value = ''; }); l.valeurs = null; } });
+          U.toast(r.ajoutes + ' ajoutée(s), ' + r.ignores + ' déjà existante(s).');
+          formationsSanitaires(zone);
+          if (!lignes.some(l => l.champs.some(c => c.value))) fermer(); else bilan.textContent = 'Il reste des lignes à corriger.';
+        } catch (x) { U.toast(x.message, true); }
+      }
+      for (let i = 0; i < 10; i++) ajouterLigne();
+      U.modale('Importer une liste', h('div', h('p.note', 'Copiez vos colonnes dans Excel, cliquez sur la première cellule puis collez. Les cases en rouge sont à corriger.'),
+        h('div', { style: 'overflow:auto;max-height:50vh' }, h('table.liste', h('thead', h('tr', COL.concat('Erreurs').map(t => h('th', t)))), corpsG)),
+        h('button.btn.sec.petit', { type: 'button', onclick: () => { for (let i = 0; i < 10; i++) ajouterLigne(); } }, 'Ajouter 10 lignes'), bilan),
+        fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: () => enregistrer(fermer) }, 'Enregistrer')]);
+      const m = document.querySelector('.voile:last-of-type .modale');
+      if (m) { m.style.maxWidth = '96vw'; m.style.width = '1100px'; }
     }
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', 'Paramétrez les centres de santé de chaque commune.')), h('div.barre', h('button.btn.sec', { onclick: importer }, 'Importer une liste'), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter'))),
