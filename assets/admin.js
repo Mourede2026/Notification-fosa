@@ -236,7 +236,7 @@ const Admin = (function () {
     const deps = [...new Set(zones.map(z => z.Departement))].sort();
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', 'Zone sanitaire'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet dans le champ « Zone sanitaire » du rapport hebdomadaire imprimé ; sans sigle, le nom complet est imprimé.')), h('div.barre', bEnr)),
-      h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, (court ? 'Département' : 'Tous les départements')), deps.map(d => h('option', { value: d }, d))),
+      h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Tous les départements'), deps.map(d => h('option', { value: d }, d))),
         h('input', { type: 'search', placeholder: 'Rechercher une zone ou un sigle…', style: 'max-width:240px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();
   }
@@ -320,6 +320,15 @@ const Admin = (function () {
       const lien = location.origin + location.pathname + '#/inscription/' + moi.ID;
       setTimeout(() => zone.prepend(h('div.alerte', h('b', 'Lien d’inscription à envoyer'), h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%;margin:6px 0', onfocus: e => e.target.select() }),
         h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien'))));
+    }
+    if (!focal) {
+      // Administrateur : un lien d'inscription par commune
+      const communes = {}; fsListe.filter(f => f.Actif === 'Oui').forEach(f => { communes[f.Commune + ' (' + f.Departement + ')'] = f.ID; });
+      const champLien = h('input', { type: 'text', readonly: true, placeholder: 'Choisissez une commune', style: 'width:100%;margin:6px 0', onfocus: e => e.target.select() });
+      const choix = h('select', { 'aria-label': 'Commune du lien', onchange: e => { champLien.value = e.target.value ? location.origin + location.pathname + '#/inscription/C-' + e.target.value : ''; } },
+        h('option', { value: '' }, 'Commune…'), Object.keys(communes).sort().map(c => h('option', { value: communes[c] }, c)));
+      setTimeout(() => zone.prepend(h('div.alerte', h('b', 'Lien d’inscription par commune '), choix, champLien,
+        h('button.btn.sec.petit', { type: 'button', onclick: async () => { if (!champLien.value) return U.toast('Choisissez d’abord une commune.', true); try { await navigator.clipboard.writeText(champLien.value); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien'))));
     }
     zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Identifiants et mots de passe de tous les comptes. Les modifications faites ici ou directement dans l’onglet « Utilisateurs » du Google Sheet s’appliquent dans les deux sens.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
       users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Identifiant (téléphone)', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),

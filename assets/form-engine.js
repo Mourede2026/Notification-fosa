@@ -34,7 +34,7 @@ const FormEngine = (function () {
       const id = 'c_' + f.k;
       let ctrl;
       if (nouveau && f.v !== undefined && f.k && etat[f.k] === undefined) etat[f.k] = valeurDefaut(f.v, ctx);
-      switch (f.t) {
+      switch (f.k === 'arrondissement' ? 'text_arr' : f.t) {
         case 'text': case 'tel': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
         case 'cim': {
           if (!document.getElementById('cim-liste')) document.body.appendChild(h('datalist', { id: 'cim-liste' }, window.CIM.items.map(x => h('option', { value: x.txt }))));
@@ -55,6 +55,13 @@ const FormEngine = (function () {
           ctrl = h('select', { id, onchange: e => { etat[f.k] = e.target.value; const dep = lignes.find(l => l.f.dep === f.k); if (dep) { etat[dep.f.k] = ''; remplirCommunes(dep); } rafraichir(); } },
             h('option', { value: '' }, '— Choisir —'), GEO_BENIN.map(d => h('option', { value: d.d, selected: etat[f.k] === d.d }, d.d)));
           break;
+        case 'text_arr': {
+          const dl = h('datalist', { id: id + '-l' });
+          const remplir = () => { dl.innerHTML = ''; ((APP.ARRONDISSEMENTS || {})[etat.comResidence] || []).forEach(a => dl.appendChild(h('option', { value: a }))); };
+          remplir();
+          ctrl = h('div', h('input', { id, type: 'text', list: id + '-l', autocomplete: 'off', value: etat[f.k] || '', onfocus: remplir, oninput: e => maj(f.k, e.target.value) }), dl);
+          break;
+        }
         case 'geoCom': ctrl = h('select', { id, onchange: e => maj(f.k, e.target.value) }); break;
         case 'radio': case 'multi': {
           const multi = f.t === 'multi';

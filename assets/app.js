@@ -7,11 +7,11 @@
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Gestion', ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/compte', 'Mon compte']];
   const NAV_COLLECTE = [['#/notifier', 'Notifier un cas']];
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/compte', 'Mon compte']];
   const ICONES = {
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -142,6 +142,7 @@
       else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
       else if (page === 'archives') { pret(); await Bord.archives(zone); }
+      else if (page === 'carte') { pret(); await Bord.carte(zone); }
       else if (page === 'courbes') { pret(); await Bord.courbes(zone); }
       else if (page === 'investigations' && admin) { pret(); await Investigation.liste(zone); }
       else if (page === 'investigation' && admin) { pret(); await Investigation.editeur(zone, p[1] || 'new'); }

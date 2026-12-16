@@ -43,6 +43,54 @@ const Bord = (function () {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()])); a.download = 'Promptitude_Completude_' + annee + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
   }
 
+  // ------------------------------------------------------------ Carte des cas par arrondissement de résidence
+  const cleNom = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+  const TEINTES = ['#ffffff', '#fee5d9', '#fcae91', '#fb6a4a', '#cb181d'];
+  async function carte(zone) {
+    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null };
+    const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
+    const liste = [].concat(...Object.keys(APP.ARRONDISSEMENTS).map(c => APP.ARRONDISSEMENTS[c].map(a => ({ commune: c, nom: a }))));
+    function contours(noms) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const points = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
+      // même nom ailleurs au Bénin : on ne garde que la région d'Abomey
+      const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
+      if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
+      const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = 600 / (Math.max(...xs) - x0), H = (y1 - Math.min(...ys)) * k;
+      const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '-5 -5 610 ' + (H + 10)); svg.setAttribute('style', 'width:100%;max-width:640px');
+      const creer = (nom, att, texte) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte) e.textContent = texte; svg.appendChild(e); return e; };
+      const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
+      fs.forEach(x => creer('path', { d: points(x.f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join(''), fill: x.z.couleur, stroke: '#444', 'stroke-width': .8, 'fill-rule': 'evenodd' }));
+      fs.forEach(x => { const r = points(x.f)[0][0], m = [0, 1].map(i => r.reduce((s, p) => s + p[i], 0) / r.length), c = pos(m).split(' '); creer('text', { x: c[0], y: c[1], 'text-anchor': 'middle', 'font-size': 10, fill: '#111', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke' }, x.z.nom + ' (' + x.z.n + ')'); });
+      return svg;
+    }
+    function dessiner() {
+      const cas = etat.cas.filter(c => !etat.maladie || c.maladie === etat.maladie);
+      const zones = liste.map(z => Object.assign({ n: cas.filter(c => cleNom(c.commune) === cleNom(z.commune) && cleNom(c.arrondissement) === cleNom(z.nom)).length }, z));
+      const max = Math.max(1, ...zones.map(z => z.n)), pas = Math.ceil(max / 4), noms = {};
+      zones.forEach(z => { z.couleur = TEINTES[z.n ? Math.min(4, Math.ceil(z.n / pas)) : 0]; noms[cleNom(z.nom)] = z; });
+      const places = zones.reduce((s, z) => s + z.n, 0);
+      const echelle = h('div.legende', TEINTES.map((t, i) => h('span', h('span', { style: 'display:inline-block;width:18px;height:14px;border:1px solid #666;background:' + t }), ' ' + (i ? ((i - 1) * pas + 1) + (pas > 1 ? '–' + i * pas : '') : '0') + ' cas')));
+      const importer = h('div.alerte', h('b', 'Fond de carte absent. '), 'Choisissez le fichier GeoJSON des arrondissements, ou placez-le dans assets/geo/arrondissements.geojson. ',
+        h('input', { type: 'file', accept: '.geojson,.json', onchange: async e => { try { etat.geo = JSON.parse(await e.target.files[0].text()); dessiner(); } catch (x) { U.toast('Fichier GeoJSON illisible.', true); } } }));
+      corps.innerHTML = '';
+      corps.append(h('div.carte', echelle, etat.geo ? contours(noms) : importer),
+        h('p.muet', places + ' cas placé(s) sur ' + cas.length + '. Les autres résident hors zone ou n’ont pas d’arrondissement reconnu.'),
+        h('div.defil', h('table.liste', h('thead', h('tr', ['Commune', 'Arrondissement', 'Cas'].map(t => h('th', t)))), h('tbody', zones.map(z => h('tr', h('td', z.commune), h('td', z.nom), h('td', { style: 'background:' + z.couleur + ';color:' + (z.couleur === TEINTES[4] ? '#fff' : '#111') }, String(z.n))))))));
+    }
+    async function charger() {
+      try { etat.cas = (await U.appel('carte', { annee: etat.annee })).cas; } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Toutes les affections'));
+      Array.from(new Set(etat.cas.map(c => c.maladie).filter(Boolean))).sort().forEach(m => choix.appendChild(h('option', { value: m }, m)));
+      etat.maladie = ''; dessiner();
+    }
+    zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon l’arrondissement de résidence du patient.')),
+      h('div.barre', choix, h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
+    try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); } catch (e) { /* fichier non fourni */ }
+    await charger();
+  }
+
   async function tableauBord(zone) {
     const etat = { annee: U.semaineEpi(U.today()).annee, toute: false };
     const corps = h('div');
@@ -155,5 +203,5 @@ const Bord = (function () {
     await charger();
   }
 
-  return { tableauBord, archives, courbes };
+  return { carte, tableauBord, archives, courbes };
 })();

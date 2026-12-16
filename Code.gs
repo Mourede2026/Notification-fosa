@@ -70,7 +70,7 @@ const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription:
 const ACTIONS_CONNECTE = {
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -549,7 +549,10 @@ function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'AC
 // Inscription libre : le compte reste « Attente » jusqu'à son acceptation
 function structures_(p) {
   let liste = lire_(SH.FS);
-  if (p && p.invitation) {
+  if (p && String(p.invitation).indexOf('C-') === 0) { // lien par commune (administrateur)
+    liste = couvertes_({ FSId: String(p.invitation).slice(2), Portee: 'COMMUNE' });
+    if (!liste.length) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+  } else if (p && p.invitation) {
     const focal = lire_(SH.USERS).find(u => u.ID === p.invitation && u.Role === 'FOCAL' && String(u.Actif) === 'Oui');
     if (!focal) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
     liste = couvertes_(focal);
@@ -790,6 +793,16 @@ function listFiches_(a, p) {
   l.sort((x, y) => (String(y.DateNotification) + y.DateSaisie).localeCompare(String(x.DateNotification) + x.DateSaisie));
   const total = l.length;
   return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f)) };
+}
+
+// Carte : répartition des cas selon la RÉSIDENCE du patient (sans aucun nom)
+function carte_(a, p) {
+  const annee = Number(p.annee) || Number(aujourdhui_().slice(0, 4));
+  const cas = lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && peutVoirFiche_(a, f)).map(f => {
+    const d = jsonSur_(f.Donnees, {}) || {};
+    return { maladie: f.Maladie, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
+  });
+  return { ok: true, cas: cas };
 }
 
 function getFiche_(a, p) {
