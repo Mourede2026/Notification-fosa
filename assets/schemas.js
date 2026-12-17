@@ -98,7 +98,7 @@ const FicheSchemas = (function () {
       ]),
       sec('Laboratoire (à remplir par le laboratoire)', [
         dat('labReception', 'Date de réception au laboratoire'), heu('labHeure', 'Heure de réception'), sel('labEchantillon', 'Échantillon', ['Adéquat', 'Non adéquat']), dat('labEnvoiResultats', 'Date d\u2019envoi des résultats vers la ZS'),
-        txt('labTest', 'Maladie / type de test (ex. Choléra – culture ; Rougeole – IgM)', { w: 2 }), sel('labResultat', 'Résultat', ['Positif', 'Négatif', 'En attente']),
+        sel('labResultat', 'Résultat', ['Positif', 'Négatif', 'En attente']),
         txt('labAutres', 'Autres résultats', { w: 2 }), dat('labReceptionZS', 'Date de réception des résultats à la ZS'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')
       ], { repli: true })
     ].concat([notificateur()]),

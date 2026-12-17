@@ -1339,7 +1339,7 @@ function evaluerLcr_(lcr, ageAns) {
   const gb = nombreLabo_(lcr.gb), prot = nombreLabo_(lcr.proteino), glu = nombreLabo_(lcr.glyco);
   const raisons = [];
   if (/trouble|opaque|purulent/i.test(aspect)) raisons.push('liquide ' + aspect.toLowerCase());
-  if (/^(pos|bact)/i.test(gram.trim())) raisons.push('bactérie vue au Gram');
+  if (/^(pos|bact|pr[ée]sence)/i.test(gram.trim())) raisons.push('présence de germes au Gram');
   if (nourrisson) {
     if (gb !== null && gb > 100) raisons.push('LCR > 100 leucocytes/mm\u00b3');
     else if (gb !== null && gb >= 10 && gb <= 100) {

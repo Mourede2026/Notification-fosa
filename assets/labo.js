@@ -3,11 +3,11 @@ const Labo = (function () {
   'use strict';
   const { h } = U;
   const PN = ['', 'Pos', 'Nég'];
-  const LCR = [['aspect', 'Aspect du liquide', ['', 'Clair', 'Trouble', 'Opaque', 'Purulent', 'Hématique', 'Xanthochromique']], ['gb', 'Leucocytes par mm³'], ['gr', 'Globules rouges par mm³'], ['proteino', 'Protéines (protéinorachie, mg/dl)'], ['glyco', 'Glucose (glycorachie, mg/dl)'], ['gram', 'Coloration de Gram', ['', 'Bactérie vue (positif)', 'Aucune bactérie (négatif)']]];
+  const LCR = [['aspect', 'Aspect du liquide', ['', 'Clair', 'Trouble', 'Opaque', 'Purulent', 'Hématique', 'Xanthochromique']], ['gb', 'Leucocytes par mm³'], ['gr', 'Globules rouges par mm³'], ['proteino', 'Protéines (protéinorachie, mg/dl)'], ['glyco', 'Glucose (glycorachie, mg/dl)'], ['gram', 'Coloration de Gram', ['', 'Présence de germes', 'Absence de germes']]];
   const NOMBRES = ['gb', 'gr', 'proteino', 'glyco'];
   const DENGUE = [['dateTdrDengue', 'Date du TDR dengue', 'date'], ['marqueTdr', 'Marque du TDR', ['', 'SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre']], ['ns1', 'NS1', PN], ['igm', 'IgM', PN], ['igg', 'IgG', PN]];
   // Rubrique « Laboratoire » du canevas des maladies sous surveillance
-  const SECTION = [['labReception', 'Date de réception au laboratoire', 'date'], ['labHeure', 'Heure de réception', 'time'], ['labEchantillon', 'Échantillon', ['', 'Adéquat', 'Non adéquat']], ['labTest', 'Maladie / type de test'], ['labResultat', 'Résultat', ['', 'Positif', 'Négatif', 'En attente']], ['labAutres', 'Autres résultats'], ['labEnvoiResultats', 'Date d’envoi des résultats vers la ZS', 'date']];
+  const SECTION = [['labReception', 'Date de réception au laboratoire', 'date'], ['labHeure', 'Heure de réception', 'time'], ['labEchantillon', 'Échantillon', ['', 'Adéquat', 'Non adéquat']], ['labResultat', 'Résultat', ['', 'Positif', 'Négatif', 'En attente']], ['labAutres', 'Autres résultats'], ['labEnvoiResultats', 'Date d’envoi des résultats vers la ZS', 'date']];
 
   // Formulaire « Partie laboratoire », placé sous la fiche de notification
   function partie(f, r, apres) {
@@ -23,7 +23,7 @@ const Labo = (function () {
       catch (e) { U.toast(e.message, true); btn.disabled = false; }
     } }, 'Soumettre les résultats');
     return h('div.carte', h('h2', 'Partie laboratoire'),
-      f.men ? h('p.petit.muet', (f.nourrisson ? 'Nourrisson (< 1 an) : probable si > 100 leucocytes/mm³, ou 10 à 100 avec protéines > 100 mg/dl ou glucose < 40 mg/dl. ' : 'Probable si liquide trouble, opaque ou purulent, ou > 10 leucocytes/mm³, ou bactérie vue au Gram. ') + (f.probable === null ? 'Résultats à compléter.' : f.probable ? 'Retenu comme cas probable (' + f.critere + ').' : 'Aucun critère rempli : cas non retenu.')) : null,
+      f.men ? h('p.petit.muet', (f.nourrisson ? 'Nourrisson (< 1 an) : probable si > 100 leucocytes/mm³, ou 10 à 100 avec protéines > 100 mg/dl ou glucose < 40 mg/dl. ' : 'Probable si liquide trouble, opaque ou purulent, ou > 10 leucocytes/mm³, ou présence de germes au Gram. ') + (f.probable === null ? 'Résultats à compléter.' : f.probable ? 'Retenu comme cas probable (' + f.critere + ').' : 'Aucun critère rempli : cas non retenu.')) : null,
       h('div.grille', { style: 'grid-template-columns:repeat(auto-fit,minmax(220px,1fr))' }, entrees),
       r.saisie ? h('div', { style: 'margin-top:12px' }, btn) : null);
   }
