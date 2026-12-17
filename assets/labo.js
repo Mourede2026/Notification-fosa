@@ -38,21 +38,65 @@ const Labo = (function () {
     return h('label', { style: 'display:block;margin:10px 0' }, coche, ' Échantillon envoyé au laboratoire national' + (f.convoye ? ' (le ' + U.fmtDate(f.convoye) + ')' : ''));
   }
 
+  const titre = f => f.maladie || (FicheSchemas.SCHEMAS[f.type] || {}).court || f.type;
+  let choisie = ''; // semaine affichée, conservée d'une visite à l'autre
+  const cle = f => f.annee + '-' + String(f.semaine).padStart(2, '0');
+
+  // PDF des fiches : une seule, ou toutes celles de la semaine
+  async function pdf(liste, nom) {
+    U.toast('Préparation du PDF…');
+    try {
+      const s = U.Session.get();
+      const lot = await Promise.all(liste.map(async f => {
+        const r = await U.appel('getFiche', { id: f.id }), i = r.fiche, meme = s.fs && s.fs.ID === i.FSId;
+        const fs = { Cachet: meme ? s.fs.Cachet : '', Type: meme ? s.fs.Type : '', Secteur: meme ? s.fs.Secteur : '', Nom: i.FSNom, Commune: i.Commune, ZoneSanitaire: i.ZoneSanitaire, Departement: i.Departement };
+        // la signature et le nom portés sur la fiche sont ceux du notificateur, pas du laboratoire
+        return { id: i.Type, d: r.data, c: { user: { Nom: i.CreePar, Prenom: '', Signature: i.Signature }, fs, pfaCases: [], aujourdhui: U.today(), info: { ID: i.ID, NumEpid: i.NumEpid, Semaine: i.Semaine, Annee: i.Annee, DateNotification: i.DateNotification, Signature: i.Signature } } };
+      }));
+      const ancien = document.title; document.title = nom;
+      window.addEventListener('afterprint', () => { document.title = ancien; }, { once: true });
+      if (!FichePapier.imprimerLot(lot)) U.toast('PDF indisponible pour cette fiche.', true);
+    } catch (e) { U.toast(e.message, true); }
+  }
+
   async function page(zone) {
     zone.innerHTML = '';
     let r; try { r = await U.appel('labListe', {}); } catch (e) { zone.appendChild(h('div.alerte.rouge', e.message)); return; }
-    const titre = f => f.maladie || (FicheSchemas.SCHEMAS[f.type] || {}).court || f.type;
-    const carte = f => h('div.carte',
-      h('b', titre(f) + ' · ' + f.patient), h('div.petit.muet', U.fmtDate(f.date) + ' · ' + f.fs + (f.service ? ' · ' + f.service : '')),
-      h('p', f.pourLabo ? h('span.badge' + (f.saisi ? '.vert' : '.ocre'), f.saisi ? 'Résultats soumis' : 'Résultats à renseigner') : null, f.men && f.probable ? [' ', h('span.badge.rouge', 'Cas probable')] : null, f.convoye ? [' ', h('span.badge.bleu', 'Envoyé au LNR')] : null),
-      f.echantillon && r.convoyage ? envoi(f, () => page(zone)) : null,
-      h('a.btn' + (r.saisie && !f.saisi ? '' : '.sec'), { href: '#/fiche/' + f.id }, r.saisie ? (f.saisi ? 'Ouvrir la fiche / modifier' : 'Ouvrir la fiche et renseigner') : 'Voir la fiche'));
-    const liste = h('div', r.fiches.length ? r.fiches.map(carte) : h('p.muet', 'Aucune fiche reçue pour le moment.'));
-    zone.append(h('h1', 'Laboratoire'), h('h2', 'Fiches de notification reçues'),
-      h('input', { type: 'search', placeholder: 'Rechercher : patient, maladie, service…', style: 'max-width:340px;margin-bottom:12px', oninput: e => { const q = U.norm(e.target.value); liste.innerHTML = ''; liste.append(...r.fiches.filter(f => U.norm([f.patient, titre(f), f.service, f.fs].join(' ')).includes(q)).map(carte)); } }),
-      liste,
-      h('div.carte', h('h2', 'Synthèse par centre (année en cours)'), h('div.defil', h('table.liste', h('thead', h('tr', ['Centre', 'Fiches reçues', 'Renseignées', 'Méningite : cas suspects', 'dont probables (retenus au rapport)', 'En attente', 'Envoyés au laboratoire national'].map(t => h('th', t)))),
-      h('tbody', r.synthese.map(s => h('tr', [s.fs, s.recues, s.renseignees, s.suspects, s.probables, s.attente, s.convoyes].map(v => h('td', String(v))))))))));
+    const semaines = [...new Set(r.fiches.map(cle))].sort().reverse();
+    if (semaines.indexOf(choisie) === -1) choisie = semaines[0] || '';
+    const corps = h('div'); let q = '';
+    const bascule = f => {
+      const on = !!f.convoye;
+      const b = h('button.btn.petit' + (on ? '' : '.sec'), { type: 'button', 'aria-pressed': String(on), disabled: !r.convoyage, title: on ? 'Envoyé le ' + U.fmtDate(f.convoye) : '', onclick: async () => {
+        b.disabled = true;
+        try { await U.appel('labEnvoi', { id: f.id, envoye: !on }); f.convoye = on ? '' : U.today(); dessiner(); }
+        catch (e) { U.toast(e.message, true); b.disabled = false; }
+      } }, on ? 'Oui' : 'Non');
+      return b;
+    };
+    const point = (nom, l) => h('tr', h('td', h('b', nom)), [l.length, l.filter(f => f.probable).length, l.filter(f => f.convoye).length, l.filter(f => f.probable && f.convoye).length].map(n => h('td', String(n))));
+    function dessiner() {
+      const sem = r.fiches.filter(f => cle(f) === choisie), prets = sem.filter(f => f.epid);
+      const vues = sem.filter(f => U.norm([f.patient, titre(f), f.service, f.epid].join(' ')).includes(U.norm(q)));
+      const [an, s] = choisie.split('-');
+      corps.innerHTML = '';
+      corps.append(
+        h('div.barre', { style: 'margin-bottom:12px' }, h('button.btn', { type: 'button', disabled: !prets.length, onclick: () => pdf(prets, 'Fiches_S' + +s + '_' + an) }, 'PDF de toute la semaine (' + prets.length + ')'),
+          sem.length > prets.length ? h('span.petit.muet', (sem.length - prets.length) + ' cas sans n° EPID, absent(s) du PDF') : ''),
+        h('div.carte', h('div.defil', h('table.liste', h('thead', h('tr', ['PDF', 'Patient', 'Maladie', 'Service', 'N° EPID', 'Résultats', 'Probable', 'Envoyé au labo national'].map(t => h('th', t)))),
+          h('tbody', vues.map(f => h('tr', h('td', h('button.btn.sec.petit', { type: 'button', disabled: !f.epid, onclick: () => pdf([f], 'Fiche_' + f.epid + '_' + f.patient) }, 'PDF')), h('td', h('b', f.patient)), h('td', titre(f)), h('td', f.service || '—'), h('td', f.epid || h('span.muet', 'En attente')),
+            h('td', f.pourLabo ? h('a.btn.petit' + (f.saisi ? '.sec' : ''), { href: '#/fiche/' + f.id }, f.saisi ? 'Voir / modifier' : r.saisie ? 'Renseigner' : 'Voir') : '—'),
+            h('td', !f.men ? '—' : f.probable === null ? 'En attente' : f.probable ? h('span.badge.rouge', 'Oui') : 'Non'),
+            h('td', bascule(f)))))))),
+        h('div.carte', h('h2', 'Le point'), h('div.defil', h('table.liste', h('thead', h('tr', ['Période', 'Cas', 'Probables', 'Envoyés au labo national', 'Probables envoyés'].map(t => h('th', t)))),
+          h('tbody', point('Semaine S' + +s, sem), point('Année ' + an, r.fiches.filter(f => String(f.annee) === an)))))));
+    }
+    zone.append(h('h1', 'Laboratoire'));
+    if (!semaines.length) { zone.append(h('p.muet', 'Aucune fiche reçue pour le moment.')); return; }
+    zone.append(h('div.barre', { style: 'margin-bottom:12px' },
+      h('select', { 'aria-label': 'Semaine', onchange: e => { choisie = e.target.value; dessiner(); } }, semaines.map(k => h('option', { value: k, selected: k === choisie }, 'Semaine S' + +k.split('-')[1] + ' · ' + k.split('-')[0]))),
+      h('input', { type: 'search', placeholder: 'Patient, maladie, service, n° EPID…', style: 'max-width:280px', oninput: e => { q = e.target.value; dessiner(); } })), corps);
+    dessiner();
   }
   return { page, partie, envoi };
 })();

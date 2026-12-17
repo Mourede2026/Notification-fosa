@@ -68,6 +68,7 @@ function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
+  getDecoupage: getDecoupage_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
@@ -77,14 +78,19 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, getDecoupage: getDecoupage_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_, synthese: synthese_, exportRapports: exportRapports_
 };
 
+// Pendant une simple lecture, chaque feuille n'est lue qu'une fois
+let MEMO = null;
+const SANS_ECRITURE = ['me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS'];
 function route_(action, payload, token) {
+  MEMO = null;
   migrer_();
+  if (SANS_ECRITURE.indexOf(action) !== -1) MEMO = {};
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
   const user = verifierToken_(token);
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
@@ -140,6 +146,7 @@ function migrer_() {
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
 function lire_(nom) {
+  if (MEMO && MEMO[nom]) return MEMO[nom].map(o => Object.assign({}, o));
   const sh = feuille_(nom);
   const last = sh.getLastRow();
   if (last < 2) return [];
@@ -151,6 +158,7 @@ function lire_(nom) {
     for (let j = 0; j < h.length; j++) o[h[j]] = vals[i][j] === undefined ? '' : vals[i][j];
     out.push(o);
   }
+  if (MEMO) MEMO[nom] = out.map(o => Object.assign({}, o));
   return out;
 }
 
@@ -1383,7 +1391,7 @@ function labListe_(a, p) {
       if (l.convoye) s.convoyes++;
     }
     const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
-    return { id: f.ID, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
+    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: String(f.NumEpid || ''), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
   fiches.sort((x, y) => (x.saisi - y.saisi) || String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
@@ -1421,7 +1429,7 @@ function labEnvoi_(a, p) {
   if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Réservé au laboratoire et au point focal.');
   return avecVerrou_(() => {
     const f = fichesLabo_(a).find(x => x.ID === p.id);
-    if (!f || !echantillon_(f)) fail_('Aucun échantillon de sang ou de LCR pour cette fiche.');
+    if (!f || !(ficheLabo_(f) || echantillon_(f))) fail_('Aucun échantillon de sang ou de LCR pour cette fiche.');
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
     l.convoye = p.envoye ? l.convoye || aujourdhui_() : '';
     ecrireLabo_(f, d, l);

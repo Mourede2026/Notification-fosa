@@ -144,9 +144,14 @@
   setInterval(() => { if (!document.hidden) alerteDemandes(); }, 60000);
 
   // ---------------------------------------------------------------- Routeur
+  // Données plus récentes reçues : la page se redessine, sauf si une saisie est en cours
+  let saisie = false, tMaj;
+  ['input', 'change'].forEach(t => document.addEventListener(t, () => { saisie = true; }, true));
+  window.addEventListener('donnees-maj', () => { clearTimeout(tMaj); tMaj = setTimeout(() => { if (session && !saisie && !document.querySelector('.voile, .voile-papier') && !/^#\/?(rapport|agregat|investigation)/.test(location.hash)) route(); }, 300); });
   async function route() {
     if (!session) return;
-    if (!session.decoupage) { try { Object.assign(DECOUPAGE, (await U.appel('getDecoupage', {})).communes); session.decoupage = true; } catch (e) { /* valeurs de départ */ } }
+    if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => Object.assign(DECOUPAGE, r.communes)).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
+    saisie = false;
     window.onbeforeunload = null;
     const contenu = document.getElementById('contenu'); if (!contenu) return;
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
@@ -223,9 +228,21 @@
     await Rapport.agregat(z, { annee, semaine, type, onSemaine: w => { location.hash = '#/agregat/' + type + '/' + w.annee + '/' + w.semaine; } });
   }
 
+  // ---------------------------------------------------------------- Laboratoire : l'essentiel du cas et la partie à remplir
+  async function ficheLabo(zone, id) {
+    const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === id);
+    if (!f) { zone.append(h('div.alerte.rouge', 'Fiche introuvable.'), h('a.btn.sec', { href: '#/labo' }, 'Retour')); return; }
+    const age = f.age === '' || f.age === undefined ? '—' : Number(f.age) < 1 ? Math.round(Number(f.age) * 12) + ' mois' : Math.floor(Number(f.age)) + ' ans';
+    const info = (lib, v) => h('div', h('div.petit.muet', lib), h('b', v || '—'));
+    zone.append(h('div.titre-page', h('div', h('h1', f.maladie || 'Fièvre hémorragique virale'), h('p', 'Notifiée le ' + U.fmtDate(f.date))), h('a.btn.sec', { href: '#/labo' }, 'Retour')),
+      h('div.carte', h('div.grille', { style: 'grid-template-columns:repeat(auto-fit,minmax(160px,1fr))' }, info('Nom et prénom', f.patient), info('Âge', age), info('Service notificateur', f.service))),
+      Labo.partie(f, r, () => route()), r.convoyage && (f.pourLabo || f.echantillon) ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : '');
+  }
+
   // ---------------------------------------------------------------- Fiche : saisie / modification
   async function ficheEcran(zone, a, b) {
     const nouveau = a === 'new';
+    if (labo()) return ficheLabo(zone, a);
     let schema, donnees = {}, info = null, fsCtx = session.fs;
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[b]; if (!schema) { location.hash = '#/notifier'; return; } }
     else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type]; fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
@@ -244,7 +261,7 @@
     } }, 'Enregistrer la fiche');
     // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
     let partieLabo = null;
-    if (info && (labo() || session.user.Role === 'FOCAL')) {
+    if (info && session.user.Role === 'FOCAL') {
       try {
         const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
         if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null, f.echantillon && r.convoyage ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : null);

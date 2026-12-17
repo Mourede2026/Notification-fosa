@@ -146,15 +146,18 @@ const FichePapier = (function () {
     }
     return racine;
   }
-  function imprimer(id, d, c) {
-    const racine = document_(id, d, c); if (!racine) return false;
+  // Une ou plusieurs fiches dans le même travail d'impression (ou le même PDF)
+  function imprimerLot(liste) {
+    const racines = liste.map(x => document_(x.id, x.d, x.c)).filter(Boolean); if (!racines.length) return false;
+    const racine = racines[0]; racines.slice(1).forEach(r => { while (r.firstChild) racine.appendChild(r.firstChild); });
     let zone = document.getElementById('zone-impression'); if (zone) zone.remove();
     zone = document.createElement('div'); zone.id = 'zone-impression';
     const page = document.createElement('div'); page.className = 'page-impression format-papier'; page.appendChild(racine); zone.appendChild(page);
     zone.style.cssText = 'display:block;position:absolute;left:-99999px;top:0;visibility:hidden;width:595pt';
     document.body.appendChild(zone); ajuster(racine); zone.style.cssText = '';
-    document.body.classList.add('impr'); setTimeout(() => window.print(), 250); return true;
+    document.body.classList.add('impr'); setTimeout(() => window.print(), 600); return true;
   }
-  return { ops, pages, resumeLabo, document_: document_, ajuster, imprimer, dispo, FICHES, ENCRE, semaineIso };
+  const imprimer = (id, d, c) => imprimerLot([{ id, d, c }]);
+  return { ops, pages, resumeLabo, document_: document_, ajuster, imprimer, imprimerLot, dispo, FICHES, ENCRE, semaineIso };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = FichePapier;

@@ -5,10 +5,31 @@ const U = (function () {
   const Session = {
     set(token, user, fs) { localStorage.setItem(CLE, JSON.stringify({ token, user, fs })); },
     get() { try { return JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { return null; } },
-    clear() { localStorage.removeItem(CLE); }
+    clear() { localStorage.removeItem(CLE); vider(); }
   };
 
+  // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
+  const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage'];
+  const LECTURES = LISTES.concat(['me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'structures']);
+  const PREFIXE = 'notif_cache:';
+  let generation = 0;
+  function vider() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
   async function appel(action, payload) {
+    if (LECTURES.indexOf(action) === -1) { vider(); try { return await reseau(action, payload); } finally { vider(); } }
+    if (LISTES.indexOf(action) === -1) return reseau(action, payload);
+    const s = Session.get(), cle = PREFIXE + String((s && s.token) || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
+    let connu = null; try { connu = localStorage.getItem(cle); } catch (e) {}
+    const g = generation;
+    const frais = reseau(action, payload).then(data => {
+      const texte = JSON.stringify(data);
+      if (g === generation) { try { localStorage.setItem(cle, texte); } catch (e) {} if (connu && connu !== texte) window.dispatchEvent(new Event('donnees-maj')); }
+      return data;
+    });
+    if (!connu) return frais;
+    frais.catch(() => {});
+    return JSON.parse(connu);
+  }
+  async function reseau(action, payload) {
     const url = window.APP.API_URL;
     if (!url || url.indexOf('COLLER_ICI') === 0) throw new Error('L’adresse du serveur n’est pas configurée (assets/config.js).');
     const s = Session.get();
