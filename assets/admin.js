@@ -298,7 +298,7 @@ const Admin = (function () {
     const focal = !!(opt && opt.focal);
     const [{ users }, fsListe] = await Promise.all([U.appel('listUsers', {}), focal ? Promise.resolve([]) : chargerFS()]);
     const moi = U.Session.get().user;
-    const NOM_ROLE = { ADMIN: 'Administrateur', FOCAL: 'Point focal', ACTEUR: 'Acteur' };
+    const NOM_ROLE = { ADMIN: 'Administrateur', FOCAL: 'Point focal', ACTEUR: 'Acteur', ECRAN: 'Affichage' };
     // Mot de passe visible (aussi dans la colonne MotDePasse du Google Sheet)
     function motDePasse(u) {
       if (!u.MotDePasse) return h('span.muet.petit', 'Non enregistré — définir un nouveau');

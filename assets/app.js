@@ -13,7 +13,7 @@
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const ICONES = {
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -104,6 +104,7 @@
 
   // ---------------------------------------------------------------- Structure
   function structure() {
+    if (session.user.Role === 'ECRAN') return;
     const nav = estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
@@ -150,6 +151,7 @@
   window.addEventListener('donnees-maj', () => { clearTimeout(tMaj); tMaj = setTimeout(() => { if (session && !saisie && !document.querySelector('.voile, .voile-papier') && !/^#\/?(rapport|agregat|investigation)/.test(location.hash)) route(); }, 300); });
   async function route() {
     if (!session) return;
+    if (session.user.Role === 'ECRAN') return Ecran.demarrer();
     if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => Object.assign(DECOUPAGE, r.communes)).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
     saisie = false;
     window.onbeforeunload = null;
@@ -165,13 +167,14 @@
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
     try {
       const admin = estAdmin();
-      if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese'].indexOf(page) !== -1) {
+      if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
         if (page === 'zones') await Admin.zonesSanitaires(zone);
         if (page === 'comptes') await Admin.comptes(zone);
         if (page === 'synthese') await Admin.synthese(zone);
+        if (page === 'affichage') await Ecran.reglages(zone);
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }

@@ -69,6 +69,7 @@ function fail_(msg) { throw new Error(msg); }
 const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
   getDecoupage: getDecoupage_,
+  photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
@@ -94,6 +95,13 @@ function route_(action, payload, token) {
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
   const user = verifierToken_(token);
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
+  // Compte d'affichage : lecture seule de chiffres agrégés et de photos, rien d'autre
+  if (actor.role === 'ECRAN') {
+    if (['me', 'changePassword', 'getDecoupage', 'photos', 'photo'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+    if (['tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action]({ user: actor.user, raw: { ID: user.ID, Role: 'ADMIN' }, role: 'ADMIN' }, {});
+    fail_('Ce compte sert uniquement à l\u2019affichage.');
+  }
+  if ((action === 'addPhoto' || action === 'deletePhoto') && user.Role !== 'ADMIN') fail_('Action réservée à l\u2019administrateur.');
   if (ACTIONS_CONNECTE[action]) return ACTIONS_CONNECTE[action](actor, payload);
   if (ACTIONS_GESTION[action]) {
     if (actor.role !== 'ADMIN' && actor.role !== 'FOCAL') fail_('Action réservée à l\u2019administrateur et au point focal.');
@@ -243,7 +251,7 @@ function verifierToken_(token) {
   return u;
 }
 // Rôles : ADMIN (zone sanitaire / niveau central), FOCAL (point focal d'une formation sanitaire : valide le rapport et gère son équipe), ACTEUR (notificateur, éventuellement rattaché à un service). 'AGENT' = ancien nom du point focal.
-function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL'; }
+function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 function publicUser_(u) {
@@ -641,9 +649,11 @@ function saveUser_(a, p) {
   let role = p.role === 'ADMIN' ? 'ADMIN' : p.role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL';
   let fsId = p.fsId, serviceId = txt_(p.serviceId, 40);
   if (a.role === 'FOCAL') { role = 'ACTEUR'; fsId = a.raw.FSId; }
+  const ancien = p.id ? lire_(SH.USERS).find(u => u.ID === p.id) : null;
+  if (a.role === 'ADMIN' && (p.role === 'ECRAN' || (ancien && ancien.Role === 'ECRAN'))) role = 'ECRAN';
   if (!nom) fail_('Le nom est obligatoire.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide (8 chiffres minimum).');
-  if (role === 'ADMIN') { fsId = ''; serviceId = ''; }
+  if (role === 'ADMIN' || role === 'ECRAN') { fsId = ''; serviceId = ''; }
   else if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
   if (role !== 'ACTEUR') serviceId = '';
   if (serviceId) { const sv = serviceParId_(serviceId); if (!sv || sv.FSId !== fsId) fail_('Ce service n\u2019appartient pas à cette formation sanitaire.'); }
@@ -1433,6 +1443,37 @@ function labEnvoi_(a, p) {
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
     l.convoye = p.envoye ? l.convoye || aujourdhui_() : '';
     ecrireLabo_(f, d, l);
+    return { ok: true };
+  });
+}
+
+// ============================================================
+// PHOTOS D'ACTIVITÉS (compte d'affichage)
+// ============================================================
+function listePhotos_() { return jsonSur_(PropertiesService.getScriptProperties().getProperty('PHOTOS'), []); }
+function photos_() { return { ok: true, photos: listePhotos_() }; }
+function photo_(a, p) {
+  if (!listePhotos_().some(x => x.id === p.id)) fail_('Photo introuvable.');
+  return { ok: true, base64: Utilities.base64Encode(DriveApp.getFileById(p.id).getBlob().getBytes()) };
+}
+function addPhoto_(a, p) {
+  const b64 = String(p.base64 || '');
+  if (!b64 || b64.length > 9000000) fail_('Photo vide ou trop volumineuse.');
+  return avecVerrou_(() => {
+    const l = listePhotos_();
+    if (l.length >= 40) fail_('40 photos au maximum : retirez-en une.');
+    const fic = dossierInv_().createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', 'affichage_' + nouvelId_('PH') + '.jpg'));
+    l.push({ id: fic.getId(), legende: txt_(p.legende, 160) });
+    PropertiesService.getScriptProperties().setProperty('PHOTOS', JSON.stringify(l));
+    return { ok: true };
+  });
+}
+function deletePhoto_(a, p) {
+  return avecVerrou_(() => {
+    const l = listePhotos_();
+    if (!l.some(x => x.id === p.id)) fail_('Photo introuvable.');
+    try { DriveApp.getFileById(p.id).setTrashed(true); } catch (e) { /* déjà supprimée */ }
+    PropertiesService.getScriptProperties().setProperty('PHOTOS', JSON.stringify(l.filter(x => x.id !== p.id)));
     return { ok: true };
   });
 }

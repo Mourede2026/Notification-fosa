@@ -60,14 +60,14 @@ const Bord = (function () {
       const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
       if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
       const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
-      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(600 / (Math.max(...xs) - x0), 620 / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k, T = 70;
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(600 / (Math.max(...xs) - x0), 620 / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k, T = 16;
       const svg = document.createElementNS(NS, 'svg');
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
-      svg.setAttribute('viewBox', '0 0 640 ' + (H + T + 110)); svg.setAttribute('style', 'width:100%;max-width:640px;background:#fff'); svg.setAttribute('font-family', POLICE);
+      svg.setAttribute('viewBox', '0 0 640 ' + (H + T + 160)); svg.setAttribute('style', 'width:100%;max-width:640px;background:#fff'); svg.setAttribute('font-family', POLICE);
       creer('rect', { width: '100%', height: '100%', fill: '#fff' });
       const sem = etat.annee === U.semaineEpi(U.today()).annee ? 'semaines 1 à ' + U.semaineEpi(U.today()).semaine + ' de ' : '';
       const titre = (DECES[evt] || Object.values(DECES).includes(evt) ? 'Répartition des ' + evt.toLowerCase() : 'Répartition des cas notifiés : ' + evt) + ' par arrondissement de résidence,';
-      [titre, 'communes de ' + Object.keys(APP.ARRONDISSEMENTS).join(', ') + ', ' + sem + etat.annee].forEach((t, i) => creer('text', { x: 320, y: 24 + i * 20, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold', fill: '#111' }, t));
+      [titre, 'communes de ' + Object.keys(APP.ARRONDISSEMENTS).join(', ') + ', ' + sem + etat.annee].forEach((t, i) => creer('text', { x: 320, y: H + T + 128 + i * 20, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold', fill: '#111' }, t));
       const g = creer('g', { transform: 'translate(20,' + T + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
