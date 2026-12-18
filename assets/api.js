@@ -29,20 +29,27 @@ const U = (function () {
     frais.catch(() => {});
     return JSON.parse(connu);
   }
-  async function reseau(action, payload) {
+  // Envoi d'une écriture sans jamais déconnecter l'utilisateur ni perdre ses données (utilisé par la file hors connexion).
+  // Les erreurs de réseau portent e.reseau = true ; une session expirée porte e.session = true.
+  async function envoyer(action, payload) { vider(); try { return await reseau(action, payload, { garder: true }); } finally { vider(); } }
+  async function reseau(action, payload, opts) {
     const url = window.APP.API_URL;
     if (!url || url.indexOf('COLLER_ICI') === 0) throw new Error('L’adresse du serveur n’est pas configurée (assets/config.js).');
     const s = Session.get();
+    const echec = (msg, drapeau) => { const e = new Error(msg); if (drapeau) e[drapeau] = true; return e; };
     let rep;
     try {
       rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token: s && s.token }) });
-    } catch (e) { throw new Error('Connexion au serveur impossible. Vérifiez votre connexion internet.'); }
+    } catch (e) { throw echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
     let data;
-    try { data = await rep.json(); } catch (e) { throw new Error('Réponse du serveur invalide.'); }
+    try { data = await rep.json(); } catch (e) { throw echec('Réponse du serveur invalide.', 'reseau'); }
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';
-      if (/Session (expirée|invalide)|Compte désactivé/.test(msg) && action !== 'login') { Session.clear(); location.hash = ''; location.reload(); }
-      throw new Error(msg);
+      if (/Session (expirée|invalide)|Compte désactivé/.test(msg) && action !== 'login') {
+        if (opts && opts.garder) throw echec(msg, 'session');   // les fiches en attente restent sur l'appareil
+        Session.clear(); location.hash = ''; location.reload();
+      }
+      throw echec(msg);
     }
     return data;
   }
@@ -128,5 +135,5 @@ const U = (function () {
   const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
   const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
 
-  return { Session, appel, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
+  return { Session, appel, envoyer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
 })();

@@ -773,13 +773,24 @@ function saveFiche_(a, p) {
   };
   const json = JSON.stringify(data);
   if (json.length > 45000) fail_('La fiche est trop volumineuse.');
+  // Notification hors connexion : l'identifiant est créé sur l'appareil (clientId) et la fiche est envoyée plus tard.
+  // Un nouvel envoi du même clientId (réponse perdue, réseau instable) met à jour la fiche au lieu d'en créer une seconde.
+  let cid = '';
+  if (!p.id && p.clientId) { cid = txt_(p.clientId, 20); if (!/^F-[0-9A-F]{8}$/.test(cid)) fail_('Identifiant de synchronisation invalide.'); }
+  const saisieLe = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(p.saisieLe || '')) && String(p.saisieLe) <= maintenant_() ? String(p.saisieLe) : '';   // heure réelle de saisie sur l'appareil
 
   return avecVerrou_(() => {
     let existante = null, fs, svc = null;
+    if (!p.id && cid) {
+      existante = lire_(SH.FICHES).find(f => f.ID === cid) || null;
+      if (existante && !peutVoirFiche_(a, existante)) fail_('Identifiant de synchronisation déjà utilisé.');
+    }
     if (p.id) {
       existante = lire_(SH.FICHES).find(f => f.ID === p.id);
       if (!existante) fail_('Fiche introuvable.');
       if (!peutVoirFiche_(a, existante)) fail_('Cette fiche appartient à une autre formation sanitaire.');
+    }
+    if (existante) {
       fs = fsParId_(existante.FSId);
       svc = existante.ServiceId ? { ID: existante.ServiceId, Nom: existante.ServiceNom } : null;
     } else {
@@ -788,7 +799,7 @@ function saveFiche_(a, p) {
       svc = a.service ? { ID: a.service.ID, Nom: a.service.Nom } : null;
     }
     if (!fs) fail_('Formation sanitaire introuvable pour ce compte.');
-    const id = existante ? existante.ID : nouvelId_('F');
+    const id = existante ? existante.ID : (cid || nouvelId_('F'));
     const d2 = Object.assign({}, data); delete d2.labo;
     const av = existante ? jsonSur_(existante.Donnees, {}) || {} : {};
     // À l'hôpital, le test de dengue (FHV) est réservé au laboratoire
@@ -797,7 +808,7 @@ function saveFiche_(a, p) {
     const ligne = Object.assign({
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
       FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
-      CreePar: existante ? existante.CreePar : a.user.Prenom + ' ' + a.user.Nom, DateSaisie: existante ? existante.DateSaisie : maintenant_(),
+      CreePar: existante ? existante.CreePar : a.user.Prenom + ' ' + a.user.Nom, DateSaisie: existante ? existante.DateSaisie : (saisieLe || maintenant_()),
       ModifiePar: existante ? a.user.Prenom + ' ' + a.user.Nom : '', DateModification: existante ? maintenant_() : '', Donnees: JSON.stringify(d2),
       ServiceId: svc ? svc.ID : '', ServiceNom: svc ? svc.Nom : '', NumEpid: existante ? existante.NumEpid : ''
     }, meta);

@@ -479,3 +479,13 @@ table.bord thead th:first-child { z-index: 3; }
 .ecran-scene .carte svg { display: block; margin: 0 auto; max-height: 74vh; }
 .ecran-photo { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ecran-legende { background: #0b4636; color: #fff; text-align: center; font-size: clamp(18px, 2.4vw, 30px); font-weight: 700; padding: 14px; }
+
+/* ---------- Mode hors connexion : bandeau d'état et fiches en attente ---------- */
+.etat-reseau { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 9px 16px; font-size: 14px; font-weight: 600; background: #fff4d6; color: #5a4300; border-bottom: 1px solid #e8cf86; position: sticky; top: 0; z-index: 30; }
+.etat-reseau[hidden] { display: none; }
+.etat-reseau.hors { background: #3b3b3b; color: #fff; border-color: #222; }
+.etat-reseau.attente { background: #e4f1ff; color: #0b3a66; border-color: #a9cdf0; }
+.etat-reseau .pastille { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; opacity: .85; }
+.etat-reseau .btn { margin-left: auto; }
+.carte.attente { border-left: 4px solid #d9962b; }
+@media (max-width: 860px) { .etat-reseau { top: calc(var(--haut-fixe, 52px) + env(safe-area-inset-top, 0px)); } }

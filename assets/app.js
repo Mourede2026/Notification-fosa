@@ -124,7 +124,7 @@
       h('div.voile-lat', { onclick: fermer }),
       h('div.principal',
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
-        contenu)));
+        Offline.bandeau(), contenu)));
     return contenu;
   }
 
@@ -161,7 +161,7 @@
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
     else if (collecteur() && ['notifier', 'fiche', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
-    if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new') page = 'notifier';
+    if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new' && p[1] !== 'local') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0); document.body.classList.remove('lat-ouvert');
     const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
@@ -177,7 +177,7 @@
         if (page === 'affichage') await Ecran.reglages(zone);
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
-      else if (page === 'notifier' && !admin) { pret(); choixFiche(zone); }
+      else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
       else if (page === 'archives') { pret(); await Bord.archives(zone); }
       else if (page === 'labo') { pret(); await Labo.page(zone); }
@@ -199,8 +199,17 @@
   // ---------------------------------------------------------------- Accueil agent
   async function accueil(zone) {
     const cur = U.semaineEpi(U.today()), b = U.bornes(cur.annee, cur.semaine);
-    const [lf, lr] = await Promise.all([U.appel('listFiches', { annee: cur.annee, semaine: cur.semaine }), U.appel('listReports', { annee: cur.annee })]);
+    let lf, lr;
+    try { [lf, lr] = await Promise.all([U.appel('listFiches', { annee: cur.annee, semaine: cur.semaine }), U.appel('listReports', { annee: cur.annee })]); }
+    catch (e) {
+      if (!e.reseau) throw e;
+      const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);
+      zone.append(h('div.alerte', 'Connexion indisponible : le suivi des rapports et des cas ne peut pas être affiché. Vous pouvez néanmoins notifier des cas, ils seront envoyés au retour du réseau.'),
+        h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Fonctionne sans connexion'))), att);
+      return;
+    }
     const recus = {}; lr.rapports.forEach(r => { recus[r.Annee + '-' + r.Semaine] = r; });
+    const attenteAccueil = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);
     const courant = recus[cur.annee + '-' + cur.semaine], courantValide = courant && courant.Statut === 'Validé';
     zone.append(
       h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
@@ -210,17 +219,20 @@
         const r = recus[w.annee + '-' + w.semaine], bb = U.bornes(w.annee, w.semaine);
         return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
       }))))),
+      attenteAccueil,
       h('div.carte', h('div.carte-tete', h('h2', 'Cas notifiés cette semaine'), h('a.btn.sec.petit', { href: '#/fiches' }, 'Toutes mes notifications')), tableauFiches(lf.fiches, false)));
   }
 
   // ---------------------------------------------------------------- Choix de la fiche
-  function choixFiche(zone) {
+  async function choixFiche(zone) {
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
         h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA, near miss et flambées'))));
     if (collecteur()) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
+    const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);   // fiches saisies hors connexion, pas encore envoyées
+    if (att) zone.append(att);
   }
 
   async function agregatEcran(zone, p) {
@@ -242,15 +254,29 @@
       Labo.partie(f, r, () => route()), r.convoyage && (f.pourLabo || f.echantillon) ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : '');
   }
 
+  // Nouvelle fiche : envoyée tout de suite si le réseau répond, sinon gardée sur l'appareil puis envoyée automatiquement.
+  // Un refus du serveur (champ invalide…) est affiché normalement : seule une absence de réseau ou une session expirée met en attente.
+  async function enregistrerFiche(schema, donnees, meta, info, itemLocal) {
+    if (info) return U.appel('saveFiche', { id: info.ID, type: schema.id, data: donnees, meta });   // modification d'une fiche déjà envoyée : connexion requise
+    const cid = itemLocal ? itemLocal.cid : Offline.nouvelId(), saisieLe = itemLocal ? itemLocal.saisieLe : Offline.maintenant();
+    if (Offline.enLigne()) {
+      try { const r = await U.envoyer('saveFiche', { clientId: cid, type: schema.id, data: donnees, meta, saisieLe }); if (itemLocal) await Offline.supprimer(cid); return r; }
+      catch (e) { if (!e.reseau && !e.session) throw e; }
+    }
+    await Offline.ajouter({ cid, userId: Offline.utilisateur(), type: schema.id, data: donnees, meta, saisieLe, cree: itemLocal ? itemLocal.cree : Date.now(), erreur: '' });
+    return { attente: true };
+  }
+
   // ---------------------------------------------------------------- Fiche : saisie / modification
   async function ficheEcran(zone, a, b) {
-    const nouveau = a === 'new';
+    const local = a === 'local', nouveau = a === 'new' || local;
     if (labo()) return ficheLabo(zone, a);
-    let schema, donnees = {}, info = null, fsCtx = session.fs;
-    if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[b]; if (!schema) { location.hash = '#/notifier'; return; } }
+    let schema, donnees = {}, info = null, fsCtx = session.fs, itemLocal = null;
+    if (local) { itemLocal = await Offline.obtenir(b); if (!itemLocal) { location.hash = '#/fiches'; return; } donnees = itemLocal.data || {}; }   // fiche gardée sur l'appareil
+    if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[local ? itemLocal.type : b]; if (!schema) { location.hash = '#/notifier'; return; } }
     else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type]; fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
     const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
-    if (schema.id === 'pfa_contact') ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info && info.FSId })).fiches.filter(f => f.Statut !== 'Exclu');
+    if (schema.id === 'pfa_contact') { try { ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info && info.FSId })).fiches.filter(f => f.Statut !== 'Exclu'); } catch (e) { ctx.pfaCases = []; } }   // hors connexion : liste des cas PFA indisponible
     const moteur = FormEngine.render(schema, donnees, ctx);
     const erreurs = h('div.erreurs-form', { hidden: true, role: 'alert' });
     const btn = h('button.btn', { onclick: async () => {
@@ -258,8 +284,10 @@
       if (v.manque.length) { erreurs.hidden = false; erreurs.innerHTML = ''; erreurs.append(h('b', v.manque.length + ' information(s) obligatoire(s) à renseigner :'), h('ul', v.manque.map(m => h('li', m.l)))); moteur.allerAuPremierEnDefaut(); return; }
       erreurs.hidden = true; btn.disabled = true; btn.textContent = 'Enregistrement…';
       const m = FS.meta(schema.id, v.donnees);
-      try { const r = await U.appel('saveFiche', { id: info && info.ID, type: schema.id, data: v.donnees, meta: m });
-        U.toast('Fiche enregistrée — semaine S' + r.semaine + '.'); window.onbeforeunload = null; location.hash = '#/fiches'; }
+      try { const r = await enregistrerFiche(schema, v.donnees, m, info, itemLocal);
+        if (r.attente) U.toast(Offline.enLigne() ? 'Réseau indisponible : fiche gardée sur l’appareil, elle sera envoyée automatiquement.' : 'Hors connexion : fiche enregistrée sur l’appareil, elle sera envoyée dès que le réseau reviendra.');
+        else U.toast('Fiche enregistrée — semaine S' + r.semaine + '.');
+        window.onbeforeunload = null; location.hash = '#/fiches'; }
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
     // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
@@ -283,6 +311,7 @@
     });
     zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, saisies(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, saisies(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
+      local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
       erreurs, moteur.el, blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
@@ -357,6 +386,7 @@
     const exp = h('button.btn.sec', { onclick: () => U.telecharger('notifications.csv', U.csv([['Fiche', 'Type', 'Maladie', 'Année', 'Semaine', 'Date notification', 'Formation sanitaire', 'Commune', 'Zone sanitaire', 'Département', 'Patient', 'Sexe', 'Âge (ans)', 'Statut', 'Décès']].concat(derniere.map(f => [f.ID, f.Type, f.Maladie, f.Annee, f.Semaine, f.DateNotification, f.FSNom, f.Commune, f.ZoneSanitaire, f.Departement, f.Patient, f.Sexe, f.AgeAns, f.Statut, f.Deces])))) }, 'Exporter (CSV)');
     zone.append(h('div.titre-page', h('div', h('h1', admin ? 'Notifications' : 'Mes notifications'), h('p', admin ? 'Toutes les fiches reçues. Le détail complet de chaque fiche se trouve aussi dans le Google Sheet.' : 'Fiches de ma formation sanitaire.')), h('div.barre', admin ? exp : h('a.btn', { href: '#/notifier' }, 'Notifier un cas'))),
       h('div.barre', { style: 'margin-bottom:12px' }, an, sem, typ, q, admin ? Admin.filtres(await U.appel('listFS', {}).then(r => r.fs), etat, charger) : null, compteur), corps);
+    if (!admin) { const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t); if (att) corps.before(att); }
     charger();
   }
 
@@ -490,6 +520,7 @@
     session = U.Session.get();
     if (lienService() || !session) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
+    if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') Offline.demarrer();
     try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
   window.addEventListener('hashchange', () => { if (lienService()) ecranConnexion(); else if (session) route(); });
