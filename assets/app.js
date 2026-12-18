@@ -148,8 +148,17 @@
   // Données plus récentes reçues : la page se redessine, sauf si une saisie est en cours
   let saisie = false, tMaj;
   ['input', 'change'].forEach(t => document.addEventListener(t, () => { saisie = true; }, true));
-  window.addEventListener('donnees-maj', () => { clearTimeout(tMaj); tMaj = setTimeout(() => { if (session && !saisie && !document.querySelector('.voile, .voile-papier') && !/^#\/?(rapport|agregat|investigation)/.test(location.hash)) route(); }, 300); });
-  async function route() {
+  window.addEventListener('donnees-maj', () => { clearTimeout(tMaj); tMaj = setTimeout(() => { if (session && !saisie && !document.querySelector('.voile, .voile-papier') && !/^#\/?(rapport|agregat|investigation)/.test(location.hash)) route(true); }, 300); });
+  // Gabarit gris animé affiché à la place du blanc pendant qu'une page se prépare
+  function squelette() {
+    const bloc = (cl, st) => h('div.sq' + (cl ? '.' + cl : ''), st ? { style: st } : null);
+    return h('div.squelette', { 'aria-busy': 'true', 'aria-label': 'Chargement' }, bloc('titre'), bloc('ligne', 'width:55%'),
+      h('div.carte', bloc('ligne'), bloc('ligne', 'width:92%'), bloc('ligne', 'width:80%'), bloc('ligne', 'width:88%')),
+      h('div.carte', bloc('ligne'), bloc('ligne', 'width:70%'), bloc('ligne', 'width:85%')));
+  }
+  let numRoute = 0;
+  // doux = redessin silencieux (données plus récentes) : la page reste affichée jusqu'à ce que la nouvelle soit prête
+  async function route(doux) {
     if (!session) return;
     if (session.user.Role === 'ECRAN') return Ecran.demarrer();
     if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => Object.assign(DECOUPAGE, r.communes)).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
@@ -163,8 +172,14 @@
     else if (collecteur() && ['notifier', 'fiche', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
     if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new' && p[1] !== 'local') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    contenu.innerHTML = ''; contenu.appendChild(h('p.chargement', 'Chargement…')); window.scrollTo(0, 0); document.body.classList.remove('lat-ouvert');
-    const zone = h('div'); const pret = () => { contenu.innerHTML = ''; contenu.appendChild(zone); };
+    const moi = ++numRoute;
+    if (!doux) { contenu.innerHTML = ''; contenu.appendChild(squelette()); window.scrollTo(0, 0); }
+    document.body.classList.remove('lat-ouvert');
+    // Le gabarit de chargement reste affiché jusqu'à ce que la page ait de quoi s'afficher (plus d'écran blanc) ;
+    // une navigation plus récente annule l'affichage d'une page plus ancienne
+    const zone = h('div'); let affichee = false, redirige = false;
+    const montrer = () => { if (affichee || moi !== numRoute) return; affichee = true; contenu.innerHTML = ''; contenu.appendChild(zone); };
+    const pret = () => { if (doux) return; const mo = new MutationObserver(() => { if (zone.firstChild) { mo.disconnect(); montrer(); } }); mo.observe(zone, { childList: true }); };
     try {
       const admin = estAdmin();
       if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
@@ -191,9 +206,10 @@
       else if (page === 'fiches') { pret(); await listeFiches(zone); }
       else if (page === 'rapport') { pret(); await rapportEcran(zone, p); }
       else if (page === 'compte') { pret(); compte(zone); }
-      else location.hash = '#/' + defaut;
+      else { redirige = true; location.hash = '#/' + defaut; }
+      if (!redirige) montrer();
       alerteDemandes();
-    } catch (e) { contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
+    } catch (e) { if (moi !== numRoute) return; affichee = true; contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
   }
 
   // ---------------------------------------------------------------- Accueil agent
@@ -516,11 +532,20 @@
   }
 
   // ---------------------------------------------------------------- Démarrage
+  // Charge en arrière-plan les données des écrans les plus utilisés : ils s'ouvrent ensuite sans attente
+  function prechauffer() {
+    if (!session || ['ADMIN', 'ECRAN'].indexOf(session.user.Role) !== -1 || labo() || collecteur()) return;
+    const cur = U.semaineEpi(U.today());
+    const lancer = () => U.prechauffer([['listFiches', { annee: cur.annee, semaine: cur.semaine }], ['listReports', { annee: cur.annee }],
+      ['listFiches', { annee: cur.annee, semaine: '', type: '', q: '', departement: '', zoneSanitaire: '', commune: '' }]]);
+    if (window.requestIdleCallback) requestIdleCallback(lancer, { timeout: 2500 }); else setTimeout(lancer, 800);
+  }
   async function demarrer() {
     session = U.Session.get();
     if (lienService() || !session) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') Offline.demarrer();
+    prechauffer();
     try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
   window.addEventListener('hashchange', () => { if (lienService()) ecranConnexion(); else if (session) route(); });

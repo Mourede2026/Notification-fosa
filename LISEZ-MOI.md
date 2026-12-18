@@ -148,3 +148,12 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - **Limites** : la modification d'une fiche déjà envoyée, le rapport hebdomadaire, le tableau de bord et les listes demandent une connexion (ils affichent les dernières données vues). La liste des cas PFA (fiche contact) n'est pas disponible hors ligne.
 - **Application hors ligne** : `sw.js` (notif-v38) précharge tous les écrans, polices et canevas. **Ouvrir l'application une fois avec du réseau après la mise à jour** (deux ouvertures pour être sûr) avant de l'utiliser hors ligne.
 - Mise à jour : redéposer le site dans GitHub ; coller le nouveau `Code.gs` (`saveFiche_` accepte `clientId` et `saisieLe`, aucune nouvelle colonne), puis *Déployer > Gérer les déploiements > Nouvelle version*. Sans cette mise à jour du serveur, les fiches hors ligne restent en attente et ne risquent pas de se perdre.
+
+## Affichage instantané (version 11)
+- **Plus d'écran blanc** : un gabarit gris animé s'affiche aussitôt à l'ouverture et à chaque changement de page, et reste jusqu'à ce que la page ait du contenu.
+- **Pages déjà vues = instantanées** : tableau de bord, courbes, carte, synthèse, fiches, comptes, zones, etc. s'affichent immédiatement avec les dernières données connues, puis se mettent à jour d'elles-mêmes quand le serveur répond (sans remettre la page à blanc ni perdre une saisie en cours).
+- **Préchauffage** : après la connexion, l'accueil et la liste des notifications sont chargés en arrière-plan.
+- Une écriture (enregistrer une fiche…) ne vide plus toute la mémoire : les listes restent affichables et se rafraîchissent aussitôt.
+- Les écrans de saisie des rapports et des données agrégées restent toujours lus sur le serveur (pour ne jamais écraser un chiffre à jour).
+- Un clic rapide sur plusieurs pages n'affiche plus une page ancienne par-dessus la plus récente.
+- Mise à jour : redéposer le site (`sw.js` passé à `notif-v39`) ; aucune modification de `Code.gs` par rapport à la version 10.

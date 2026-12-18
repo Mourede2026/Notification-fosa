@@ -9,13 +9,18 @@ const U = (function () {
   };
 
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
-  const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage'];
+  const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getFiche', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
   const LECTURES = LISTES.concat(['me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'structures']);
   const PREFIXE = 'notif_cache:';
   let generation = 0;
   function vider() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
+  // Après une écriture : les anciennes réponses en cours sont écartées et les fiches ouvertes en modification sont relues,
+  // mais les listes restent affichables tout de suite (elles se mettent à jour en arrière-plan).
+  function perimer() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0 && k.indexOf(':getFiche:') !== -1).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
+  // Préchauffe : charge en arrière-plan ce que les écrans demanderont, pour qu'ils s'ouvrent instantanément
+  function prechauffer(liste) { liste.forEach(([a, p]) => { try { appel(a, p).catch(() => {}); } catch (e) { /* ignoré */ } }); }
   async function appel(action, payload) {
-    if (LECTURES.indexOf(action) === -1) { vider(); try { return await reseau(action, payload); } finally { vider(); } }
+    if (LECTURES.indexOf(action) === -1) { perimer(); try { return await reseau(action, payload); } finally { perimer(); } }
     if (LISTES.indexOf(action) === -1) return reseau(action, payload);
     const s = Session.get(), cle = PREFIXE + String((s && s.token) || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
     let connu = null; try { connu = localStorage.getItem(cle); } catch (e) {}
@@ -31,7 +36,7 @@ const U = (function () {
   }
   // Envoi d'une écriture sans jamais déconnecter l'utilisateur ni perdre ses données (utilisé par la file hors connexion).
   // Les erreurs de réseau portent e.reseau = true ; une session expirée porte e.session = true.
-  async function envoyer(action, payload) { vider(); try { return await reseau(action, payload, { garder: true }); } finally { vider(); } }
+  async function envoyer(action, payload) { perimer(); try { return await reseau(action, payload, { garder: true }); } finally { perimer(); } }
   async function reseau(action, payload, opts) {
     const url = window.APP.API_URL;
     if (!url || url.indexOf('COLLER_ICI') === 0) throw new Error('L’adresse du serveur n’est pas configurée (assets/config.js).');
@@ -135,5 +140,5 @@ const U = (function () {
   const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
   const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
 
-  return { Session, appel, envoyer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
+  return { Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
 })();

@@ -489,3 +489,12 @@ table.bord thead th:first-child { z-index: 3; }
 .etat-reseau .btn { margin-left: auto; }
 .carte.attente { border-left: 4px solid #d9962b; }
 @media (max-width: 860px) { .etat-reseau { top: calc(var(--haut-fixe, 52px) + env(safe-area-inset-top, 0px)); } }
+
+/* ---------- Gabarit de chargement (remplace l'écran blanc) ---------- */
+.squelette { padding: 4px 0; }
+.squelette .carte { margin-bottom: 14px; }
+.sq { border-radius: 6px; background: linear-gradient(90deg, #e3eae7 25%, #f2f6f4 37%, #e3eae7 63%); background-size: 400% 100%; animation: sq-eclat 1.3s ease infinite; }
+.sq.titre { height: 30px; width: 38%; margin: 6px 0 12px; }
+.sq.ligne { height: 14px; margin: 12px 0; }
+@keyframes sq-eclat { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .sq { animation: none; } }
