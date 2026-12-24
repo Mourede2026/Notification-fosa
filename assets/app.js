@@ -366,6 +366,7 @@
   function epidBloc(info) {
     const peut = session.user.Role === 'ADMIN' || session.user.Role === 'FOCAL';
     if (!peut) return info.NumEpid ? h('div.bandeau-fs', h('b', 'N° EPID : '), info.NumEpid) : null;
+    if (info.CodeEpid === '') return h('div.bandeau-fs', 'Pas de numéro EPID pour cet événement.');
     let v = info.NumEpid || '';
     return h('div.carte.epid', h('label', { for: 'epid' }, h('b', 'N° de cas généré par le DHIS2')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' },
       h('input', { id: 'epid', type: 'text', value: v, inputmode: 'numeric', placeholder: 'ex. 723', style: 'max-width:280px', oninput: e => { v = e.target.value; } }),

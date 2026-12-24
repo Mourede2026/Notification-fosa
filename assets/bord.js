@@ -47,15 +47,17 @@ const Bord = (function () {
   const cleNom = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
   const TEINTES = ['#ffffff', '#fee5d9', '#fcae91', '#fb6a4a', '#cb181d'];
   async function carte(zone) {
-    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true };
+    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '' };
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
     const liste = [].concat(...Object.keys(APP.ARRONDISSEMENTS).map(c => APP.ARRONDISSEMENTS[c].map(a => ({ commune: c, nom: a }))));
     const DECES = { maternel: 'Décès maternels', neonatal: 'Décès néonatals', autre: 'Autres décès' };
     const POLICE = "'Arial Narrow', 'Roboto Condensed', Arial, sans-serif";
     function uneCarte(evt, cas) {
       const NS = 'http://www.w3.org/2000/svg', points = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
-      const st = etat.style;
-      const zones = liste.map(z => { const l = cas.filter(c => cleNom(c.commune) === cleNom(z.commune) && cleNom(c.arrondissement) === cleNom(z.nom)); return Object.assign({ n: l.length, l }, z); });
+      const st = etat.style, [niveau, com, arr] = etat.lieu.split('|');
+      const choisis = liste.filter(z => !niveau || (z.commune === com && (niveau === 'c' || z.nom === arr)));
+      if (niveau) cas = cas.filter(c => cleNom(c.commune) === cleNom(com) && (niveau === 'c' || cleNom(c.arrondissement) === cleNom(arr)));
+      const zones = choisis.map(z => { const l = cas.filter(c => cleNom(c.commune) === cleNom(z.commune) && cleNom(c.arrondissement) === cleNom(z.nom)); return Object.assign({ n: l.length, l }, z); });
       const pas = Math.ceil(Math.max(1, ...zones.map(z => z.n)) / 4), noms = {};
       const classes = st.classes.length ? st.classes : TEINTES.map((t, i) => ({ couleur: t, min: i ? (i - 1) * pas + 1 : 0, max: i * pas }));
       zones.forEach(z => { const c = classes.find(c => z.n >= c.min && (c.max === '' || z.n <= c.max)); z.couleur = st.mode !== 'points' && c ? c.couleur : '#fff'; noms[cleNom(z.nom)] = z; });
@@ -68,14 +70,16 @@ const Bord = (function () {
       const HT = Math.max(H, 430);
       svg.setAttribute('viewBox', '0 0 860 ' + (HT + T + 75)); svg.setAttribute('style', 'width:100%;max-width:860px;background:#fff'); svg.setAttribute('font-family', POLICE);
       creer('rect', { width: '100%', height: '100%', fill: '#fff' });
-      const sem = etat.annee === U.semaineEpi(U.today()).annee ? 'semaines 1 à ' + U.semaineEpi(U.today()).semaine + ' de ' : '';
-      const titre = (DECES[evt] || Object.values(DECES).includes(evt) ? 'Répartition des ' + evt.toLowerCase() : 'Répartition des cas notifiés : ' + evt) + ' par arrondissement de résidence,';
-      [titre, 'communes de ' + Object.keys(APP.ARRONDISSEMENTS).join(', ') + ', ' + sem + etat.annee].forEach((t, i) => creer('text', { x: 430, y: HT + T + 35 + i * 20, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold', fill: '#111' }, t));
+      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : U.semaineEpi(etat.annee + '-12-28').semaine;
+      const territoire = niveau === 'a' ? 'l’arrondissement de ' + arr : niveau === 'c' ? 'la commune de ' + com : 'la zone sanitaire ' + etat.zone;
+      const quoi = Object.values(DECES).includes(evt) ? 'des ' + evt.toLowerCase() : 'des cas de ' + evt;
+      ['Répartition ' + quoi + ' dans ' + territoire + ',', 'de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee].forEach((t, i) => creer('text', { x: 430, y: HT + T + 28 + i * 21, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 'bold', fill: '#111' }, t));
+      creer('text', { x: 850, y: HT + T + 70, 'text-anchor': 'end', 'font-size': 10, fill: '#111' }, (st.pied || '') + ' ' + etat.zone);
       const g = creer('g', { transform: 'translate(20,' + T + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
       fs.forEach(x => creer('path', { d: chemin(x.f), fill: x.z.couleur, stroke: '#555', 'stroke-width': .7, 'fill-rule': 'evenodd' }, undefined, g));
-      etat.communes.features.forEach(f => creer('path', { d: chemin(f), fill: 'none', stroke: '#000', 'stroke-width': 3, 'stroke-linejoin': 'round' }, undefined, g));
+      if (!niveau) etat.communes.features.forEach(f => creer('path', { d: chemin(f), fill: 'none', stroke: '#000', 'stroke-width': 3, 'stroke-linejoin': 'round' }, undefined, g));
       // Noms sans chevauchement : on décale jusqu'à trouver une place libre
       const centre = f => { const r = points(f).map(p => p[0]).sort((a, b) => b.length - a.length)[0]; let A = 0, X = 0, Y = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length], d = p[0] * q[1] - q[0] * p[1]; A += d; X += (p[0] + q[0]) * d; Y += (p[1] + q[1]) * d; }); return pos([X / (3 * A), Y / (3 * A)]).split(' ').map(Number); };
       const centres = fs.map(x => ({ x, c: centre(x.f) })), pris = [];
@@ -117,7 +121,8 @@ const Bord = (function () {
       const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= 160) || 1, L = km * parKm, ye = HT + T - 20;
       [0, 1].forEach(i => creer('rect', { x: X + i * L / 2, y: ye, width: L / 2, height: 7, fill: i ? '#fff' : '#000', stroke: '#000' }));
       [0, km / 2, km].forEach((v, i) => ecrire(X + i * L / 2, ye - 5, v + (i === 2 ? ' km' : ''), { 'text-anchor': 'middle', 'font-size': 11 }));
-      return h('div.carte', svg, h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)'));
+      const source = () => new XMLSerializer().serializeToString(svg);
+      return h('div.carte', svg, h('div.barre', h('button.btn.sec.petit', { onclick: () => imprimer([source()]) }, 'Imprimer cette carte'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(source(), 'Carte_' + evt + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)')));
     }
     function exporter(svg, evt) {
       const v = svg.viewBox.baseVal, copie = svg.cloneNode(true), img = new Image();
@@ -132,9 +137,10 @@ const Bord = (function () {
       const lignes = h('div');
       const classes = () => { lignes.innerHTML = ''; st.classes.forEach((c, i) => lignes.appendChild(h('div', champ('De', c, 'min', 'number'), champ('à (vide = et plus)', c, 'max', 'number'), champ('Couleur', c, 'couleur', 'color'), h('button.btn.sec.petit', { type: 'button', onclick: () => { st.classes.splice(i, 1); classes(); } }, 'Retirer')))); };
       classes();
+      const pied = h('div', h('label', 'Texte en bas des cartes et courbes (suivi du sigle de la zone) '), h('input', { type: 'text', maxlength: 150, value: st.pied || '', style: 'width:100%', oninput: e => { st.pied = e.target.value; } }));
       const mode = h('select', { onchange: e => { st.mode = e.target.value; } }, [['zones', 'Zones colorées'], ['points', 'Points'], ['deux', 'Zones et points']].map(([v, t]) => h('option', { value: v }, t)));
       mode.value = st.mode;
-      return h('details.carte', h('summary', 'Paramétrer les légendes et couleurs (visible par tous)'),
+      return h('details.carte', h('summary', 'Paramétrer les légendes et couleurs (visible par tous)'), pied,
         h('div', champ('Cas suspects', st, 'suspect', 'color'), champ('Cas confirmés', st, 'confirme', 'color'), champ('Décès', st, 'deces', 'color'), mode, champ(' 1 point =', st, 'valeurPoint', 'number')),
         h('p', 'Valeurs de la légende (sans valeur : calcul automatique)'), lignes,
         h('button.btn.sec.petit', { type: 'button', onclick: () => { st.classes.push({ min: 0, max: '', couleur: '#fcae91' }); classes(); } }, 'Ajouter une valeur'), ' ',
@@ -151,13 +157,13 @@ const Bord = (function () {
       evts.forEach(m => corps.appendChild(uneCarte(m, etat.cas.filter(c => c.maladie === m))));
     }
     async function charger() {
-      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.cas.forEach(c => { c.maladie = c.maladie || { maternel: 'Décès maternels', neonatal: 'Décès néonatals', autre: 'Autres décès' }[c.deces] || ''; }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.cas.forEach(c => { c.maladie = c.maladie || { maternel: 'Décès maternels', neonatal: 'Décès néonatals', autre: 'Autres décès' }[c.deces] || ''; }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Toutes les cartes (une par événement)'));
       Array.from(new Set(etat.cas.map(c => c.maladie).filter(Boolean))).sort().forEach(m => choix.appendChild(h('option', { value: m }, m)));
       etat.maladie = ''; dessiner();
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon l’arrondissement de résidence du patient.')),
-      h('div.barre', choix, h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
+      h('div.barre', choix, h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
     try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); const c = await fetch('assets/geo/communes.geojson'); if (c.ok) etat.communes = await c.json(); } catch (e) { /* fichier non fourni */ }
     await charger();
   }
@@ -265,13 +271,34 @@ const Bord = (function () {
     s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(930, bas + 40, 'Semaines  ⟶', 12);
     let x = 120; s += txt(30, bas + 58, 'Légende :', 13, gras);
     [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']].forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
-    return s + txt(1090, bas + 90, 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
+    return s + txt(1090, bas + 90, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
   }
+  // Une seule courbe ou carte par feuille A4 paysage, en pleine page
   function imprimer(svgs) {
     const f = window.open('', '_blank');
     if (!f) return U.toast('Autorisez les fenêtres pour imprimer.', true);
-    f.document.write('<title>Courbes épidémiques</title><style>@page{size:A4 landscape;margin:6mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}svg{display:block;max-height:100vh;break-after:page}svg:last-child{break-after:auto}</style>' + svgs.join(''));
+    f.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Impression</title><style>@page{size:A4 landscape;margin:6mm}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}div{width:283mm;height:196mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}svg{display:block;width:100%!important;height:100%!important;max-width:none!important}</style>' + svgs.map(x => '<div>' + x + '</div>').join(''));
     f.document.close(); setTimeout(() => f.print(), 400);
+  }
+  // PDF dont la page est elle-même en paysage : utile quand le téléphone ou le navigateur impose le portrait
+  function pdfPaysage(source, nom) {
+    const d = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement, v = d.getAttribute('viewBox').split(' ').map(Number), img = new Image();
+    d.setAttribute('width', v[2]); d.setAttribute('height', v[3]); d.removeAttribute('style');
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = 2526; c.height = 1786;
+      const x = c.getContext('2d'), k = Math.min((c.width - 100) / v[2], (c.height - 100) / v[3]);
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(img, (c.width - v[2] * k) / 2, (c.height - v[3] * k) / 2, v[2] * k, v[3] * k);
+      const jpg = atob(c.toDataURL('image/jpeg', .93).split(',')[1]), dessin = 'q 842 0 0 595 0 0 cm /I Do Q';
+      const objets = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>',
+        '<</Type/XObject/Subtype/Image/Width ' + c.width + '/Height ' + c.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>stream\n' + jpg + '\nendstream', '<</Length ' + dessin.length + '>>stream\n' + dessin + '\nendstream'];
+      let pdf = '%PDF-1.4\n'; const pos = objets.map((o, i) => { const p = pdf.length; pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return p; });
+      const xref = pdf.length;
+      pdf += 'xref\n0 6\n0000000000 65535 f \n' + pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, ch => ch.charCodeAt(0))], { type: 'application/pdf' }));
+      a.download = nom.replace(/[^\p{L}\d]+/gu, '_') + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(d));
   }
 
   async function courbes(zone) {
@@ -294,7 +321,7 @@ const Bord = (function () {
       const montrer = () => cartes.forEach((c, i) => { c.hidden = i !== choisi; });
       const select = h('select', { 'aria-label': 'Affection', onchange: e => { choisi = +e.target.value; montrer(); } }, series.map((x, i) => h('option', { value: i }, x.maladie + ' (' + x.total + ')')));
       select.value = choisi; montrer();
-      corps.append(h('div.barre', select, h('button.btn.sec.petit', { onclick: () => imprimer([dessin(series[choisi])]) }, 'Imprimer cette courbe'), h('button.btn.sec.petit', { onclick: () => imprimer(series.map(dessin)) }, 'Imprimer toutes (une par page)')), h('div', cartes));
+      corps.append(h('div.barre', select, h('button.btn.sec.petit', { onclick: () => imprimer([dessin(series[choisi])]) }, 'Imprimer cette courbe'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(dessin(series[choisi]), 'Courbe_' + series[choisi].maladie + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => imprimer(series.map(dessin)) }, 'Imprimer toutes (une par page)')), h('div', cartes));
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), corps);
     await charger();

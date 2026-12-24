@@ -249,7 +249,7 @@ const Admin = (function () {
     window.onbeforeunload = () => Object.keys(modifies).length ? 'Des sigles ne sont pas enregistrés.' : undefined;
     const deps = [...new Set(zones.map(z => z.Departement))].sort();
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Zone sanitaire'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet dans le champ « Zone sanitaire » du rapport hebdomadaire imprimé ; sans sigle, le nom complet est imprimé.')), h('div.barre', bEnr)),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Zone sanitaire'), h('p', 'Paramétrez le sigle de chaque zone sanitaire. Il remplace le nom complet sur les rapports, les fiches, les courbes et les cartes ; sans sigle, le nom complet est utilisé.')), h('div.barre', bEnr)),
       h('div.barre', { style: 'margin-bottom:12px' }, h('select', { 'aria-label': 'Département', onchange: e => { etat.departement = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Tous les départements'), deps.map(d => h('option', { value: d }, d))),
         h('input', { type: 'search', placeholder: 'Rechercher une zone ou un sigle…', style: 'max-width:240px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();

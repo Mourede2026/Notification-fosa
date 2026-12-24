@@ -768,7 +768,8 @@ function resumeFiche_(f) {
   const o = {};
   COLS.Fiches.forEach(c => { if (c !== 'Donnees') o[c] = f[c]; });
   o.LaboRecu = !!((jsonSur_(f.Donnees, {}) || {}).labo || {}).par;
-  o.NumEpid = formatEpid_(o.NumEpid);
+  o.CodeEpid = codeEpid_(f);
+  o.NumEpid = formatEpid_(o.NumEpid, o.CodeEpid);
   return o;
 }
 
@@ -898,12 +899,13 @@ function listFiches_(a, p) {
 }
 
 // Style des cartes et courbes : réglé par l'administrateur, appliqué à tous
-const STYLE_DEF = { suspect: '#2e75b6', confirme: '#d7191c', deces: '#000000', mode: 'zones', valeurPoint: 1, classes: [] };
+const STYLE_DEF = { suspect: '#2e75b6', confirme: '#d7191c', deces: '#000000', mode: 'zones', valeurPoint: 1, classes: [], pied: 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire' };
 function style_() { return Object.assign({}, STYLE_DEF, jsonSur_(PropertiesService.getScriptProperties().getProperty('STYLE_CARTE'), {})); }
 function setStyle_(a, p) {
   if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
   const s = p.style || {}, coul = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
   const st = { suspect: coul(s.suspect, STYLE_DEF.suspect), confirme: coul(s.confirme, STYLE_DEF.confirme), deces: coul(s.deces, STYLE_DEF.deces),
+    pied: txt_(s.pied, 150) || STYLE_DEF.pied,
     mode: ['zones', 'points', 'deux'].indexOf(s.mode) >= 0 ? s.mode : 'zones', valeurPoint: Math.max(1, Math.round(Number(s.valeurPoint)) || 1),
     classes: (s.classes || []).slice(0, 8).map(c => ({ min: Math.max(0, Number(c.min) || 0), max: c.max === '' || c.max === null ? '' : Number(c.max) || 0, couleur: coul(c.couleur, '#ffffff') })) };
   PropertiesService.getScriptProperties().setProperty('STYLE_CARTE', JSON.stringify(st));
@@ -911,8 +913,27 @@ function setStyle_(a, p) {
 }
 // Un cas confirmé ou un décès reste un cas suspect : ce sont des sous-ensembles
 function confirme_(d) { return /^confirm/i.test(d.classification || '') || d.labResultat === 'Positif' || (d.labo || {}).labResultat === 'Positif'; }
-// N° EPID en majuscules, numéro final sur 6 chiffres au moins
-function formatEpid_(n) { return String(n || '').trim().toUpperCase().replace(/\d+$/, x => ('000000' + x).slice(-Math.max(6, x.length))); }
+// N° EPID : BEN-ZOU-DJI-26-0393-MEN. Un événement absent de cette liste n'a pas de numéro.
+const CODES_EPID = { 'cholera': 'CHL', 'meningite': 'MEN', 'fievre jaune': 'FJA', 'tetanos neonatal': 'TNN', 'pfa': 'POL', 'rougeole': 'ROU', 'shigellose': 'SHI', 'rage': 'RAG', 'charbon bacteridien': 'CHA',
+  'intoxication alimentaire': 'INTOX', 'fievre lassa': 'FHV', 'fievre ebola': 'FHV', 'dengue': 'FHV', 'fievre marburg': 'FHV', 'chikungunya': 'FHV', 'grippe': 'GRIP', 'ver de guinee': 'VDG', 'peste': 'PEST',
+  'fievre typhoide': 'TYPH', 'mpox': 'MPOX', 'covid-19': 'COVID', 'morsure de chien': 'RAG', 'hepatites': 'HEP', 'noma': 'NOMA', 'envenimation': 'RAG', 'pian': 'PIAN', 'lepre': 'LEPRE',
+  'ulcere de buruli': 'BUR', 'syphilis endemique': 'SYPH' };
+function codeEpid_(f) {
+  const deces = { deces_maternel: 'DMA', autres_deces: 'DAU', deces_neonatal: 'DNN' }[f.Type];
+  if (deces) return deces;
+  return CODES_EPID[String(f.Maladie || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*\)/, '').trim().toLowerCase()] || '';
+}
+// Les anciens numéros (Ben/Zou/Dji/26/000393) sont présentés au nouveau format
+function formatEpid_(n, code) {
+  const s = String(n || '').trim().toUpperCase();
+  const m = s.replace(/\//g, '-').match(/^(BEN-[A-Z]{1,3}-[A-Z]{1,3}-\d\d)-(\d+)(?:-([A-Z]+))?$/);
+  return m ? m[1] + '-' + String(Number(m[2])).padStart(4, '0') + ((m[3] || code) ? '-' + (m[3] || code) : '') : s;
+}
+// Sigle(s) des zones sanitaires (nom complet à défaut de sigle)
+function nomZones_(liste) {
+  const sig = siglesZones_();
+  return Array.from(new Set(liste.filter(f => f && f.ZoneSanitaire).map(f => sig[cleZone_(f.Departement, f.ZoneSanitaire)] || f.ZoneSanitaire))).join(', ');
+}
 
 // Carte : répartition des cas selon la RÉSIDENCE du patient (sans aucun nom)
 function carte_(a, p) {
@@ -921,7 +942,7 @@ function carte_(a, p) {
     const d = jsonSur_(f.Donnees, {}) || {};
     return { maladie: f.Maladie, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
-  return { ok: true, cas: cas, style: style_() };
+  return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -1125,12 +1146,14 @@ function setEpid_(a, p) {
   return avecVerrou_(() => {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
     if (!f || !peutVoirFiche_(a, f)) fail_('Fiche introuvable.');
-    // Seul le numéro de cas DHIS2 est saisi : Ben/Département/Commune/AA/numéro
+    // Seul le numéro de cas DHIS2 est saisi : BEN-DEP-COM-AA-numéro-CODE
+    const code = codeEpid_(f);
+    if (num && !code) fail_('Pas de numéro EPID pour cet événement.');
     if (/^\d+$/.test(num)) {
-      const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
-      num = ['Ben', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('/');
+      const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.toUpperCase(); };
+      num = ['BEN', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('-');
     }
-    num = formatEpid_(num);
+    num = formatEpid_(num, code);
     f.NumEpid = num;
     ecrireLigne_(SH.FICHES, f, f._row);
     return { ok: true, numEpid: num };
@@ -1199,8 +1222,7 @@ function courbe_(a, p) {
     if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; }
   });
   const lf = lire_(SH.FS), fs = a.raw.Role === 'ADMIN' ? lf.find(x => x.ID === p.fsId) : a.fs;
-  const zones = Array.from(new Set(lf.map(x => x.ZoneSanitaire).filter(Boolean)));
-  const lieu = { zone: fs ? fs.ZoneSanitaire : zones.join(', '), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
+  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
   return { ok: true, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
@@ -1472,7 +1494,7 @@ function labListe_(a, p) {
       if (l.convoye) s.convoyes++;
     }
     const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
-    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
+    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid, codeEpid_(f)), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
   fiches.sort((x, y) => (x.saisi - y.saisi) || String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
