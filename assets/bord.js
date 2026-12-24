@@ -46,6 +46,14 @@ const Bord = (function () {
   // ------------------------------------------------------------ Carte des cas par arrondissement de résidence
   const cleNom = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
   const TEINTES = ['#ffffff', '#fee5d9', '#fcae91', '#fb6a4a', '#cb181d'];
+  // Titre sur une seule ligne tant qu'il tient dans la largeur ; sinon retour à la ligne
+  const mesure = document.createElement('canvas').getContext('2d');
+  function couper(texte, largeur, taille, police) {
+    mesure.font = 'bold ' + taille + 'px ' + (police || 'Arial');
+    return String(texte).split(' ').reduce((l, m) => { const essai = l.length ? l[l.length - 1] + ' ' + m : m;
+      if (l.length && mesure.measureText(essai).width <= largeur) l[l.length - 1] = essai; else l.push(m); return l; }, []);
+  }
+
   async function carte(zone) {
     const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '' };
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
@@ -64,18 +72,19 @@ const Bord = (function () {
       const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
       if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
       const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
-      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(600 / (Math.max(...xs) - x0), 620 / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k, T = 16;
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(870 / (Math.max(...xs) - x0), 670 / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k, T = 30;
+      const W = (Math.max(...xs) - x0) * k;
       const svg = document.createElementNS(NS, 'svg');
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
-      const HT = Math.max(H, 430);
-      svg.setAttribute('viewBox', '0 0 860 ' + (HT + T + 75)); svg.setAttribute('style', 'width:100%;max-width:860px;background:#fff'); svg.setAttribute('font-family', POLICE);
+      svg.setAttribute('viewBox', '0 0 1123 794'); svg.setAttribute('style', 'width:100%;height:auto;background:#fff'); svg.setAttribute('font-family', POLICE);
       creer('rect', { width: '100%', height: '100%', fill: '#fff' });
       const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : U.semaineEpi(etat.annee + '-12-28').semaine;
       const territoire = niveau === 'a' ? 'l’arrondissement de ' + arr : niveau === 'c' ? 'la commune de ' + com : 'la zone sanitaire ' + etat.zone;
       const quoi = Object.values(DECES).includes(evt) ? 'des ' + evt.toLowerCase() : 'des cas de ' + evt;
-      ['Répartition ' + quoi + ' dans ' + territoire + ',', 'de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee].forEach((t, i) => creer('text', { x: 430, y: HT + T + 28 + i * 21, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 'bold', fill: '#111' }, t));
-      creer('text', { x: 850, y: HT + T + 70, 'text-anchor': 'end', 'font-size': 10, fill: '#111' }, (st.pied || '') + ' ' + etat.zone);
-      const g = creer('g', { transform: 'translate(20,' + T + ')' });
+      couper('Répartition ' + quoi + ' dans ' + territoire + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, 1060, 19, POLICE)
+        .forEach((t, i) => creer('text', { x: 561, y: 732 + i * 23, 'text-anchor': 'middle', 'font-size': 19, 'font-weight': 'bold', fill: '#111' }, t));
+      creer('text', { x: 1100, y: 782, 'text-anchor': 'end', 'font-size': 10, fill: '#111' }, (st.pied || '') + ' ' + etat.zone);
+      const g = creer('g', { transform: 'translate(' + (30 + (870 - W) / 2) + ',' + (T + (670 - H) / 2) + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
       fs.forEach(x => creer('path', { d: chemin(x.f), fill: x.z.couleur, stroke: '#555', 'stroke-width': .7, 'fill-rule': 'evenodd' }, undefined, g));
@@ -101,11 +110,11 @@ const Bord = (function () {
       if (etat.nomsCom) Object.keys(APP.ARRONDISSEMENTS).forEach(com => { const l = centres.filter(o => o.x.z.commune === com); if (l.length) poser(com.toUpperCase(), [0, 1].map(i => l.reduce((s, o) => s + o.c[i], 0) / l.length), 15, true); });
       if (etat.nomsArr) centres.forEach(o => poser(o.x.z.nom, o.c, 10.5));
       // Légende à droite
-      const X = 660; let y = T + 90;
+      const X = 920; let y = T + 90;
       const ecrire = (x, y, t, o) => creer('text', Object.assign({ x, y, 'font-size': 13, fill: '#111' }, o), t);
       // Nord
-      creer('path', { d: 'M700 ' + (T + 8) + 'l12 34l-12 -9l-12 9z', fill: '#000' });
-      ecrire(700, T + 60, 'N', { 'text-anchor': 'middle', 'font-weight': 'bold', 'font-size': 16 });
+      creer('path', { d: 'M960 ' + (T + 8) + 'l12 34l-12 -9l-12 9z', fill: '#000' });
+      ecrire(960, T + 60, 'N', { 'text-anchor': 'middle', 'font-weight': 'bold', 'font-size': 16 });
       if (st.mode !== 'points') {
         ecrire(X, y, 'Nombre de cas', { 'font-weight': 'bold' });
         classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; creer('rect', { x: X, y: y - 12, width: 20, height: 14, fill: c.couleur, stroke: '#555' }); ecrire(X + 28, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? String(c.min) : c.min + ' – ' + c.max); });
@@ -118,11 +127,11 @@ const Bord = (function () {
       }
       ecrire(X, y, zones.reduce((s, z) => s + z.n, 0) + ' cas placé(s) sur ' + cas.length, { 'font-size': 12 });
       // Échelle de distance
-      const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= 160) || 1, L = km * parKm, ye = HT + T - 20;
+      const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= 160) || 1, L = km * parKm, ye = 690;
       [0, 1].forEach(i => creer('rect', { x: X + i * L / 2, y: ye, width: L / 2, height: 7, fill: i ? '#fff' : '#000', stroke: '#000' }));
       [0, km / 2, km].forEach((v, i) => ecrire(X + i * L / 2, ye - 5, v + (i === 2 ? ' km' : ''), { 'text-anchor': 'middle', 'font-size': 11 }));
       const source = () => new XMLSerializer().serializeToString(svg);
-      return h('div.carte', svg, h('div.barre', h('button.btn.sec.petit', { onclick: () => imprimer([source()]) }, 'Imprimer cette carte'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(source(), 'Carte_' + evt + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)')));
+      return h('div.carte.graphe', svg, h('div.barre', h('button.btn.sec.petit', { onclick: () => imprimer([source()]) }, 'Imprimer cette carte'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(source(), 'Carte_' + evt + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)')));
     }
     function exporter(svg, evt) {
       const v = svg.viewBox.baseVal, copie = svg.cloneNode(true), img = new Image();
@@ -188,17 +197,29 @@ const Bord = (function () {
       const couleur = v => v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas';
       const carte = (nom, ls) => { const t = taux(tous(ls)); return h('div.carte.jauge', { style: 'padding:8px 12px;min-width:150px' }, h('b', nom),
         ['Promptitude', 'Complétude'].map((lib, k) => h('div.petit', lib + ' ', h('b' + couleur(t[k]), fmtPct(t[k]))))); };
-      const rangTotal = (lib, ls, k) => h('tr.total', h('td', h('b', lib)), parSemaine(ls, k).map(v => h('td.c', fmtPct(v))), h('td.c', k === 0 ? h('b', fmtPct(taux(tous(ls))[0])) : ''), h('td.c', k === 1 ? h('b', fmtPct(taux(tous(ls))[1])) : ''));
-      const rangs = [];
+      const n = r.semaines.length;
+      const mois = r.semaines.map(x => new Date(new Date(U.bornes(etat.annee, x).debut).getTime() + 3 * 864e5).toLocaleDateString('fr-FR', { month: 'long' }));
+      const bandeMois = mois.reduce((l, m) => { if (l.length && l[l.length - 1][0] === m) l[l.length - 1][1]++; else l.push([m, 1]); return l; }, []);
+      const rangTotal = (lib, ls, k) => h('tr.total', h('td'), h('td.nom', lib), parSemaine(ls, k).map(v => h('td', v === null ? '' : String(Math.round(v)))),
+        h('td', k === 0 ? fmtPct(taux(tous(ls))[0]) : ''), h('td', k === 1 ? fmtPct(taux(tous(ls))[1]) : ''));
+      const rangs = []; let num = 0;
       groupes.forEach(g => {
-        if (g.nom) rangs.push(h('tr.total', h('td', h('b', g.nom.toUpperCase())), h('td', { colspan: r.semaines.length + 2 })));
-        g.lignes.forEach(l => { const t = taux(l.cells); rangs.push(h('tr', h('td', h('b', l.nom)), l.cells.map(c => h('td.c', h('span.bp.' + c, { title: titre[c], 'aria-label': titre[c] }))), h('td.c', fmtPct(t[0])), h('td.c', fmtPct(t[1])))); });
+        if (g.nom) rangs.push(h('tr.groupe', h('td'), h('td.nom', g.nom.toUpperCase()), h('td', { colspan: n + 2 })));
+        g.lignes.forEach(l => { const t = taux(l.cells); rangs.push(h('tr', h('td', String(++num)), h('td.nom', l.nom),
+          l.cells.map(c => h('td.x.' + c, { title: titre[c], 'aria-label': titre[c] })), h('td', fmtPct(t[0])), h('td', fmtPct(t[1])))); });
         if (g.nom) rangs.push(rangTotal('Promptitude ' + g.nom, g.lignes, 0), rangTotal('Complétude ' + g.nom, g.lignes, 1));
       });
+      const toutes = [].concat(...groupes.map(g => g.lignes));
+      rangs.push(rangTotal('Promptitude globale', toutes, 0), rangTotal('Complétude globale', toutes, 1));
       corps.innerHTML = '';
-      const tableau = !r.semaines.length ? h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')
-        : h('div.carte', h('button.btn.sec.petit', { style: 'margin-bottom:8px', onclick: () => excel(r.semaines, groupes).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'),
-          h('div.defil', h('table.liste.bord', h('thead', h('tr', h('th', 'Formations sanitaires'), r.semaines.map(sm => h('th.c', 'S' + sm)), h('th.c', 'Promptitude'), h('th.c', 'Complétude'))), h('tbody', rangs, rangTotal('Promptitude globale', r.lignes, 0), rangTotal('Complétude globale', r.lignes, 1)))));
+      const tableau = !n ? h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')
+        : h('div.carte', h('button.btn.petit', { style: 'margin-bottom:8px', onclick: () => excel(r.semaines, groupes).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'),
+          h('div.defil', h('table.xl', h('thead',
+            h('tr', h('th.grand', { colspan: n + 4 }, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + etat.annee)),
+            h('tr', h('th.grand', { colspan: n + 4 }, 'Semaine Épidémiologique')),
+            h('tr', h('th', { colspan: 2 }), bandeMois.map(([m, c]) => h('th.mois', { colspan: c }, m)), h('th', { colspan: 2 })),
+            h('tr', h('th', 'N°'), h('th', 'FORMATIONS SANITAIRES'), r.semaines.map(x => h('th', String(x))), h('th', 'Promptitude (%)'), h('th', 'Complétude (%)'))),
+            h('tbody', rangs))));
       const legende = h('div.legende', ['P', 'T', 'M', 'E'].map(c => h('span', h('span.bp.' + c), ' ' + titre[c])), h('span.muet', 'Le rapport est évalué chaque lundi suivant la semaine, avant 10 h (première validation retenue).'));
       corps.append(h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, admin ? groupes.map(g => carte(g.nom, g.lignes)) : null, carte('Global', r.lignes)), tableau, legende);
     }
@@ -316,7 +337,7 @@ const Bord = (function () {
       r.series.forEach(x => { if (noms.indexOf(x.maladie) < 0) noms.push(x.maladie); });
       const series = noms.map(n => r.series.find(x => x.maladie === n) || { maladie: n, total: 0, deces: 0, cas: new Array(r.nbSemaines).fill(0), decesSem: new Array(r.nbSemaines).fill(0), confSem: new Array(r.nbSemaines).fill(0) });
       const dessin = x => histogramme(x, r.nbSemaines, r.style, r.lieu, r.annee, r.semaineCourante);
-      const cartes = series.map(x => h('div.carte.courbe', { 'data-total': x.total }, h('div', { html: dessin(x) })));
+      const cartes = series.map(x => h('div.carte.courbe.graphe', { 'data-total': x.total }, h('div', { html: dessin(x) })));
       let choisi = Math.max(0, series.findIndex(x => x.total));
       const montrer = () => cartes.forEach((c, i) => { c.hidden = i !== choisi; });
       const select = h('select', { 'aria-label': 'Affection', onchange: e => { choisi = +e.target.value; montrer(); } }, series.map((x, i) => h('option', { value: i }, x.maladie + ' (' + x.total + ')')));

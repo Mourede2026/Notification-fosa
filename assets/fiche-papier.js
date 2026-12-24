@@ -65,8 +65,16 @@ const FichePapier = (function () {
     const lay = L()[FICHES[id]]; if (!lay) return null;
     const out = [], R = alea(id + (c.info && c.info.ID || ''));
     const texte = (p, x, y, w, s, txt, ancre, nom) => { if (txt === '' || txt === undefined || txt === null) return; const r = R(); out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s: s * (0.96 + r * .1), txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start' }); };
-    lay.f.forEach(f => {
-      const v = val(f.k, d, c);
+    // 2e emplacement du notificateur, non prévu dans le calage d'origine
+    const a = c.info && c.info.ID ? (c.info.Auteur || { nom: c.info.CreePar, Signature: c.info.Signature }) : { nom: (((c.user || {}).Prenom || '') + ' ' + ((c.user || {}).Nom || '')).trim(), tel: (c.user || {}).Telephone, qualif: (c.user || {}).Qualification };
+    const defauts = { notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
+    d = Object.assign({}, d);
+    if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
+    if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
+    const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10 });
+    const EXTRA = { f02: [t('@notif', 57, 826, 500)], f03: [t('@notif', 200, 823, 360)], f04: [t('@notif', 40, 763, 250)], f06: [t('enqStructure', 92, 810, 100)], f10: [t('@notif', 290, 692, 290)] };
+    lay.f.concat(EXTRA[FICHES[id]] || []).forEach(f => {
+      const v = f.k === '@notif' ? (c.vierge ? '' : [d.notifNom, d.notifQualif, d.notifTel].filter(Boolean).join(', ')) : val(f.k, d, c);
       if (f.t === 'img') { // signature / cachet
         const src = f.what === 'cachet' ? (c.fs || {}).Cachet : (c.info && c.info.ID ? c.info : c.user || {}).Signature;
         if (src && !c.vierge) out.push({ p: f.p, a: 'img', href: src, x: f.x, y: f.y, w: f.w, h: f.h });

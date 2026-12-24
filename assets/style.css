@@ -503,3 +503,32 @@ table.bord thead th:first-child { z-index: 3; }
 .cim-liste { max-height: 15rem; overflow-y: auto; border: 1px solid #8886; border-radius: 6px; margin-top: 4px; background: #fff; }
 .cim-liste button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid #8883; background: none; color: #111; font: inherit; cursor: pointer; }
 .cim-liste button:hover, .cim-liste button.actif { background: #e6f2ec; }
+
+/* Cartes et graphiques : toujours en A4 paysage */
+@page graphe { size: A4 landscape; margin: 8mm; }
+@media print {
+  body:not(.impr) .graphe { page: graphe; break-before: page; break-after: page; break-inside: avoid; }
+  body:not(.impr) .graphe { border: 0; padding: 0; box-shadow: none; }
+  body:not(.impr) .graphe .barre { display: none; }
+  body:not(.impr) .graphe svg { width: 100%; height: auto; max-height: 180mm; }
+}
+
+/* En-têtes et barres de sélection */
+.lateral, .entete, .barre-mobile { background: linear-gradient(175deg, #0d3b66, #14637a 60%, #0b6b50); color: #fff; }
+.titre-page, .barre-flottante .bf-ligne { background: linear-gradient(100deg, #0d3b66, #17708a 65%, #12855f); color: #fff; padding: 12px 16px; border-radius: 10px 10px 0 0; border-bottom: 5px solid;
+  border-image: linear-gradient(90deg, #12a05c 0 33%, #fcd116 33% 66%, #e8112d 66%) 1; }
+.titre-page h1, .titre-page p, .barre-flottante .bf-titre h1, .barre-flottante .bf-titre p { color: #fff; }
+.titre-page .btn.sec { background: #fff; color: #0d3b66; }
+.barre:has(> select), .barre-flottante .bf-ligne .barre { background: #e8f1f8; padding: 8px 10px; border-radius: 8px; }
+.barre > select { background-color: #fff; color: #14212b; border: 1px solid #b7c9d8; border-left: 5px solid #1f77b4; border-radius: 6px; font-weight: 600; }
+.barre > select:nth-of-type(2) { border-left-color: #12a05c; } .barre > select:nth-of-type(3) { border-left-color: #e8a100; } .barre > select:nth-of-type(4) { border-left-color: #8e44ad; }
+.jauge { border-top: 5px solid #1f77b4; } .jauge + .jauge { border-top-color: #12a05c; } .jauge + .jauge + .jauge { border-top-color: #e8a100; }
+table.liste thead th { background: #1d5c85; color: #fff; }
+/* Tableau de promptitude et complétude, comme le fichier Excel */
+table.xl { border-collapse: collapse; width: 100%; font-size: .85rem; background: #fff; color: #000; }
+table.xl th, table.xl td { border: 1px solid #333; padding: 4px 6px; text-align: center; min-width: 28px; }
+table.xl .nom { text-align: left; white-space: nowrap; font-weight: 600; }
+table.xl .grand { font-size: 1rem; background: #d9e6f2; } table.xl .mois { background: #fde9c8; text-transform: capitalize; }
+table.xl tr.groupe td { background: #f1f1f1; font-weight: 700; } table.xl tr.total td { background: #eaf3ee; font-weight: 700; }
+table.xl td.x.P { background: #00b050; } table.xl td.x.T { background: #ffff00; } table.xl td.x.M { background: #ff0000; } table.xl td.x.E { background: #c9ced1; }
+table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }

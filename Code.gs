@@ -413,11 +413,12 @@ function saveDecoupage_(a, p) {
 
 function listZones_() {
   const sig = siglesZones_(), zones = {};
+  lire_(SH.ZONES).forEach(z => { if (z.ZoneSanitaire) zones[cleZone_(z.Departement, z.ZoneSanitaire)] = { Departement: z.Departement, ZoneSanitaire: z.ZoneSanitaire, NbFS: 0, Sigle: String(z.Sigle || ''), FS: [] }; });
   lire_(SH.FS).forEach(f => {
     if (!f.ZoneSanitaire) return;
     const k = cleZone_(f.Departement, f.ZoneSanitaire);
-    if (!zones[k]) zones[k] = { Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, NbFS: 0, Sigle: sig[k] || '' };
-    zones[k].NbFS++;
+    if (!zones[k]) zones[k] = { Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, NbFS: 0, Sigle: sig[k] || '', FS: [] };
+    zones[k].NbFS++; zones[k].FS.push(f.Nom);
   });
   const l = Object.keys(zones).map(k => zones[k]).sort((a, b) => String(a.Departement).localeCompare(String(b.Departement)) || String(a.ZoneSanitaire).localeCompare(String(b.ZoneSanitaire)));
   return { ok: true, zones: l };
@@ -641,6 +642,9 @@ function inscription_(p) {
   motDePasseValide_(p.motDePasse);
   const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
+  const cachet = p.cachet ? imageValide_(p.cachet) : '';
+  if (!signature) fail_('La signature est obligatoire.');
+  if (!txt_(p.qualification, 80)) fail_('La qualification est obligatoire.');
   return avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
@@ -648,6 +652,9 @@ function inscription_(p) {
     const sel = Utilities.getUuid();
     ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', Portee: !labo && fonction === 'RESP' ? 'RESP' : '', FSId: st.id, ServiceId: st.services[0].id,
       Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
+    // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
+    const centre = cachet && lire_(SH.FS).find(x => x.ID === st.id);
+    if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
 }
@@ -790,6 +797,10 @@ function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
   const data = p.data && typeof p.data === 'object' ? p.data : fail_('Données manquantes.');
   if (!p.id && a.role !== 'ADMIN') data.notifNom = (a.user.Nom + ' ' + a.user.Prenom).trim();
+  if (!p.id && a.role !== 'ADMIN') {   // partie notificateur et enquêteur : reprise de l'inscription si vide
+    const moi = { notifQualif: a.raw.Qualification, notifTel: a.raw.Telephone, enqNom: data.notifNom, enqTitre: a.raw.Qualification, enqTel: a.raw.Telephone, enqStructure: a.fs && a.fs.Nom };
+    Object.keys(moi).forEach(k => { if (!data[k] && moi[k]) data[k] = String(moi[k]); });
+  }
   if (estLabo_(a)) fail_('Le laboratoire ne notifie pas de cas : il saisit ses résultats dans la page Laboratoire.');
   const dn = txt_(data.dateNotification, 10);
   const sem = semaineEpi_(dn);
@@ -952,7 +963,7 @@ function getFiche_(a, p) {
   let data = {};
   try { data = JSON.parse(f.Donnees); } catch (e) {}
   const auteur = lire_(SH.USERS).find(u => (u.Prenom + ' ' + u.Nom) === f.CreePar);
-  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '', Modifiable: modifiable_(a, f.Annee, f.Semaine) }), data: data };
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '', Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: modifiable_(a, f.Annee, f.Semaine) }), data: data };
 }
 
 // ============================================================
@@ -1394,7 +1405,7 @@ function adminOverview_(a, p) {
 function rapportsPeriode_(a, p) {
   const annee = Number(p.annee), s1 = Number(p.semaine), s2 = Number(p.semaineFin || p.semaine);
   if (!annee || !s1 || s2 < s1) fail_('Période invalide.');
-  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && !r.ServiceId && statutRapport_(r) === 'Validé' && filtrerFS_(a, p, r));
+  return lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee && Number(r.Semaine) >= s1 && Number(r.Semaine) <= s2 && (a.role === 'ACTEUR' && a.raw.ServiceId ? r.ServiceId === a.raw.ServiceId : !r.ServiceId) && statutRapport_(r) === 'Validé' && filtrerFS_(a, p, r));
 }
 
 function somme4_(x, y) { return [0, 1, 2, 3].map(i => (x ? x[i] : 0) + (y ? y[i] : 0)); }

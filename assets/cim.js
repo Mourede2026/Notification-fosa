@@ -1,5 +1,5 @@
 /* Liste de codes CIM-10 (OMS) des affections et causes de décès les plus courantes en surveillance au Bénin.
-   Ce n'est PAS la classification complète : un code absent de la liste peut être saisi librement (ex. « K80 »). */
+   La classification complète est ajoutée depuis cim-data.js ; la saisie libre reste possible. */
 window.CIM = (function () {
   const L = [
 ['A00','Choléra'],['A01','Fièvres typhoïde et paratyphoïde'],['A03','Shigellose'],['A04','Autres infections intestinales bactériennes'],['A05','Autres intoxications alimentaires bactériennes'],['A06','Amibiase'],['A09','Diarrhée et gastro-entérite d’origine présumée infectieuse'],
@@ -23,7 +23,9 @@ window.CIM = (function () {
 ['U07.1','COVID-19, virus identifié'],['V89','Accident de la circulation (véhicule, type non précisé)'],['W19','Chute, sans précision'],['W54','Morsure ou coup porté par un chien'],['W74','Noyade et submersion, sans précision'],['X09','Exposition à fumée, feu et flammes non précisés'],['X49','Intoxication accidentelle par substances nocives, sans précision'],['Y09','Agression par moyen non précisé']
   ];
   const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const items = L.map(x => ({ code: x[0], label: x[1], txt: x[0] + ' — ' + x[1] }));
+  const vus = new Set(L.map(x => x[0]));   // les libellés d'usage courant ci-dessus passent en premier
+  const complet = L.concat(String(window.CIM_DATA || '').split('\n').filter(Boolean).map(l => l.split('\t')).filter(x => !vus.has(x[0])));
+  const items = complet.map(x => ({ code: x[0], label: x[1], txt: x[0] + ' — ' + x[1], net: ' ' + norm(x[0] + ' ' + x[1]).replace(/['’(),\[\]-]/g, ' ') }));
   return {
     items,
     // « B05 — Rougeole » → « B05 » ; texte libre → premier mot

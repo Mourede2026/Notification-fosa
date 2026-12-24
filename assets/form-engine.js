@@ -13,17 +13,19 @@ const FormEngine = (function () {
       const mots = net(champ.value).split(' ').filter(Boolean);
       liste.innerHTML = ''; actif = -1;
       if (!mots.length) return fermer();
-      const q = mots.join(' ');
-      const trouves = window.CIM.items.map(x => x.txt).filter(t => { const n = ' ' + net(t); return mots.every(m => n.indexOf(' ' + m) !== -1); })
-        .sort((a, b) => (net(b).indexOf(q) === 0) - (net(a).indexOf(q) === 0));
+      const q = ' ' + mots.join(' ');
+      const tous = window.CIM.items.filter(x => mots.every(m => x.net.indexOf(' ' + m) !== -1))
+        .sort((a, b) => (b.net.indexOf(q) !== -1) - (a.net.indexOf(q) !== -1) || a.code.length - b.code.length);
+      const trouves = tous.slice(0, 60).map(x => x.txt);
       trouves.forEach(t => liste.appendChild(U.h('button', { type: 'button', role: 'option', tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => choisir(t) }, t)));
+      if (tous.length > 60) liste.appendChild(U.h('div.note', (tous.length - 60) + ' autres résultats : précisez la saisie.'));
       liste.hidden = !trouves.length;
     }
     champ.addEventListener('input', () => { fixer(champ.value); montrer(); });
     champ.addEventListener('focus', montrer);
     champ.addEventListener('blur', () => { fermer(); const v = window.CIM.normaliser(champ.value); if (v !== champ.value) { champ.value = v; fixer(v); } });
     champ.addEventListener('keydown', e => {
-      const o = liste.children; if (liste.hidden) return;
+      const o = liste.querySelectorAll('button'); if (liste.hidden) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); actif = (actif + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length; Array.from(o).forEach((b, i) => b.classList.toggle('actif', i === actif)); o[actif].scrollIntoView({ block: 'nearest' }); }
       else if (e.key === 'Enter' && actif >= 0) { e.preventDefault(); choisir(o[actif].textContent); }
       else if (e.key === 'Escape') fermer();
@@ -41,6 +43,7 @@ const FormEngine = (function () {
       case '@today': return U.today();
       case '@user.nom': return ((u.Prenom || '') + ' ' + (u.Nom || '')).trim();
       case '@user.tel': return u.Telephone || '';
+      case '@user.profession': { const q = U.norm(u.Qualification || ''); if (!q) return ''; return /sage/.test(q) ? 'Sage-femme' : /infirm/.test(q) ? 'Infirmier' : /medecin|docteur/.test(q) ? 'Médecin' : /pharma/.test(q) ? 'Pharmacien' : /dentiste/.test(q) ? 'Dentiste' : ''; }
       case '@user.qualif': return u.Qualification || '';
       default: { const m = /^@fs\.(\w+)$/.exec(v); return m ? (f[m[1]] || '') : ''; }
     }

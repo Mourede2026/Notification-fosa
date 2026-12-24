@@ -7,9 +7,9 @@
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
@@ -39,10 +39,11 @@
   // Lien d'un service : #/inscription/S-<id> (un lien par service). Il ouvre TOUJOURS la page de connexion de ce service,
   // même si quelqu'un est déjà connecté dans ce navigateur ; de là, on se connecte ou on crée son compte.
   const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+)/) || [])[1] || '';
+  const autreLien = () => !!lienService() && !(session && session.user.ServiceId === lienService());
   async function ecranInscription() {
     const invitation = lienService();
     const retour = () => ecranConnexion();   // on reste sur le lien du service : retour à SA page de connexion
-    const f = { signature: '', invitation, fonction: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const f = { signature: '', cachet: '', invitation, fonction: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
     const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
     const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; } });
@@ -56,16 +57,19 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
+      if (!f.signature) { dire('Ajoutez votre signature : photo ou dessin.'); btn.disabled = false; return; }
       try { await U.appel('inscription', f); U.toast('Demande envoyée. L’administrateur ou le point focal doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
         fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
         fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
-      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification', saisie('qualification', 'text')),
+      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification *', saisie('qualification', 'text', true)),
       champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
-      champ('Ma signature (photo)', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
-      padSignature(signer), apercu, btn,
+      champ('Ma signature (photo) *', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
+      padSignature(signer), apercu,
+      champ('Cachet du centre (photo, facultatif)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await reduireImage(e.target.files[0]); U.toast('Cachet ajouté.'); } catch (x) { f.cachet = ''; dire(x.message); } } })),
+      btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
     try {
@@ -169,7 +173,7 @@
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
     if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new' && p[1] !== 'local') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
@@ -193,6 +197,7 @@
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
+      else if (page === 'synthese' && !admin && !collecteur() && !labo()) { pret(); await Admin.synthese(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
       else if (page === 'archives') { pret(); await Bord.archives(zone); }
       else if (page === 'labo') { pret(); await Labo.page(zone); }
@@ -374,7 +379,7 @@
   }
 
   // ---------------------------------------------------------------- Liste des fiches
-  function tableauFiches(fiches, avecFS, onSupprimer) {
+  function tableauFiches(fiches, avecFS, onSupprimer, lectureSeule) {
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     const avecSv = fiches.some(f => f.ServiceNom);
@@ -383,10 +388,40 @@
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
-        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
+        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
+  }
+
+  async function dossiers(zone) {
+    const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: true, ouverts: {} });
+    const moi = ((session.user.Prenom || '') + ' ' + (session.user.Nom || '')).trim();
+    const corps = h('div'), titre = h('h2'), onglets = h('div.barre'), semaines = h('div.barre');
+    const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
+    let numero = 0;
+    async function charger() {
+      const n = ++numero, enCours = e.annee === cur.annee && e.semaine === cur.semaine, b = U.bornes(e.annee, e.semaine);
+      titre.textContent = 'Semaine ' + e.semaine + ' de ' + e.annee + (enCours ? ' (en cours)' : '');
+      const aller = (lib, vers, off) => h('button.btn.sec', { type: 'button', disabled: off, onclick: () => { const w = vers(e.annee, e.semaine); e.annee = w.annee; e.semaine = w.semaine; charger(); } }, lib);
+      semaines.replaceChildren(aller('Semaine précédente', U.semainePrec, false), aller('Semaine suivante', U.semaineSuiv, enCours));
+      onglets.replaceChildren(...[[true, 'Mes cas'], [false, session.user.ServiceId ? 'Tout mon service' : 'Toute ma formation sanitaire']].map(([v, lib]) =>
+        h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); } }, lib)));
+      corps.replaceChildren(h('p.chargement', 'Chargement…'));
+      try {
+        const r = await U.appel('listFiches', { annee: e.annee, semaine: e.semaine });
+        if (n !== numero) return;
+        const l = r.fiches.filter(f => !e.miens || String(f.CreePar).trim() === moi), groupes = {};
+        l.forEach(f => { (groupes[f.Type] = groupes[f.Type] || []).push(f); });
+        corps.replaceChildren(h('p.muet', l.length + ' fiche(s)'), ...Object.keys(groupes).map(t => h('details.carte', { open: !!e.ouverts[t], ontoggle: ev => { e.ouverts[t] = ev.target.open; } },
+          h('summary', { style: 'cursor:pointer;font-weight:600' }, nomType(t) + ' (' + groupes[t].length + ')'),
+          h('div', { style: 'max-height:60vh;overflow:auto' }, tableauFiches(groupes[t], false, null, collecteur())))));
+      } catch (x) { if (n === numero) corps.replaceChildren(h('div.alerte', x.reseau ? 'Cette semaine n’a pas encore été chargée sur cet appareil. Reconnectez-vous à Internet pour la voir.' : x.message)); }
+    }
+    zone.append(h('div.titre-page', h('h1', 'Mes notifications')), titre, semaines, onglets, corps);
+    const att = await Offline.carteAttente(nomType); if (att) zone.append(att);
+    await charger();
   }
 
   async function listeFiches(zone) {
+    if (!estAdmin()) return dossiers(zone);
     const admin = estAdmin(), cur = U.semaineEpi(U.today());
     const etat = window.__fiches || (window.__fiches = { annee: cur.annee, semaine: '', type: '', q: '', departement: '', zoneSanitaire: '', commune: '' });
     const corps = h('div'), compteur = h('span.muet.petit');
@@ -548,12 +583,12 @@
     session = U.Session.get();
     // Demande au navigateur de ne pas effacer la session ni les fiches en attente
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    if (lienService() || !session) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
+    if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') Offline.demarrer();
     prechauffer();
     try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
-  window.addEventListener('hashchange', () => { if (lienService()) ecranConnexion(); else if (session) route(); });
+  window.addEventListener('hashchange', () => { if (autreLien()) ecranConnexion(); else if (session) route(); });
   demarrer();
 })();
