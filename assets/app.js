@@ -220,8 +220,8 @@
     catch (e) {
       if (!e.reseau) throw e;
       const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);
-      zone.append(h('div.alerte', 'Connexion indisponible : le suivi des rapports et des cas ne peut pas être affiché. Vous pouvez néanmoins notifier des cas, ils seront envoyés au retour du réseau.'),
-        h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Fonctionne sans connexion'))), att);
+
+      zone.append(h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondante'))), att || '');
       return;
     }
     const recus = {}; lr.rapports.forEach(r => { recus[r.Annee + '-' + r.Semaine] = r; });
@@ -301,7 +301,7 @@
       erreurs.hidden = true; btn.disabled = true; btn.textContent = 'Enregistrement…';
       const m = FS.meta(schema.id, v.donnees);
       try { const r = await enregistrerFiche(schema, v.donnees, m, info, itemLocal);
-        if (r.attente) U.toast(Offline.enLigne() ? 'Réseau indisponible : fiche gardée sur l’appareil, elle sera envoyée automatiquement.' : 'Hors connexion : fiche enregistrée sur l’appareil, elle sera envoyée dès que le réseau reviendra.');
+      if (r && r.attente) U.toast('Fiche enregistrée.');
         else U.toast('Fiche enregistrée — semaine S' + r.semaine + '.');
         window.onbeforeunload = null; location.hash = '#/fiches'; }
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }

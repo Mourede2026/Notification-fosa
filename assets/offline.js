@@ -85,10 +85,9 @@ const Offline = (function () {
     } finally { enCours = false; }
     const restantes = await nombre();
     changement();
-    if (envoyees) { U.toast(envoyees + ' fiche(s) envoyée(s) au serveur.'); window.dispatchEvent(new Event('donnees-maj')); }
+    if (envoyees) { window.dispatchEvent(new Event('donnees-maj')); }
     if (manuel || erreurs || expire) {
-      if (expire) U.toast('Session expirée : reconnectez-vous, vos fiches en attente sont conservées.', true);
-      else if (erreurs) U.toast(erreurs + ' fiche(s) refusée(s) par le serveur : ouvrez-les pour corriger.', true);
+      if (erreurs) U.toast(erreurs + ' fiche(s) refusée(s) par le serveur : ouvrez-les pour corriger.', true);
       else if (coupure) U.toast('Connexion instable : nouvelle tentative automatique.', true);
       else if (!envoyees && !restantes) U.toast('Rien à envoyer.');
     }
@@ -99,38 +98,19 @@ const Offline = (function () {
 
   // ---------------------------------------------------------------- Bandeau d'état (hors ligne / en attente)
   function changement() { window.dispatchEvent(new Event('offline-etat')); }
-  function bandeau() {
-    const el = h('div.etat-reseau', { role: 'status', hidden: true });
-    async function maj() {
-      if (!document.body.contains(el) && el.dataset.vu) { window.removeEventListener('offline-etat', maj); window.removeEventListener('online', maj); window.removeEventListener('offline', maj); return; }
-      el.dataset.vu = '1';
-      const n = await nombre(), ligne = enLigne();
-      el.innerHTML = '';
-      el.className = 'etat-reseau' + (ligne ? (n ? ' attente' : '') : ' hors');
-      el.hidden = ligne && !n;
-      if (el.hidden) return;
-      el.append(h('span.pastille'), h('span', ligne
-        ? (enCours ? 'Envoi des fiches en cours…' : n + ' fiche(s) en attente d’envoi sur cet appareil.')
-        : 'Vous êtes hors connexion. Vous pouvez continuer à notifier : les fiches seront envoyées automatiquement au retour du réseau.' + (n ? ' (' + n + ' en attente)' : '')));
-      if (ligne && n && !enCours) el.append(h('button.btn.petit', { type: 'button', onclick: () => synchroniser(true) }, 'Envoyer maintenant'));
-    }
-    ['offline-etat', 'online', 'offline'].forEach(t => window.addEventListener(t, maj));
-    maj();
-    return el;
-  }
+  // Aucun message sur l'état du réseau : l'envoi se fait en arrière-plan.
+  function bandeau() { return h('div', { hidden: true }); }
 
   // Tableau des fiches en attente (accueil, « Mes notifications »)
   async function carteAttente(nomType) {
     const l = await mesFiches(); if (!l.length) return null;
     const lib = it => (it.meta && (it.meta.maladie || (it.meta.deces ? 'Décès' : ''))) || '—';
-    return h('div.carte.attente', h('div.carte-tete', h('h2', 'En attente d’envoi (' + l.length + ')'),
-      enLigne() ? h('button.btn.petit', { type: 'button', onclick: () => synchroniser(true) }, 'Envoyer maintenant') : h('span.badge.ocre', 'Hors connexion')),
-      h('p.petit.muet', 'Ces fiches sont enregistrées sur cet appareil. Elles seront envoyées au serveur — et visibles par le point focal et le RCSE — dès que la connexion sera là.'),
+    return h('div.carte.attente', h('div.carte-tete', h('h2', 'Fiches récemment enregistrées (' + l.length + ')')),
       h('div.defil', h('table.liste', h('thead', h('tr', ['Date', 'Fiche', 'Maladie / événement', 'Patient', 'État', ''].map(t => h('th', t)))),
         h('tbody', l.map(it => h('tr', h('td', U.fmtDate(it.data && it.data.dateNotification)), h('td', nomType(it.type)), h('td', lib(it)), h('td', (it.meta && it.meta.nom) || '—'),
-          h('td', it.erreur ? h('span.badge.rouge', { title: it.erreur }, 'Refusée') : h('span.badge.ocre', 'À envoyer'), it.erreur ? h('div.petit.muet', it.erreur) : null),
+          h('td', it.erreur ? h('span.badge.rouge', { title: it.erreur }, 'Refusée') : h('span.badge', 'Enregistrée'), it.erreur ? h('div.petit.muet', it.erreur) : null),
           h('td.droite', h('a.btn.sec.petit', { href: '#/fiche/local/' + it.cid }, 'Ouvrir'), ' ',
-            h('button.btn.danger.petit', { type: 'button', onclick: async () => { if (await U.confirmer('Supprimer cette fiche en attente ? Elle n’a pas encore été envoyée et sera perdue.', 'Supprimer', true)) { await supprimer(it.cid); window.dispatchEvent(new Event('donnees-maj')); } } }, 'Supprimer'))))))));
+            h('button.btn.danger.petit', { type: 'button', onclick: async () => { if (await U.confirmer('Supprimer cette fiche ? Elle sera définitivement perdue.', 'Supprimer', true)) { await supprimer(it.cid); window.dispatchEvent(new Event('donnees-maj')); } } }, 'Supprimer'))))))));
   }
 
   // ---------------------------------------------------------------- Démarrage

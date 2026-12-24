@@ -20,8 +20,17 @@ const U = (function () {
   // Préchauffe : charge en arrière-plan ce que les écrans demanderont, pour qu'ils s'ouvrent instantanément
   function prechauffer(liste) { liste.forEach(([a, p]) => { try { appel(a, p).catch(() => {}); } catch (e) { /* ignoré */ } }); }
   async function appel(action, payload) {
-    if (LECTURES.indexOf(action) === -1) { perimer(); try { return await reseau(action, payload); } finally { perimer(); } }
-    if (LISTES.indexOf(action) === -1) return reseau(action, payload);
+    if (LECTURES.indexOf(action) === -1) {
+      perimer();
+      try { const r = await reseau(action, payload); File.oublier(action, payload); return r; }
+      catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, payload); throw e; }
+      finally { perimer(); }
+    }
+    if (LISTES.indexOf(action) === -1) {   // réseau d'abord, dernière réponse connue en secours
+      const k = cleCache(action, payload);
+      try { const d = await reseau(action, payload); try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} return d; }
+      catch (e) { const c = (e.reseau || e.session) && localStorage.getItem(k); if (c) return JSON.parse(c); throw e; }
+    }
     const s = Session.get(), cle = PREFIXE + String((s && s.token) || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
     let connu = null; try { connu = localStorage.getItem(cle); } catch (e) {}
     const g = generation;
@@ -34,6 +43,44 @@ const U = (function () {
     frais.catch(() => {});
     return JSON.parse(connu);
   }
+  const cleCache = (action, payload) => PREFIXE + String((Session.get() || {}).token || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
+  // File d'attente silencieuse : écritures faites sans réseau, rejouées dans l'ordre au retour de la connexion.
+  const File = (function () {
+    const CLE_FILE = 'notif_file';
+    const lire = () => { try { return JSON.parse(localStorage.getItem(CLE_FILE)) || []; } catch (e) { return []; } };
+    const ecrire = l => localStorage.setItem(CLE_FILE, JSON.stringify(l));
+    const moi = () => { const s = Session.get(); return s && s.user ? String(s.user.ID || s.user.Telephone) : ''; };
+    const ident = (a, p) => [moi(), a, p.id, p.annee, p.semaine, p.type, p.fsId, p.serviceId].join('|');
+    const accepte = (a, p) => ['saveReport', 'saveAgregat', 'labSave', 'labEnvoi'].indexOf(a) !== -1 || (a === 'saveFiche' && !!p.id);
+    function ajouter(action, payload) {
+      const l = lire(), k = ident(action, payload), i = l.findIndex(x => x.k === k), item = { k, u: moi(), action, payload };
+      if (i < 0) l.push(item); else l[i] = item;
+      ecrire(l);
+      if (action === 'saveAgregat') {   // l'écran relu hors connexion montre ce qui vient d'être saisi
+        const { statut, data, ...cle } = payload, c = cleCache('getAgregat', cle);
+        try { const v = JSON.parse(localStorage.getItem(c)); if (v) localStorage.setItem(c, JSON.stringify(Object.assign(v, { statut, data }))); } catch (e) {}
+      }
+      return { ok: true, attente: true };
+    }
+    function oublier(a, p) { if (accepte(a, p || {})) { const k = ident(a, p); ecrire(lire().filter(x => x.k !== k)); } }
+    let enCours = false;
+    async function vider() {
+      if (enCours || !Session.get()) return;
+      enCours = true;
+      try {
+        for (const it of lire().filter(x => x.u === moi() && !x.refus)) {
+          let refus = '';
+          try { await reseau(it.action, it.payload, { garder: true }); }
+          catch (e) { if (e.reseau || e.session) break; refus = e.message; toast('Enregistrement refusé par le serveur : ' + refus, true); }
+          const l = lire(), i = l.findIndex(x => x.k === it.k);
+          if (i >= 0 && JSON.stringify(l[i].payload) === JSON.stringify(it.payload)) { if (refus) l[i].refus = refus; else l.splice(i, 1); ecrire(l); }
+        }
+      } finally { enCours = false; }
+    }
+    window.addEventListener('online', vider);
+    setInterval(vider, 60000); setTimeout(vider, 3000);
+    return { accepte, ajouter, oublier };
+  })();
   // Envoi d'une écriture sans jamais déconnecter l'utilisateur ni perdre ses données (utilisé par la file hors connexion).
   // Les erreurs de réseau portent e.reseau = true ; une session expirée porte e.session = true.
   async function envoyer(action, payload) { perimer(); try { return await reseau(action, payload, { garder: true }); } finally { perimer(); } }
@@ -50,10 +97,9 @@ const U = (function () {
     try { data = await rep.json(); } catch (e) { throw echec('Réponse du serveur invalide.', 'reseau'); }
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';
-      if (/Session (expirée|invalide)|Compte désactivé/.test(msg) && action !== 'login') {
-        if (opts && opts.garder) throw echec(msg, 'session');   // les fiches en attente restent sur l'appareil
-        Session.clear(); location.hash = ''; location.reload();
-      }
+      // Seul « Se déconnecter » ferme la session (ou la désactivation du compte par l'administrateur).
+      if (/Session (expirée|invalide)/.test(msg) && action !== 'login') throw echec(msg, 'session');
+      if (/Compte désactivé/.test(msg) && action !== 'login' && !(opts && opts.garder)) { Session.clear(); location.hash = ''; location.reload(); }
       throw echec(msg);
     }
     return data;

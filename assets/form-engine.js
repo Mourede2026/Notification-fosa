@@ -1,6 +1,35 @@
 /* Moteur de formulaire : construit un formulaire à partir d'un schéma de FicheSchemas. */
 const FormEngine = (function () {
   'use strict';
+  // Liste CIM-10 qui s'affiche et se réduit au fil de la frappe (sans accents ni majuscules à respecter).
+  function saisieCim(id, valeur, fixer) {
+    const net = t => U.norm(t);
+    const liste = U.h('div.cim-liste', { role: 'listbox', hidden: true });
+    let actif = -1;
+    const champ = U.h('input', { id, type: 'text', autocomplete: 'off', role: 'combobox', placeholder: 'Tapez la maladie ou le code (ex. palu, B54)', value: valeur });
+    const fermer = () => { liste.hidden = true; actif = -1; };
+    const choisir = txt => { champ.value = txt; fixer(txt); fermer(); };
+    function montrer() {
+      const mots = net(champ.value).split(' ').filter(Boolean);
+      liste.innerHTML = ''; actif = -1;
+      if (!mots.length) return fermer();
+      const q = mots.join(' ');
+      const trouves = window.CIM.items.map(x => x.txt).filter(t => { const n = ' ' + net(t); return mots.every(m => n.indexOf(' ' + m) !== -1); })
+        .sort((a, b) => (net(b).indexOf(q) === 0) - (net(a).indexOf(q) === 0));
+      trouves.forEach(t => liste.appendChild(U.h('button', { type: 'button', role: 'option', tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => choisir(t) }, t)));
+      liste.hidden = !trouves.length;
+    }
+    champ.addEventListener('input', () => { fixer(champ.value); montrer(); });
+    champ.addEventListener('focus', montrer);
+    champ.addEventListener('blur', () => { fermer(); const v = window.CIM.normaliser(champ.value); if (v !== champ.value) { champ.value = v; fixer(v); } });
+    champ.addEventListener('keydown', e => {
+      const o = liste.children; if (liste.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); actif = (actif + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length; Array.from(o).forEach((b, i) => b.classList.toggle('actif', i === actif)); o[actif].scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter' && actif >= 0) { e.preventDefault(); choisir(o[actif].textContent); }
+      else if (e.key === 'Escape') fermer();
+    });
+    return U.h('div.cim', champ, liste);
+  }
   const { h } = U, FS = FicheSchemas;
   const LIB = { M: 'Masculin', F: 'Féminin' };
   const opt = o => Array.isArray(o) ? o : [o, o];
@@ -37,9 +66,8 @@ const FormEngine = (function () {
       switch (f.k === 'arrondissement' ? 'text_arr' : f.t) {
         case 'text': case 'tel': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
         case 'cim': {
-          if (!document.getElementById('cim-liste')) document.body.appendChild(h('datalist', { id: 'cim-liste' }, window.CIM.items.map(x => h('option', { value: x.txt }))));
-          ctrl = h('input', { id, type: 'text', list: 'cim-liste', autocomplete: 'off', placeholder: 'Tapez la maladie ou le code (ex. paludisme, B54)', value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value), onchange: e => { const v = window.CIM.normaliser(e.target.value); if (v !== e.target.value) e.target.value = v; maj(f.k, v); } });
-          break;
+        ctrl = saisieCim(id, etat[f.k] || '', v => maj(f.k, v));
+        break;
         }
         case 'number': ctrl = h('input', { id, type: 'number', inputmode: 'decimal', min: f.min, max: f.max, step: f.step || 1, value: etat[f.k] === undefined ? '' : etat[f.k], oninput: e => maj(f.k, e.target.value) }); break;
         case 'date': ctrl = h('input', { id, type: 'date', max: U.today(), value: etat[f.k] || '', onchange: e => maj(f.k, e.target.value) }); break;

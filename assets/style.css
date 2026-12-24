@@ -498,3 +498,8 @@ table.bord thead th:first-child { z-index: 3; }
 .sq.ligne { height: 14px; margin: 12px 0; }
 @keyframes sq-eclat { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
 @media (prefers-reduced-motion: reduce) { .sq { animation: none; } }
+
+/* Liste CIM-10 */
+.cim-liste { max-height: 15rem; overflow-y: auto; border: 1px solid #8886; border-radius: 6px; margin-top: 4px; background: #fff; }
+.cim-liste button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid #8883; background: none; color: #111; font: inherit; cursor: pointer; }
+.cim-liste button:hover, .cim-liste button.actif { background: #e6f2ec; }
