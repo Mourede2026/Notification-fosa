@@ -257,8 +257,15 @@ const Admin = (function () {
 
   // ------------------------------------------------------------------ Comptes
   // Lien d'inscription propre à UN service (jamais plusieurs services ni plusieurs structures)
-  function lienService(sv) {
+  async function lienService(sv) {
     const lien = location.origin + location.pathname + '#/inscription/S-' + sv.ID;
+    if (/labo/i.test(sv.Nom)) {
+      let u; try { u = (await U.appel('listUsers', {})).users.find(x => x.ServiceId === sv.ID && x.Actif === 'Oui' && x.MotDePasse); } catch (e) { return U.toast(e.message, true); }
+      if (!u) return U.toast('Compte du laboratoire indisponible : il est créé à la connexion du point focal.', true);
+      const message = 'Laboratoire — lien : ' + lien + '\nIdentifiant : ' + u.Telephone + '\nMot de passe : ' + u.MotDePasse;
+      return U.modale('Accès du laboratoire', h('div', h('p', 'Partagez ce message aux seuls acteurs du laboratoire.'), h('textarea', { readonly: true, rows: 6, style: 'width:100%' }, message)),
+        fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { if (navigator.share) await navigator.share({ text: message }); else { await navigator.clipboard.writeText(message); U.toast('Message copié.'); } } catch (e) { if (e.name !== 'AbortError') U.toast('Sélectionnez le texte puis copiez-le.', true); } } }, 'Partager')]);
+    }
     U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ce service uniquement. Il ouvre la page de connexion de ce service (celles qui ont déjà un compte se connectent, et n’entrent que dans ce service). Les autres cliquent sur « m’inscrire » : le centre et le service sont déjà fixés, elles choisissent leur fonction : ', h('b', 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
       h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%', onfocus: e => e.target.select() })),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien')]);
@@ -276,7 +283,7 @@ const Admin = (function () {
         h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le point focal voit tous les services et valide le rapport du centre.'),
         h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
         services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
-          h('td.droite', sv.Actif === 'Oui' ? [/labo/i.test(sv.Nom) ? h('span.badge.bleu', 'Service standard') : null, ' ', h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, 'Lien d’inscription'), ' '] : null, /labo/i.test(sv.Nom) && sv.Actif === 'Oui' ? null : [h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
+          h('td.droite', sv.Actif === 'Oui' ? [/labo/i.test(sv.Nom) ? h('span.badge.bleu', 'Service standard') : null, ' ', h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, /labo/i.test(sv.Nom) ? 'Lien et identifiants' : 'Lien d’inscription'), ' '] : null, /labo/i.test(sv.Nom) && sv.Actif === 'Oui' ? null : [h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
               fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => { try { await U.appel('saveService', { id: sv.ID, fsId, nom: n }); fermer(); dessiner(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')]); } }, 'Renommer'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setServiceActif', { id: sv.ID, actif: sv.Actif !== 'Oui' }); dessiner(); } catch (e) { U.toast(e.message, true); } } }, sv.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')]))))))
           : h('p.muet', 'Aucun service : les acteurs voient alors les données du centre entier.'));

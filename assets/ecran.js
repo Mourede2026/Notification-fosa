@@ -27,7 +27,7 @@ const Ecran = (function () {
     async function charger() {
       const l = [], tb = await rendre(Bord.tableauBord), co = await rendre(Bord.courbes), ca = await rendre(Bord.carte);
       if (tb) l.push({ titre: 'Promptitude et complétude de l’information sanitaire', el: tb });
-      if (co) l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: co });
+      if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total) { c.hidden = false; l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: c }); } });
       if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: c }); });
       try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
       return l;

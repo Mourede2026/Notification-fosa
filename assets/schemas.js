@@ -93,7 +93,7 @@ const FicheSchemas = (function () {
         sel('classification', 'Classification finale', ['Suspect', 'Probable', 'Confirmé par le laboratoire', 'Confirmé par lien épidémiologique', 'Confirmé cliniquement'], { r: true, w: 2 })
       ]),
       sec('Prélèvement', [
-        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre'], { unique: true }), txt('aspectLcr', 'Aspect du LCR', { si: { k: 'prelevements', inclut: 'LCR' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
+        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre'], { unique: true }), sel('aspectLcr', 'Aspect du LCR', ['Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre'], { si: { k: 'prelevements', inclut: 'LCR' } }), txt('aspectLcrAutre', 'Autre aspect du LCR (précisez)', { si: { k: 'aspectLcr', eq: 'Autre' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
         dat('datePrelevement', 'Date de prélèvement'), heu('heurePrelevement', 'Heure de prélèvement'), dat('dateEnvoi', 'Date d\u2019envoi du prélèvement'), heu('heureEnvoi', 'Heure d\u2019envoi')
       ]),
       sec('Laboratoire (à remplir par le laboratoire)', [

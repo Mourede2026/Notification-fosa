@@ -72,7 +72,7 @@ const ACTIONS_CONNECTE = {
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, setStyle: setStyle_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -315,6 +315,7 @@ function login_(p) {
   if (String(u.Actif) === 'Attente') fail_('Votre inscription attend la validation du point focal ou de l\u2019administrateur.');
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
+  if (roleDe_(u) === 'FOCAL') assurerCompteLabo_(u.FSId);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
   if (roleDe_(u) !== 'ADMIN' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
   const svc = u.ServiceId ? serviceParId_(u.ServiceId) : null;
@@ -547,8 +548,24 @@ function assurerLabo_(fsId) {
     else ecrireLigne_(SH.SERVICES, { ID: nouvelId_('SV'), FSId: fsId, Nom: 'Laboratoire', Actif: 'Oui', DateCreation: maintenant_() });
   });
 }
+// Compte du laboratoire : créé d'office avec le point focal d'un hôpital ; identifiants visibles par le point focal
+function assurerCompteLabo_(fsId) {
+  if (!fsId || !estHopital_(fsParId_(fsId))) return;
+  assurerLabo_(fsId);
+  const sv = lire_(SH.SERVICES).find(s => s.FSId === fsId && estNomLabo_(s.Nom) && String(s.Actif) === 'Oui');
+  const existe = () => lire_(SH.USERS).some(u => u.ServiceId === sv.ID);
+  if (!sv || existe()) return;
+  avecVerrou_(() => {
+    if (existe()) return;
+    const pris = lire_(SH.USERS).map(u => normTel_(u.Telephone));
+    let ident; do { ident = '99' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (pris.indexOf(ident) !== -1);
+    const mdp = 'Lab-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: 'Laboratoire', Prenom: '', Telephone: ident, Role: 'ACTEUR', Portee: '', FSId: fsId, ServiceId: sv.ID,
+      Qualification: 'Laboratoire', Signature: '', Actif: 'Oui', Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, DateCreation: maintenant_() });
+  });
+}
 function listServices_(a, p) {
-  assurerLabo_(a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId);
+  assurerCompteLabo_(a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId);
   let l = lire_(SH.SERVICES);
   if (a.raw.Role !== 'ADMIN') {
     l = l.filter(x => x.FSId === a.raw.FSId);
@@ -638,6 +655,7 @@ function inscription_(p) {
 function listUsers_(a) {
   const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f; });
+  if (a.role === 'FOCAL') assurerCompteLabo_(a.raw.FSId);
   lire_(SH.SERVICES).forEach(x => { svMap[x.ID] = x; });
   let l = lire_(SH.USERS);
   if (a.role === 'FOCAL') l = l.filter(u => peutGererUser_(a, u));
@@ -750,10 +768,22 @@ function resumeFiche_(f) {
   const o = {};
   COLS.Fiches.forEach(c => { if (c !== 'Donnees') o[c] = f[c]; });
   o.LaboRecu = !!((jsonSur_(f.Donnees, {}) || {}).labo || {}).par;
+  o.NumEpid = formatEpid_(o.NumEpid);
   return o;
 }
 
 function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f) || (estLabo_(a) && f.FSId === a.raw.FSId && ficheLabo_(f)); }
+
+// Délai de correction d'une fiche, à partir du lundi qui suit sa semaine épidémiologique :
+//  surveillant de pavillon et agents : lundi 10 h ; point focal : lundi 23 h 59 ; ensuite RCSE (administrateur) seulement.
+const HEURE_LIMITE_ACTEUR = '10:00:00';
+function modifiable_(a, annee, semaine) {
+  if (a.raw.Role === 'ADMIN') return true;
+  const fin = String(bornesSemaine_(Number(annee), Number(semaine)).fin).slice(0, 10);
+  const lundi = new Date(new Date(fin + 'T00:00:00Z').getTime() + 86400000).toISOString().slice(0, 10);
+  return maintenant_() <= lundi + ' ' + (a.role === 'FOCAL' ? '23:59:59' : HEURE_LIMITE_ACTEUR);
+}
+const MSG_CLOS = 'Délai de correction dépassé : seul le niveau RCSE peut encore modifier cette fiche.';
 
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
@@ -799,6 +829,12 @@ function saveFiche_(a, p) {
       svc = a.service ? { ID: a.service.ID, Nom: a.service.Nom } : null;
     }
     if (!fs) fail_('Formation sanitaire introuvable pour ce compte.');
+    if (existante && (!modifiable_(a, existante.Annee, existante.Semaine) || !modifiable_(a, sem.annee, sem.semaine))) {
+      // Renvoi d'une fiche hors connexion déjà reçue à l'identique : on confirme sans rien écrire
+      const recu = jsonSur_(existante.Donnees, {}) || {};
+      if (!p.id && Object.keys(data).every(k => k === 'labo' || JSON.stringify(data[k]) === JSON.stringify(recu[k]))) return { ok: true, id: existante.ID, annee: existante.Annee, semaine: existante.Semaine };
+      fail_(MSG_CLOS);
+    }
     const id = existante ? existante.ID : (cid || nouvelId_('F'));
     const d2 = Object.assign({}, data); delete d2.labo;
     const av = existante ? jsonSur_(existante.Donnees, {}) || {} : {};
@@ -826,6 +862,7 @@ function deleteFiche_(a, p) {
   return avecVerrou_(() => {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
     if (!f) fail_('Fiche introuvable.');
+    if (!modifiable_(a, f.Annee, f.Semaine)) fail_(MSG_CLOS);
     supprimerLigne_(SH.FICHES, f._row);
     supprimerFicheDetail_(f.Type, f.ID);
     rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
@@ -860,14 +897,31 @@ function listFiches_(a, p) {
   return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f)) };
 }
 
+// Style des cartes et courbes : réglé par l'administrateur, appliqué à tous
+const STYLE_DEF = { suspect: '#2e75b6', confirme: '#d7191c', deces: '#000000', mode: 'zones', valeurPoint: 1, classes: [] };
+function style_() { return Object.assign({}, STYLE_DEF, jsonSur_(PropertiesService.getScriptProperties().getProperty('STYLE_CARTE'), {})); }
+function setStyle_(a, p) {
+  if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
+  const s = p.style || {}, coul = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
+  const st = { suspect: coul(s.suspect, STYLE_DEF.suspect), confirme: coul(s.confirme, STYLE_DEF.confirme), deces: coul(s.deces, STYLE_DEF.deces),
+    mode: ['zones', 'points', 'deux'].indexOf(s.mode) >= 0 ? s.mode : 'zones', valeurPoint: Math.max(1, Math.round(Number(s.valeurPoint)) || 1),
+    classes: (s.classes || []).slice(0, 8).map(c => ({ min: Math.max(0, Number(c.min) || 0), max: c.max === '' || c.max === null ? '' : Number(c.max) || 0, couleur: coul(c.couleur, '#ffffff') })) };
+  PropertiesService.getScriptProperties().setProperty('STYLE_CARTE', JSON.stringify(st));
+  return { ok: true, style: st };
+}
+// Un cas confirmé ou un décès reste un cas suspect : ce sont des sous-ensembles
+function confirme_(d) { return /^confirm/i.test(d.classification || '') || d.labResultat === 'Positif' || (d.labo || {}).labResultat === 'Positif'; }
+// N° EPID en majuscules, numéro final sur 6 chiffres au moins
+function formatEpid_(n) { return String(n || '').trim().toUpperCase().replace(/\d+$/, x => ('000000' + x).slice(-Math.max(6, x.length))); }
+
 // Carte : répartition des cas selon la RÉSIDENCE du patient (sans aucun nom)
 function carte_(a, p) {
   const annee = Number(p.annee) || Number(aujourdhui_().slice(0, 4));
   const cas = lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && peutVoirFiche_(a, f)).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {};
-    return { maladie: f.Maladie, deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
+    return { maladie: f.Maladie, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
-  return { ok: true, cas: cas };
+  return { ok: true, cas: cas, style: style_() };
 }
 
 function getFiche_(a, p) {
@@ -877,7 +931,7 @@ function getFiche_(a, p) {
   let data = {};
   try { data = JSON.parse(f.Donnees); } catch (e) {}
   const auteur = lire_(SH.USERS).find(u => (u.Prenom + ' ' + u.Nom) === f.CreePar);
-  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '' }), data: data };
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '', Modifiable: modifiable_(a, f.Annee, f.Semaine) }), data: data };
 }
 
 // ============================================================
@@ -1076,6 +1130,7 @@ function setEpid_(a, p) {
       const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
       num = ['Ben', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('/');
     }
+    num = formatEpid_(num);
     f.NumEpid = num;
     ecrireLigne_(SH.FICHES, f, f._row);
     return { ok: true, numEpid: num };
@@ -1137,11 +1192,16 @@ function courbe_(a, p) {
   const series = {};
   lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
     const k = f.Maladie || 'Autre';
-    const sr = series[k] || (series[k] = { maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0) });
+    const sr = series[k] || (series[k] = { maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
     const i = Number(f.Semaine) - 1; if (i < 0 || i >= nb) return;
     sr.cas[i]++; sr.total++; if (f.Deces === 'Oui') { sr.decesSem[i]++; sr.deces++; }
+    const conf = f.Statut === 'Confirmé' || confirme_(jsonSur_(f.Donnees, {}) || {});
+    if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; }
   });
-  return { ok: true, annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
+  const lf = lire_(SH.FS), fs = a.raw.Role === 'ADMIN' ? lf.find(x => x.ID === p.fsId) : a.fs;
+  const zones = Array.from(new Set(lf.map(x => x.ZoneSanitaire).filter(Boolean)));
+  const lieu = { zone: fs ? fs.ZoneSanitaire : zones.join(', '), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
+  return { ok: true, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
 // ============================================================
@@ -1357,7 +1417,7 @@ function exportRapports_(a, p) {
 // ============================================================
 function estMeningite_(f) { return /m[ée]ningite/i.test(String(f.Maladie)); }
 // Cas probable de méningite (définition de cas) : on retient le cas dès qu'UN critère est rempli (OU).
-//  Tout cas suspect avec LCR : aspect trouble / opaque / purulent, OU > 10 leucocytes/mm³, OU bactérie vue au Gram.
+//  Tout cas suspect avec LCR : aspect opalescent ou louche / trouble / purulent, OU > 10 leucocytes/mm³, OU bactérie vue au Gram.
 //  Chez le nourrisson (< 1 an) : > 100 leucocytes/mm³, OU 10 à 100 leucocytes/mm³ avec protéines > 100 mg/dl ou glucose < 40 mg/dl.
 //  Retour : { probable: true | false | null (résultat incomplet / en attente), critere: texte }
 function nombreLabo_(v) { return v === undefined || v === null || String(v).trim() === '' || isNaN(Number(String(v).replace(',', '.'))) ? null : Number(String(v).replace(',', '.')); }
@@ -1367,7 +1427,7 @@ function evaluerLcr_(lcr, ageAns) {
   const aspect = String(lcr.aspect || ''), gram = String(lcr.gram || '');
   const gb = nombreLabo_(lcr.gb), prot = nombreLabo_(lcr.proteino), glu = nombreLabo_(lcr.glyco);
   const raisons = [];
-  if (/trouble|opaque|purulent/i.test(aspect)) raisons.push('liquide ' + aspect.toLowerCase());
+  if (/trouble|opalescent|louche|opaque|purulent/i.test(aspect)) raisons.push('liquide ' + aspect.toLowerCase());
   if (/^(pos|bact|pr[ée]sence)/i.test(gram.trim())) raisons.push('présence de germes au Gram');
   if (nourrisson) {
     if (gb !== null && gb > 100) raisons.push('LCR > 100 leucocytes/mm\u00b3');
@@ -1386,7 +1446,7 @@ function probable_(f) { // null = résultat en attente ou incomplet
   return evaluerLcr_(l.lcr, f.AgeAns).probable;
 }
 const CHAMPS_DENGUE = ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'];
-const CHAMPS_LCR = ['aspect', 'gb', 'gr', 'proteino', 'glyco', 'gram'];
+const CHAMPS_LCR = ['aspect', 'aspectAutre', 'gb', 'gr', 'proteino', 'glyco', 'gram'];
 const CHAMPS_LABO = ['labReception', 'labHeure', 'labEchantillon', 'labTest', 'labResultat', 'labAutres', 'labEnvoiResultats'];
 // Le laboratoire n'accède qu'aux fiches de méningite et de fièvre hémorragique virale
 const ficheLabo_ = f => f.Type === 'fhv' || (f.Type === 'maladie' && estMeningite_(f));
@@ -1412,7 +1472,7 @@ function labListe_(a, p) {
       if (l.convoye) s.convoyes++;
     }
     const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
-    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: String(f.NumEpid || ''), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
+    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
   fiches.sort((x, y) => (x.saisi - y.saisi) || String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };

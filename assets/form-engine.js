@@ -47,6 +47,7 @@ const FormEngine = (function () {
         case 'area': ctrl = h('textarea', { id, oninput: e => maj(f.k, e.target.value) }, etat[f.k] || ''); break;
         case 'select': {
           const options = f.src === 'pfaCases' ? (ctx.pfaCases || []).map(c => [c.ID, (c.Patient || 'Sans nom') + ' — ' + U.fmtDate(c.DateNotification) + ' (' + c.ID + ')']) : f.o.map(opt);
+          if (f.k === 'aspectLcr' && etat[f.k] && !options.some(o => String(o[0]) === String(etat[f.k]))) options.push([etat[f.k], etat[f.k]]);
           ctrl = h('select', { id, onchange: e => maj(f.k, e.target.value) }, h('option', { value: '' }, '— Choisir —'), options.map(o => h('option', { value: o[0], selected: String(etat[f.k]) === String(o[0]) }, o[1])));
           if (f.src === 'pfaCases' && !options.length) wrap.appendChild(h('p.note', 'Aucun cas de PFA notifié par cette formation sanitaire. Notifiez d’abord le cas index (fiche 09_BJ).'));
           break;

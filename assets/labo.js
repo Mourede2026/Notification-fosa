@@ -3,7 +3,7 @@ const Labo = (function () {
   'use strict';
   const { h } = U;
   const PN = ['', 'Pos', 'Nég'];
-  const LCR = [['aspect', 'Aspect du liquide', ['', 'Clair', 'Trouble', 'Opaque', 'Purulent', 'Hématique', 'Xanthochromique']], ['gb', 'Leucocytes par mm³'], ['gr', 'Globules rouges par mm³'], ['proteino', 'Protéines (protéinorachie, mg/dl)'], ['glyco', 'Glucose (glycorachie, mg/dl)'], ['gram', 'Coloration de Gram', ['', 'Présence de germes', 'Absence de germes']]];
+  const LCR = [['aspect', 'Aspect du liquide', ['', 'Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre']], ['aspectAutre', 'Si autre aspect, précisez'], ['gb', 'Leucocytes par mm³'], ['gr', 'Globules rouges par mm³'], ['proteino', 'Protéines (protéinorachie, mg/dl)'], ['glyco', 'Glucose (glycorachie, mg/dl)'], ['gram', 'Coloration de Gram', ['', 'Présence de germes', 'Absence de germes']]];
   const NOMBRES = ['gb', 'gr', 'proteino', 'glyco'];
   const DENGUE = [['dateTdrDengue', 'Date du TDR dengue', 'date'], ['marqueTdr', 'Marque du TDR', ['', 'SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre']], ['ns1', 'NS1', PN], ['igm', 'IgM', PN], ['igg', 'IgG', PN]];
   // Rubrique « Laboratoire » du canevas des maladies sous surveillance

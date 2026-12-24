@@ -93,7 +93,7 @@
       catch (err) { msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
     } },
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), lieu, msg,
-      h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
+      h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone ou identifiant'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
       invitation ? h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:12px', onclick: ecranInscription }, 'Je n’ai pas encore de compte : m’inscrire') : null,
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez le point focal ou l’administrateur.' : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
@@ -319,6 +319,8 @@
     const saisies = () => donnees.labo ? Object.assign({}, moteur.donnees(), donnees.labo.champs, { labo: donnees.labo }) : moteur.donnees();
     Object.keys((donnees.labo && donnees.labo.champs) || {}).forEach(k => { const c = moteur.el.querySelector('[data-k="' + k + '"]'); if (c) c.querySelectorAll('input,select,textarea').forEach(e => e.disabled = true); });
     window.onbeforeunload = null;
+    const clos = !!info && info.Modifiable === false;
+    if (clos) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
     if (labo()) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
     else if (schema.id === 'fhv' && /^(HZ|CHD)$/.test(fsCtx.Type || '')) ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'].forEach((k, i) => {
       const c = moteur.el.querySelector('[data-k="' + k + '"]'); if (!c) return;
@@ -330,6 +332,7 @@
       local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
+      clos ? h('div.alerte', 'Fiche clôturée : le délai de correction est passé. Seul le niveau RCSE peut la modifier.') : null,
       erreurs, moteur.el, blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
   }
 
