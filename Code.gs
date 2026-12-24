@@ -17,7 +17,7 @@
 // ============================================================
 const SPREADSHEET_ID = '1JdrATQErJi_M47DYyAaHjnmMd8HQUf0x7eeSdH5IIQg';
 const FUSEAU = 'Africa/Lagos'; // heure du Bénin (UTC+1)
-const SESSION_MS = 12 * 60 * 60 * 1000;
+const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se déconnecter » (ou compte désactivé)
 
 // Compte administrateur créé automatiquement à la première installation.
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
@@ -913,7 +913,7 @@ function setStyle_(a, p) {
 }
 // Un cas confirmé ou un décès reste un cas suspect : ce sont des sous-ensembles
 function confirme_(d) { return /^confirm/i.test(d.classification || '') || d.labResultat === 'Positif' || (d.labo || {}).labResultat === 'Positif'; }
-// N° EPID : BEN-ZOU-DJI-26-0393-MEN. Un événement absent de cette liste n'a pas de numéro.
+// N° EPID : BEN/ZOU/DJI/26/0393/MEN. Un événement absent de cette liste n'a pas de numéro.
 const CODES_EPID = { 'cholera': 'CHL', 'meningite': 'MEN', 'fievre jaune': 'FJA', 'tetanos neonatal': 'TNN', 'pfa': 'POL', 'rougeole': 'ROU', 'shigellose': 'SHI', 'rage': 'RAG', 'charbon bacteridien': 'CHA',
   'intoxication alimentaire': 'INTOX', 'fievre lassa': 'FHV', 'fievre ebola': 'FHV', 'dengue': 'FHV', 'fievre marburg': 'FHV', 'chikungunya': 'FHV', 'grippe': 'GRIP', 'ver de guinee': 'VDG', 'peste': 'PEST',
   'fievre typhoide': 'TYPH', 'mpox': 'MPOX', 'covid-19': 'COVID', 'morsure de chien': 'RAG', 'hepatites': 'HEP', 'noma': 'NOMA', 'envenimation': 'RAG', 'pian': 'PIAN', 'lepre': 'LEPRE',
@@ -926,8 +926,8 @@ function codeEpid_(f) {
 // Les anciens numéros (Ben/Zou/Dji/26/000393) sont présentés au nouveau format
 function formatEpid_(n, code) {
   const s = String(n || '').trim().toUpperCase();
-  const m = s.replace(/\//g, '-').match(/^(BEN-[A-Z]{1,3}-[A-Z]{1,3}-\d\d)-(\d+)(?:-([A-Z]+))?$/);
-  return m ? m[1] + '-' + String(Number(m[2])).padStart(4, '0') + ((m[3] || code) ? '-' + (m[3] || code) : '') : s;
+  const m = s.replace(/-/g, '/').match(/^(BEN\/[A-Z]{1,3}\/[A-Z]{1,3}\/\d\d)\/(\d+)(?:\/([A-Z]+))?$/);
+  return m ? m[1] + '/' + String(Number(m[2])).padStart(4, '0') + ((m[3] || code) ? '/' + (m[3] || code) : '') : s;
 }
 // Sigle(s) des zones sanitaires (nom complet à défaut de sigle)
 function nomZones_(liste) {
@@ -1146,12 +1146,12 @@ function setEpid_(a, p) {
   return avecVerrou_(() => {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
     if (!f || !peutVoirFiche_(a, f)) fail_('Fiche introuvable.');
-    // Seul le numéro de cas DHIS2 est saisi : BEN-DEP-COM-AA-numéro-CODE
+    // Seul le numéro de cas DHIS2 est saisi : BEN/DEP/COM/AA/numéro/CODE
     const code = codeEpid_(f);
     if (num && !code) fail_('Pas de numéro EPID pour cet événement.');
     if (/^\d+$/.test(num)) {
       const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.toUpperCase(); };
-      num = ['BEN', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('-');
+      num = ['BEN', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('/');
     }
     num = formatEpid_(num, code);
     f.NumEpid = num;

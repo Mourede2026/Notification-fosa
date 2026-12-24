@@ -546,6 +546,8 @@
   }
   async function demarrer() {
     session = U.Session.get();
+    // Demande au navigateur de ne pas effacer la session ni les fiches en attente
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (lienService() || !session) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') Offline.demarrer();

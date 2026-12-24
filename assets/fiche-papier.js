@@ -49,7 +49,7 @@ const FichePapier = (function () {
   const fmtTexte = (v, fmt) => {
     if (Array.isArray(v)) return v.join(', ');
     if (fmt === 'jmy') { const i = dateIso(v); return i ? i.slice(8, 10) + ' ' + i.slice(5, 7) + ' ' + i.slice(2, 4) : ''; }
-    if (fmt === 'dash') return String(v).replace(/\//g, '-');
+    if (fmt === 'dash') return String(v).replace(/-/g, '/');
     if (fmt === 'cim') return (typeof window !== 'undefined' && window.CIM ? window.CIM.code(v) : String(v).split(' ')[0]);
     if (fmt === 'w1') return String(v).trim().split(/\s+/)[0];
     if (fmt === 'rest') return String(v).trim().split(/\s+/).slice(1).join(' ');
@@ -78,8 +78,10 @@ const FichePapier = (function () {
         let parts;
         if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
         else if (f.t === 'h') parts = String(v).split(':').slice(0, 2);
-        else { parts = String(v).split('/').map(x => x.trim()); if (parts[0].toUpperCase() === 'BEN') parts.shift(); }
+        else { parts = String(v).split(f.k === '@epid' ? /[\/-]/ : '/').map(x => x.trim()); if (parts[0].toUpperCase() === 'BEN') parts.shift(); }
         f.segs.forEach((sg, i) => { if (parts[i] !== undefined && parts[i] !== '') texte(f.p, (sg[0] + sg[1]) / 2, f.y, sg[1] - sg[0] + 1, f.s, parts[i], 'middle', f.k); });
+        // Le code de la maladie n'a pas de cadran : serré juste après celui du numéro
+        if (f.k === '@epid' && parts[4]) texte(f.p, f.segs[3][1] + 5, f.y, 24, 7.5, parts[4], 'start', f.k);
       } else if (f.t === 'c') { // code numérique (profession, statut matrimonial…)
         const i = Array.isArray(f.codes) ? f.codes.map(String).indexOf(String(v)) : -1;
         const code = Array.isArray(f.codes) ? (i < 0 ? '' : (f.base || 1) + i) : f.codes[v];
