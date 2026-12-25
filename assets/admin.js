@@ -362,7 +362,7 @@ const Admin = (function () {
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
       U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
-        focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'Toute sa zone sanitaire']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
+        focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'RCSE (toute sa zone sanitaire)'], ['DEPARTEMENT', 'Département (lecture seule)']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Mot de passe (modifiable)' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
           h('span.note', 'Communiquez-le à la personne : elle pourra le changer dans « Mon compte ».'))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
@@ -400,7 +400,7 @@ const Admin = (function () {
     function rapportPdf(d, r) {
       const u = ses.user, fs = ses.fs || {};
       let cachet = fs.Cachet || ''; if (admin) try { cachet = localStorage.getItem('notif_cachet_zone') || ''; } catch (e) { /* stockage indisponible */ }
-      const lieu = !admin ? fs.Nom + ' (' + fs.Commune + ')' + (u.ServiceId && u.ServiceNom ? ' — Service ' + u.ServiceNom : '')
+      const lieu = u.Portee === 'DEPARTEMENT' ? 'Département ' + fs.Departement : u.Portee === 'ZONE' ? 'Zone sanitaire ' + fs.ZoneSanitaire : !admin ? fs.Nom + ' (' + fs.Commune + ')' + (u.ServiceId && u.ServiceNom ? ' — Service ' + u.ServiceNom : '')
         : etat.commune ? 'Commune de ' + etat.commune : etat.zoneSanitaire ? 'Zone sanitaire ' + etat.zoneSanitaire : etat.departement ? 'Département ' + etat.departement : 'Ensemble des formations sanitaires';
       const vieux = document.getElementById('zone-impression'); if (vieux) vieux.remove();
       const zoneImp = h('div', { id: 'zone-impression' }, h('div.page-impression.format-rapport', h('div.feuille-rapport',

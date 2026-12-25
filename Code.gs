@@ -93,15 +93,35 @@ function route_(action, payload, token) {
   migrer_();
   if (SANS_ECRITURE.indexOf(action) !== -1) MEMO = {};
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
+  // Lien d'écran : lecture seule des chiffres et photos, dans le périmètre du compte qui l'a créé
+  if (String(token).indexOf('E.') === 0) {
+    if (['photos', 'photo', 'getDecoupage', 'tableauBord', 'courbe', 'carte'].indexOf(action) === -1) fail_('Ce lien sert uniquement à l\u2019affichage.');
+    const u = compteEcran_(token), ac = acteurDe_(u);
+    ac.terr = perimetre_(u);
+    return ACTIONS_CONNECTE[action](ac, payload || {});
+  }
   const user = verifierToken_(token);
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
+  if (['tableauBord', 'courbe', 'carte', 'synthese'].indexOf(action) !== -1) actor.terr = perimetre_(user);
+  if (action === 'lienEcran') {
+    if (actor.role === 'ECRAN') fail_('Ce compte sert uniquement à l\u2019affichage.');
+    const corps = Utilities.base64EncodeWebSafe(user.ID);
+    return { ok: true, token: 'E.' + corps + '.' + signer_(corps + '|' + user.Hash) };
+  }
+  // Compte département : liste fermée d'actions, aucune écriture hors de son propre profil
+  if (actor.role === 'FOCAL' && user.Portee === 'DEPARTEMENT') {
+    if (['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+    if (action === 'synthese') return synthese_(actor, payload);
+    if (['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
+    fail_('Le compte département est en lecture seule.');
+  }
   // Compte d'affichage : lecture seule de chiffres agrégés et de photos, rien d'autre
   if (actor.role === 'ECRAN') {
     if (['me', 'changePassword', 'getDecoupage', 'photos', 'photo'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (['tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action]({ user: actor.user, raw: { ID: user.ID, Role: 'ADMIN' }, role: 'ADMIN' }, {});
     fail_('Ce compte sert uniquement à l\u2019affichage.');
   }
-  if ((action === 'addPhoto' || action === 'deletePhoto') && user.Role !== 'ADMIN') fail_('Action réservée à l\u2019administrateur.');
+  if ((action === 'addPhoto' || action === 'deletePhoto') && user.Role !== 'ADMIN' && !(actor.role === 'FOCAL' && user.Portee === 'ZONE')) fail_('Action réservée à l\u2019administrateur.');
   if (ACTIONS_CONNECTE[action]) return ACTIONS_CONNECTE[action](actor, payload);
   if (ACTIONS_GESTION[action]) {
     if (actor.role !== 'ADMIN' && actor.role !== 'FOCAL') fail_('Action réservée à l\u2019administrateur et au point focal.');
@@ -240,6 +260,27 @@ function creerToken_(userId) {
   const corps = Utilities.base64EncodeWebSafe(JSON.stringify({ u: userId, e: Date.now() + SESSION_MS }));
   return corps + '.' + signer_(corps);
 }
+function acteurDe_(u) { return { user: publicUser_(u), raw: u, role: roleDe_(u), fs: u.FSId ? fsParId_(u.FSId) : null, service: u.ServiceId ? serviceParId_(u.ServiceId) : null }; }
+function perimetre_(u) { return roleDe_(u) === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(u.Portee) !== -1 ? couvertes_(u).map(f => f.ID) : null; }
+// Le lien est annulé si le mot de passe change ou si le compte est désactivé
+function compteEcran_(token) {
+  const p = String(token).split('.');
+  let id = ''; try { id = Utilities.newBlob(Utilities.base64DecodeWebSafe(p[1])).getDataAsString(); } catch (e) { /* lien abîmé */ }
+  const u = lire_(SH.USERS).find(x => x.ID === id);
+  if (!u || String(u.Actif) !== 'Oui' || signer_(p[1] + '|' + u.Hash) !== p[2]) fail_('Lien d\u2019écran invalide ou annulé.');
+  return u;
+}
+// Investigations du département : lecture seule
+function investigationsDep_(a, action, p) {
+  const base = lire_(SH.FS).find(f => f.ID === a.raw.FSId), dep = base ? String(base.Departement).toUpperCase() : '';
+  const ids = couvertes_(a.raw).map(f => f.ID), fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.FSId) !== -1).map(f => f.ID);
+  const visible = r => String(r.Departement).toUpperCase() === dep || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1);
+  const toutes = lire_(SH.INVESTIGATIONS).filter(visible);
+  if (action === 'listInvestigations') return { ok: true, investigations: toutes.map(resumeInv_) };
+  if (!toutes.some(r => r.ID === p.id)) fail_('Investigation hors de votre département.');
+  return action === 'getInvestigation' ? getInvestigation_(a, p) : getFichierInv_(a, p);
+}
+
 function verifierToken_(token) {
   const parts = String(token || '').split('.');
   if (parts.length !== 2 || signer_(parts[0]) !== parts[1]) fail_('Session invalide. Reconnectez-vous.');
@@ -614,7 +655,7 @@ function setServiceActif_(a, p) {
 function couvertes_(focal) {
   const toutes = lire_(SH.FS), base = toutes.find(f => f.ID === focal.FSId);
   if (!base) return [];
-  return toutes.filter(f => focal.Portee === 'COMMUNE' ? f.Departement === base.Departement && f.Commune === base.Commune
+  return toutes.filter(f => focal.Portee === 'DEPARTEMENT' ? f.Departement === base.Departement : focal.Portee === 'COMMUNE' ? f.Departement === base.Departement && f.Commune === base.Commune
     : focal.Portee === 'ZONE' ? f.Departement === base.Departement && f.ZoneSanitaire === base.ZoneSanitaire : f.ID === base.ID);
 }
 function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId)); }
@@ -687,7 +728,7 @@ function saveUser_(a, p) {
     if (tous.some(u => u.ID !== p.id && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
     const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: fsId || '', ServiceId: serviceId, Qualification: txt_(p.qualification, 80) };
     if (role === 'ACTEUR') champs.Portee = p.responsable ? 'RESP' : '';
-    else if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE'].indexOf(p.portee) !== -1 ? p.portee : '';
+    else if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(p.portee) !== -1 ? p.portee : '';
     if (p.id) {
       const u = tous.find(x => x.ID === p.id);
       if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
@@ -883,6 +924,7 @@ function deleteFiche_(a, p) {
 }
 
 function filtrerFS_(a, p, o) {
+  if (a.terr) return a.terr.indexOf(o.FSId) !== -1 && (!p.fsId || o.FSId === p.fsId);
   if (a.raw.Role !== 'ADMIN') {
     if (o.FSId !== a.raw.FSId) return false;
     if (a.role === 'ACTEUR' && a.raw.ServiceId) return o.ServiceId === a.raw.ServiceId; // un acteur de service ne voit que son service
@@ -953,7 +995,7 @@ function carte_(a, p) {
     const d = jsonSur_(f.Donnees, {}) || {};
     return { maladie: f.Maladie, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
-  return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.fs ? [a.fs] : lire_(SH.FS)) };
+  return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -1195,7 +1237,7 @@ function tableauBord_(a, p) {
   const rapports = lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee);
   const index = {}; rapports.forEach(r => { index[r.FSId + '|' + (r.ServiceId || '') + '|' + r.Semaine] = r; });
   let entites = [];
-  if (a.raw.Role === 'ADMIN') {
+  if (a.raw.Role === 'ADMIN' || a.terr) {
     lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
       .sort((x, y) => String(x.Commune).localeCompare(y.Commune) || String(x.Nom).localeCompare(y.Nom)).forEach(f => entites.push({ fsId: f.ID, serviceId: '', nom: f.Nom, detail: f.Commune }));
   } else if (a.role === 'ACTEUR' && a.raw.ServiceId) {
@@ -1214,7 +1256,7 @@ function tableauBord_(a, p) {
     });
     return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells };
   });
-  return { ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: semaineEpi_(annee + '-12-28').semaine };
+  return { territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: semaineEpi_(annee + '-12-28').semaine };
 }
 
 // ============================================================
@@ -1232,7 +1274,7 @@ function courbe_(a, p) {
     const conf = f.Statut === 'Confirmé' || confirme_(jsonSur_(f.Donnees, {}) || {});
     if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; }
   });
-  const lf = lire_(SH.FS), fs = a.raw.Role === 'ADMIN' ? lf.find(x => x.ID === p.fsId) : a.fs;
+  const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
   const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
   return { ok: true, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }

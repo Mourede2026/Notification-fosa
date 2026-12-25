@@ -191,7 +191,7 @@ const Bord = (function () {
       // Taux d’un ensemble de cases : [promptitude, complétude]
       const taux = cells => { const n = cells.filter(c => c !== 'E').length, p = cells.filter(c => c === 'P').length, t = cells.filter(c => c === 'T').length; return [pct(p, n), pct(p + t, n)]; };
       const groupes = [];
-      r.lignes.forEach(l => { const nom = admin ? l.detail : ''; let g = groupes.find(x => x.nom === nom); if (!g) groupes.push(g = { nom, lignes: [] }); g.lignes.push(l); });
+      r.lignes.forEach(l => { const nom = admin || r.territoire ? l.detail : ''; let g = groupes.find(x => x.nom === nom); if (!g) groupes.push(g = { nom, lignes: [] }); g.lignes.push(l); });
       const tous = ls => [].concat(...ls.map(l => l.cells));
       const parSemaine = (ls, k) => r.semaines.map((s, i) => taux(ls.map(l => l.cells[i]))[k]);
       const couleur = v => v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas';

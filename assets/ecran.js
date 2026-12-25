@@ -7,15 +7,19 @@ const Ecran = (function () {
 
   async function demarrer() {
     if (lance) return; lance = true;
+    const compteEcran = (U.Session.get() || {}).user.Role === 'ECRAN';
+    // Lancé depuis un compte ordinaire : « Précédent » recharge l'application
+    if (!compteEcran) window.addEventListener('hashchange', () => location.reload());
     let diapos = [], i = 0, pause = false, ecoule = 0;
     const scene = h('div.ecran-scene'), legende = h('div.ecran-legende', 'Chargement des informations…');
     const reserve = h('div', { style: 'position:absolute;left:-99999px;top:0;width:1200px' });
     const bouton = (t, f) => h('button.btn.sec.petit', { type: 'button', onclick: f }, t);
     const pauseBtn = bouton('Pause', () => { pause = !pause; pauseBtn.textContent = pause ? 'Reprendre' : 'Pause'; });
+    const pages = h('select', { 'aria-label': 'Aller à la page', style: 'max-width:320px', onchange: e => montrer(+e.target.value) });
     document.body.innerHTML = '';
-    document.body.append(h('div.ecran', h('div.ecran-barre', bouton('◀', () => montrer(i - 1)), pauseBtn, bouton('▶', () => montrer(i + 1)),
+    document.body.append(h('div.ecran', h('div.ecran-barre', bouton('◀', () => montrer(i - 1)), pauseBtn, bouton('▶', () => montrer(i + 1)), pages,
       bouton('Plein écran', () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()),
-      bouton('Quitter', () => { U.Session.clear(); location.hash = ''; location.reload(); })), scene, legende), reserve);
+      bouton('Quitter', () => { if (compteEcran) { U.Session.clear(); location.hash = ''; location.reload(); } else location.hash = '#/accueil'; })), scene, legende), reserve);
 
     // Attend que la page empruntée au tableau de bord ait fini de charger
     async function rendre(fonction) {
@@ -26,23 +30,49 @@ const Ecran = (function () {
     }
     async function charger() {
       const l = [], tb = await rendre(Bord.tableauBord), co = await rendre(Bord.courbes), ca = await rendre(Bord.carte);
-      if (tb) l.push({ titre: 'Promptitude et complétude de l’information sanitaire', el: tb });
+      if (tb) {
+        // Une diapositive pour les indicateurs, puis le tableau découpé par groupe (commune ou formation sanitaire)
+        const titreTb = 'Promptitude et complétude de l’information sanitaire';
+        const jauges = tb.querySelector('.jauge');
+        if (jauges) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: jauges.parentNode });
+        const table = tb.querySelector('table.xl'), debuts = table ? [...table.tBodies[0].rows].filter(r => r.classList.contains('groupe')) : [];
+        if (debuts.length > 1) debuts.forEach(debut => {
+          const t = table.cloneNode(false), corps = document.createElement('tbody');
+          t.appendChild(table.tHead.cloneNode(true)); t.appendChild(corps);
+          for (let r = debut; r && (r === debut || !r.classList.contains('groupe')); r = r.nextElementSibling) {
+            if (/globale/.test(r.textContent) && r.classList.contains('total')) break;
+            corps.appendChild(r.cloneNode(true));
+          }
+          l.push({ titre: titreTb + ' — ' + debut.cells[1].textContent, el: h('div.carte', h('div.defil', t)) });
+        });
+        if (table) l.push({ titre: titreTb + ' — ensemble', el: table.closest('.carte') });
+        else l.push({ titre: titreTb, el: tb });
+      }
       if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total) { c.hidden = false; l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: c }); } });
       if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: c }); });
       try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
+      const u = U.Session.get().user;
+      if (u.Role === 'ADMIN' || u.Portee === 'DEPARTEMENT') try {
+        for (const inv of (await U.appel('listInvestigations', {})).investigations.filter(x => x.NbFichiers).slice(0, 10)) {
+          const e = (await U.appel('getInvestigation', { id: inv.ID })).investigation;
+          (e.Fichiers || []).filter(x => String(x.mime).indexOf('image/') === 0).forEach(x => l.push({ titre: 'Investigation — ' + inv.Titre, photo: x.id, inv: inv.ID, mime: x.mime }));
+        }
+      } catch (e) { /* investigations indisponibles */ }
       return l;
     }
     async function montrer(n) {
       if (!diapos.length) return;
       i = (n + diapos.length) % diapos.length; ecoule = 0;
+      if (pages.options.length !== diapos.length) pages.replaceChildren(...diapos.map((x, k) => h('option', { value: k }, (k + 1) + '. ' + x.titre)));
+      pages.value = i;
       const d = diapos[i];
-      if (d.photo && !d.el) { try { const r = await U.appel('photo', { id: d.photo }); d.el = h('img.ecran-photo', { src: 'data:image/jpeg;base64,' + r.base64, alt: d.titre }); } catch (e) { d.el = h('p', 'Photo indisponible.'); } }
+      if (d.photo && !d.el) { try { const r = await (d.inv ? U.appel('getFichierInv', { id: d.inv, fichierId: d.photo }) : U.appel('photo', { id: d.photo })); d.el = h('img.ecran-photo', { src: 'data:' + (d.mime || 'image/jpeg') + ';base64,' + r.base64, alt: d.titre }); } catch (e) { d.el = h('p', 'Photo indisponible.'); } }
       if (diapos[i] !== d) return;
       scene.innerHTML = ''; scene.appendChild(d.el); scene.scrollTop = 0; legende.textContent = d.titre;
     }
     async function actualiser() {
       const l = await charger();
-      if (l.length) { diapos = l; reserve.innerHTML = ''; montrer(0); } else { legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; setTimeout(actualiser, 30000); }
+      if (l.length) { diapos = l; pages.replaceChildren(); reserve.innerHTML = ''; montrer(0); } else { legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; setTimeout(actualiser, 30000); }
     }
     let enCours = false;
     setInterval(async () => {
@@ -68,8 +98,9 @@ const Ecran = (function () {
     const champ = (lib, k, type) => h('div.champ', h('label', lib), h('input', { type: type || 'text', required: true, oninput: e => { f[k] = e.target.value; } }));
     let fichier, legende;
     const redessiner = () => { zone.innerHTML = ''; reglages(zone); };
-    zone.append(h('h1', 'Affichage'),
-      h('form.carte', { style: 'max-width:460px', onsubmit: async e => { e.preventDefault();
+    const admin = U.Session.get().user.Role === 'ADMIN';
+    zone.append(h('h1', 'Affichage'), h('p', h('a.btn', { href: '#/boucle' }, 'Lancer l’affichage en boucle')),
+      !admin ? null : h('form.carte', { style: 'max-width:460px', onsubmit: async e => { e.preventDefault();
         try { await U.appel('saveUser', { role: 'ECRAN', nom: f.nom, telephone: f.tel, motDePasse: f.mdp }); U.toast('Compte d’affichage créé.'); e.target.reset(); } catch (x) { U.toast(x.message, true); } } },
         h('h2', 'Créer un compte d’affichage'), h('p.petit.muet', 'Lecture seule. Il se gère ensuite dans « Comptes ».'),
         champ('Nom du compte', 'nom'), champ('Téléphone (identifiant)', 'tel', 'tel'), champ('Mot de passe', 'mdp', 'password'), h('button.btn', { type: 'submit', style: 'margin-top:12px' }, 'Créer')),

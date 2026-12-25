@@ -6,14 +6,14 @@
   let session = U.Session.get();
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
-  const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications']];
+  const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const ICONES = {
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -109,7 +109,8 @@
   // ---------------------------------------------------------------- Structure
   function structure() {
     if (session.user.Role === 'ECRAN') return;
-    const nav = estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    const nav = dep() ? NAV_DEP : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/affichage')) NAV_FOCAL.push(['#/affichage', 'Photos à afficher']);
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -162,6 +163,20 @@
   }
   let numRoute = 0;
   // doux = redessin silencieux (données plus récentes) : la page reste affichée jusqu'à ce que la nouvelle soit prête
+  const dep = () => session.user.Role === 'FOCAL' && session.user.Portee === 'DEPARTEMENT';
+  const NAV_DEP = ['Département', ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/investigations', 'Investigations'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  async function lienEcran(zone) {
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('h1', 'Lien pour écran')));
+    try {
+      const url = location.href.split('#')[0] + '#/ecran/' + (await U.appel('lienEcran', {})).token;
+      const champ = h('input', { type: 'text', readonly: true, value: url, style: 'width:100%', onclick: e => e.target.select() });
+      zone.append(h('div.carte', h('p', 'Ouvrez ce lien sur l’appareil branché à l’écran : vos données défilent sans connexion à votre compte.'), champ,
+        h('button.btn', { type: 'button', style: 'margin-top:8px', onclick: () => navigator.clipboard.writeText(url).then(() => U.toast('Lien copié.'), () => champ.select()) }, 'Copier le lien'),
+        h('p.petit.muet', 'Toute personne qui a ce lien voit ces chiffres. Changer votre mot de passe l’annule.')));
+    } catch (e) { zone.append(h('div.alerte.rouge', e.message)); }
+  }
+
   async function route(doux) {
     if (!session) return;
     if (session.user.Role === 'ECRAN') return Ecran.demarrer();
@@ -173,7 +188,7 @@
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo', 'boucle', 'lien'].indexOf(page) === -1) page = 'notifier';
     if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new' && p[1] !== 'local') page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
@@ -186,7 +201,13 @@
     const pret = () => { if (doux) return; const mo = new MutationObserver(() => { if (zone.firstChild) { mo.disconnect(); montrer(); } }); mo.observe(zone, { childList: true }); };
     try {
       const admin = estAdmin();
-      if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
+      if (page === 'boucle') return Ecran.demarrer();
+      if (page === 'lien') { pret(); await lienEcran(zone); }
+      else if (dep() && ['bord', 'courbes', 'carte', 'compte', 'synthese', 'investigations'].indexOf(page) === -1) location.hash = '#/synthese';
+      else if (dep() && page === 'synthese') { pret(); await Admin.synthese(zone); }
+      else if (dep() && page === 'investigations') { pret(); await Investigation.consultation(zone); }
+      else if (page === 'affichage' && session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE') { pret(); await Ecran.reglages(zone); }
+      else if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
@@ -580,13 +601,15 @@
     if (window.requestIdleCallback) requestIdleCallback(lancer, { timeout: 2500 }); else setTimeout(lancer, 800);
   }
   async function demarrer() {
+    const lien = location.hash.match(/^#\/ecran\/(E\.[\w=.-]+)/);
+    if (lien) { U.Session.forcer({ token: lien[1], user: { Role: 'ECRAN' } }); window.addEventListener('hashchange', () => location.reload()); return Ecran.demarrer(); }
     session = U.Session.get();
     // Demande au navigateur de ne pas effacer la session ni les fiches en attente
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     structure(); route();
-    if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') Offline.demarrer();
-    prechauffer();
+    if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN' && !dep()) Offline.demarrer();
+    if (!dep()) prechauffer();
     try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
   }
   window.addEventListener('hashchange', () => { if (autreLien()) ecranConnexion(); else if (session) route(); });

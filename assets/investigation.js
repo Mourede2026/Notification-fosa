@@ -280,5 +280,14 @@ const Investigation = (function () {
     dessinerPanneau();
   }
 
-  return { liste, editeur };
+  async function consultation(zone) {
+    zone.innerHTML = '';
+    const { investigations } = await U.appel('listInvestigations', {});
+    zone.append(h('div.titre-page', h('h1', 'Rapports d’investigation')), ...(investigations.length ? investigations.map(i => h('div.carte', h('b', i.Titre), h('p.petit.muet', [i.Maladie, i.Commune, i.Statut].filter(Boolean).join(', ')),
+      h('button.btn.petit', { type: 'button', onclick: async () => { try {
+        const r = await U.appel('getInvestigation', { id: i.ID }), e = r.investigation, ph = await photosDe(e);
+        Impression.canevas(InvCanevas.document_(e, donneesInitiales(e), r.fiches, U.Session.get().user, ph));
+      } catch (x) { U.toast(x.message, true); } } }, 'Ouvrir le rapport'))) : [h('div.carte.vide', 'Aucune investigation.')]));
+  }
+  return { liste, editeur, consultation };
 })();

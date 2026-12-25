@@ -2,10 +2,12 @@
 const U = (function () {
   'use strict';
   const CLE = 'notif_session';
+  let ecran = null;   // session d'un lien d'écran : en mémoire seulement
   const Session = {
+    forcer(s) { ecran = s; },
     set(token, user, fs) { localStorage.setItem(CLE, JSON.stringify({ token, user, fs })); },
-    get() { try { return JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { return null; } },
-    clear() { localStorage.removeItem(CLE); vider(); }
+    get() { if (ecran) return ecran; try { return JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { return null; } },
+    clear() { if (ecran) return; localStorage.removeItem(CLE); vider(); }
   };
 
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
