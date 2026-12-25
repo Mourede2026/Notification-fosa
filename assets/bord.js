@@ -155,7 +155,7 @@ const Bord = (function () {
   }
 
   async function carte(zone) {
-    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '', routes1: false, routes2: false, eau: false, reseaux: {}, attente: {} };
+    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '', routes1: false, routes2: false, eau: false, itineraire: true, siege: null, reseaux: {}, attente: {} };
     // Routes et cours d'eau (OpenStreetMap) : fichier local, sinon copie gardée sur l'appareil, sinon téléchargement
     const RESEAUX = { routes1: { lib: 'Routes principales', fichier: 'routes-principales', q: 'way["highway"~"^(motorway|trunk|primary)$"]', couleur: '#b35900', ep: 2.2 },
       routes2: { lib: 'Routes secondaires', fichier: 'routes-secondaires', q: 'way["highway"~"^(secondary|tertiary)$"]', couleur: '#7a7a7a', ep: 1.1 },
@@ -181,10 +181,21 @@ const Bord = (function () {
     let numDecoupe = 0;
     const actifs = () => Object.keys(RESEAUX).filter(k => etat[k] && etat.reseaux[k]);
     // Tracés limités à la surface de la carte (contour) ; xy convertit longitude/latitude en position
-    function reseauxSVG(xy, contour) {
+    // Couloirs d'environ 8 km : de chaque lieu de cas vers la structure ; sans structure unique, lieux reliés au plus proche
+    function couloirs(lieux, siege, r) {
+      const liens = [];
+      if (siege) lieux.forEach(p => liens.push([siege, p]));
+      else { const faits = lieux.slice(0, 1), reste = lieux.slice(1);
+        while (reste.length) { let m = null; faits.forEach(a => reste.forEach((b, i) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (!m || d < m.d) m = { d, a, b, i }; })); liens.push([m.a, m.b]); faits.push(m.b); reste.splice(m.i, 1); } }
+      const rond = p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"/>';
+      return lieux.concat(siege ? [siege] : []).map(rond).join('') + liens.map(([a, b]) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = -(b[1] - a[1]) / d * r, y = (b[0] - a[0]) / d * r;
+        return '<path d="M' + (a[0] + x) + ' ' + (a[1] + y) + 'L' + (b[0] + x) + ' ' + (b[1] + y) + 'L' + (b[0] - x) + ' ' + (b[1] - y) + 'L' + (a[0] - x) + ' ' + (a[1] - y) + 'Z"/>'; }).join('');
+    }
+    function reseauxSVG(xy, contour, lieux, siege) {
       if (!actifs().length) return '';
       const id = 'decoupe' + (++numDecoupe) + '_' + Date.now(), net = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-      let s = '<clipPath id="' + id + '"><path d="' + contour + '"/></clipPath><g clip-path="url(#' + id + ')" fill="none" stroke-linejoin="round" stroke-linecap="round">', noms = '';
+      const rayon = Math.abs(xy([2, 7.072])[1] - xy([2, 7])[1]);
+      let s = '<clipPath id="' + id + '">' + (etat.itineraire ? couloirs(lieux, siege, rayon) || '<path d="M0 0Z"/>' : '<path d="' + contour + '"/>') + '</clipPath><g clip-path="url(#' + id + ')" fill="none" stroke-linejoin="round" stroke-linecap="round">', noms = '';
       ['eau', 'routes2', 'routes1'].filter(k => actifs().indexOf(k) !== -1).forEach(k => {
         const d = RESEAUX[k], grands = {};
         s += '<path d="' + etat.reseaux[k].map(l => { const p = l.pts.map(xy); if (k === 'eau' && l.nom && (!grands[l.nom] || p.length > grands[l.nom].length)) grands[l.nom] = p; return 'M' + p.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L'); }).join('') + '" stroke="' + d.couleur + '" stroke-width="' + d.ep + '"/>';
@@ -193,6 +204,7 @@ const Bord = (function () {
       return s + noms + '</g>';
     }
     const legendeReseaux = (x, y) => actifs().map((k, i) => '<line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y + i * 18) + '" y2="' + (y + i * 18) + '" stroke="' + RESEAUX[k].couleur + '" stroke-width="' + RESEAUX[k].ep * 1.5 + '"/><text x="' + (x + 28) + '" y="' + (y + i * 18 + 4) + '" font-size="12">' + RESEAUX[k].lib + '</text>').join('') + (actifs().length ? '<text x="' + x + '" y="' + (y + actifs().length * 18 + 4) + '" font-size="9" fill="#555">© contributeurs OpenStreetMap</text>' : '');
+    const siegeEcran = (arrs, xy) => { const s = etat.siege, o = s && arrs.find(o => o.com === cleNom(s.commune) && cleNom(o.nom) === cleNom(s.arrondissement)); return o ? xy(o.m) : null; };
     const ajouterSVG = (parent, texte) => { if (texte) new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + texte + '</svg>', 'image/svg+xml').documentElement.childNodes.forEach(n => parent.appendChild(document.importNode(n, true))); };
     let territoire = {};
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
@@ -232,7 +244,12 @@ const Bord = (function () {
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
       fs.forEach(x => creer('path', { d: chemin(x.f), fill: x.z.couleur, stroke: '#555', 'stroke-width': .7, 'fill-rule': 'evenodd' }, undefined, g));
       if (!niveau) etat.communes.features.forEach(f => creer('path', { d: chemin(f), fill: 'none', stroke: '#000', 'stroke-width': 3, 'stroke-linejoin': 'round' }, undefined, g));
-      ajouterSVG(g, reseauxSVG(p => [(p[0] - x0) * k, (y1 - p[1]) * k], fs.map(x => chemin(x.f)).join('')));
+      const ecran = p => [(p[0] - x0) * k, (y1 - p[1]) * k];
+      const milieu = x => ecran(milieuDe(points(x.f).map(p => p[0]).sort((a, b) => b.length - a.length)[0]));
+      const lieux = fs.filter(x => x.z.l.length).map(milieu);
+      cas.filter(c => !fs.some(x => x.z.l.indexOf(c) !== -1)).forEach(c => { const l = fs.filter(x => cleNom(x.z.commune) === cleNom(c.commune)).map(milieu); if (l.length) lieux.push([0, 1].map(i => l.reduce((s, p) => s + p[i], 0) / l.length)); });
+      const chez = etat.siege && fs.find(x => cleNom(x.z.commune) === cleNom(etat.siege.commune) && cleNom(x.z.nom) === cleNom(etat.siege.arrondissement));
+      ajouterSVG(g, reseauxSVG(ecran, fs.map(x => chemin(x.f)).join(''), lieux, chez ? milieu(chez) : null));
       // Noms sans chevauchement : on décale jusqu'à trouver une place libre
       const centre = f => { const r = points(f).map(p => p[0]).sort((a, b) => b.length - a.length)[0]; let A = 0, X = 0, Y = 0; r.forEach((p, i) => { const q = r[(i + 1) % r.length], d = p[0] * q[1] - q[0] * p[1]; A += d; X += (p[0] + q[0]) * d; Y += (p[1] + q[1]) * d; }); return pos([X / (3 * A), Y / (3 * A)]).split(' ').map(Number); };
       const centres = fs.map(x => ({ x, c: centre(x.f) })), pris = [];
@@ -332,7 +349,7 @@ const Bord = (function () {
       const lit = etat.deps.features.find(f => f.properties.departement === 'LITTORAL');
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif">'
         + etat.deps.features.map(f => dessin(f, 0.75, 12.42, 112, 40, 10, f !== lit)).join('')
-        + reseauxSVG(p => [40 + (p[0] - .75) * 112, 10 + (12.42 - p[1]) * 112], etat.deps.features.map(f => anneaux(f).map(r => 'M' + r.map(p => (40 + (p[0] - .75) * 112) + ' ' + (10 + (12.42 - p[1]) * 112)).join('L') + 'Z').join('')).join('')) + legendeReseaux(620, 80)
+        + reseauxSVG(p => [40 + (p[0] - .75) * 112, 10 + (12.42 - p[1]) * 112], etat.deps.features.map(f => anneaux(f).map(r => 'M' + r.map(p => (40 + (p[0] - .75) * 112) + ' ' + (10 + (12.42 - p[1]) * 112)).join('L') + 'Z').join('')).join(''), etat.deps.features.filter(f => n[cle(f.properties.departement)]).map(f => { const r = anneaux(f).sort((a, b) => b.length - a.length)[0]; return [40 + (milieuDe(r)[0] - .75) * 112, 10 + (12.42 - milieuDe(r)[1]) * 112]; }), null) + legendeReseaux(620, 80)
         + '<path d="M222 692L620 330M222 692L620 560" stroke="#999" fill="none"/><rect x="620" y="330" width="470" height="230" fill="none" stroke="#333"/>'
         + dessin(lit, 2.359, 6.397, 3500, 637, 340, false)
         + '<text x="855" y="590" text-anchor="middle" font-size="20" font-weight="bold">LITTORAL (Cotonou) : ' + (n[cle('LITTORAL')] || 0) + '</text>'
@@ -364,12 +381,14 @@ const Bord = (function () {
       const mortel = FicheSchemas.REPORT.deces.some(d => d.l === evt && d.k !== 'nearMiss');
       const txt = (x, y, t, o) => '<text x="' + x + '" y="' + y + '" ' + (o || 'font-size="13"') + '>' + String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text>';
       let fond = '', noms = '', contours = '', titresCom = '';
+      const lieux = [];
       tout.forEach(x => {
         const n = (par[x.k] || []).length, ici = du.indexOf(x.k) !== -1, c = classes.find(c => n >= c.min && (c.max === '' || n <= c.max));
         const siens = arrs.filter(o => o.com === x.k);
         const trace = r => r.map(q => 'M' + q.map(p => xy(p).join(' ')).join('L') + 'Z').join('');
         const teinte = v => { const c = classes.find(c => v >= c.min && (c.max === '' || v <= c.max)); return st.mode !== 'points' && c ? c.couleur : '#fff'; };
         const semer = (liste, m) => {
+          if (liste.length) lieux.push(m);
           const points = [];
           ['deces', 'confirme', 'suspect'].forEach(t => { const q = liste.filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
           const col = Math.ceil(Math.sqrt(points.length));
@@ -393,6 +412,7 @@ const Bord = (function () {
         fond += '<path d="' + x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('') + '" fill="' + (ici || n ? (st.mode !== 'points' && c ? c.couleur : '#fff') : '#eee') + '" stroke="' + (ici ? '#000' : '#999') + '" stroke-width="' + (ici ? 1.6 : .8) + '"/>';
         if (!ici && !n) return;
         const r = x.r.slice().sort((a, b) => b.length - a.length)[0].map(xy), m = [0, 1].map(i => (Math.min(...r.map(p => p[i])) + Math.max(...r.map(p => p[i]))) / 2);
+        if (n) lieux.push(m);
         if (etat.nomsCom) noms += txt(m[0], m[1], x.nom + (n ? ' (' + n + ')' : ''), 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
         const points = [];
         ['deces', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
@@ -407,7 +427,7 @@ const Bord = (function () {
       const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
       const titres = couper('Répartition ' + quoiDe(evt) + ' enregistrés ' + (etat.dep ? 'dans ' + nomDep(etat.dep) : etat.structure || 'dans la zone sanitaire ' + etat.zone) + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, 1060, 18);
       const bloc = U.h('div');
-      bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + contours + reseauxSVG(xy, utiles.map(x => x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('')).join('')) + noms + titresCom + '</svg>' + leg + legendeReseaux(920, y + 30)
+      bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + contours + reseauxSVG(xy, utiles.map(x => x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('')).join(''), lieux, siegeEcran(arrs, xy)) + noms + titresCom + '</svg>' + leg + legendeReseaux(920, y + 30)
         + titres.map((t, i) => txt(561, 735 + i * 22, t, 'text-anchor="middle" font-size="18" font-weight="bold"')).join('')
         + txt(1100, 788, (etat.dep ? piedDep(etat.dep) : (st.pied || '') + ' ' + etat.zone) + (perdus ? ' · ' + perdus + ' cas sans commune reconnue' : ''), 'text-anchor="end" font-size="10"') + '</svg>';
       bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
@@ -455,7 +475,7 @@ const Bord = (function () {
       corps.innerHTML = '';
       if (etat.dep) territoire.hidden = true;
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
-      corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom'), Object.keys(RESEAUX).map(k => coche(RESEAUX[k].lib, k))));
+      corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom'), Object.keys(RESEAUX).map(k => coche(RESEAUX[k].lib, k)), coche('Seulement entre les lieux des cas', 'itineraire')));
       Object.keys(RESEAUX).forEach(k => { if (etat[k]) chargerReseau(k); });
       if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
       if (!etat.formes && etat.benin) corps.appendChild(h('div.alerte', 'Découpage national des arrondissements indisponible : la carte élargie reste par commune. Vérifiez la connexion ou ajoutez arrondissements-benin.geojson dans assets/geo.'));
@@ -469,7 +489,7 @@ const Bord = (function () {
       corps.append(h('div.barre', sel, h('button.btn.sec.petit', { onclick: () => sortir(blocs.filter(b => b.source).map(b => b.source()), 'Cartes_' + etat.annee) }, 'Imprimer toutes (une par page)')), ...blocs);
     }
     async function charger() {
-      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.dep = rep.departement || ''; etat.structure = rep.structure || ''; if ((etat.dep || (role() !== 'ADMIN' && horsZone(etat.cas))) && !etat.benin) etat.benin = await fondBenin(); if (etat.benin && !etat.formes) { const a = await fondArrondissements(); if (a) etat.formes = rattacher(a, etat.benin, etat.geo); } } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.dep = rep.departement || ''; etat.structure = rep.structure || ''; etat.siege = rep.siege || null; if ((etat.dep || (role() !== 'ADMIN' && horsZone(etat.cas))) && !etat.benin) etat.benin = await fondBenin(); if (etat.benin && !etat.formes) { const a = await fondArrondissements(); if (a) etat.formes = rattacher(a, etat.benin, etat.geo); } } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Tous les événements'));
       evenements().forEach(x => choix.appendChild(h('option', { value: x.nom }, x.nom)));
       etat.maladie = ''; dessiner();
@@ -716,7 +736,7 @@ const Bord = (function () {
     const r0 = role(), etat = { annee: U.semaineEpi(U.today()).annee, fsId: '', serviceId: '', aire: '' };
     const corps = h('div'), filtres = h('div.barre');
     if (r0 === 'ADMIN') { const l = (await U.appel('listFS', {})).fs.filter(f => f.Actif === 'Oui').sort((a, b) => a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom)); filtres.appendChild(h('select', { 'aria-label': 'Formation sanitaire', onchange: e => { etat.fsId = e.target.value; charger(); } }, h('option', { value: '' }, 'Toute la zone sanitaire'), l.map(f => h('option', { value: f.ID }, f.Commune + ' — ' + f.Nom)))); }
-    else if (r0 === 'FOCAL') { const sv = (await U.appel('listServices', {})).services; if (sv.length) filtres.appendChild(h('select', { 'aria-label': 'Service', onchange: e => { etat.serviceId = e.target.value; charger(); } }, h('option', { value: '' }, 'Tout le centre'), sv.map(x => h('option', { value: x.ID }, 'Service ' + x.Nom)))); }
+    else if (r0 === 'FOCAL' && !U.Session.get().user.Portee) { const sv = (await U.appel('listServices', {})).services; if (sv.length) filtres.appendChild(h('select', { 'aria-label': 'Service', onchange: e => { etat.serviceId = e.target.value; charger(); } }, h('option', { value: '' }, 'Tout le centre'), sv.map(x => h('option', { value: x.ID }, 'Service ' + x.Nom)))); }
     filtres.appendChild(h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; charger(); } }, optAnnees(etat.annee)));
     async function charger() {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));

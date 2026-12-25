@@ -1135,7 +1135,7 @@ function carte_(a, p) {
       for (let i = 0; i < n; i++) cas.push(Object.assign({ maladie: k, mort: i < m, confirme: i >= m && i < m + c }, lieu));
     });
   });
-  return { ok: true, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
+  return { ok: true, siege: !a.terr && a.fs && a.fs.Commune ? { commune: a.fs.Commune, arrondissement: a.fs.Arrondissement || '' } : null, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
