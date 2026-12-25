@@ -993,7 +993,7 @@ function carte_(a, p) {
   const annee = Number(p.annee) || Number(aujourdhui_().slice(0, 4));
   const cas = lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && peutVoirFiche_(a, f)).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {};
-    return { maladie: f.Maladie, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
+    return { maladie: f.Maladie, age: f.AgeAns, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
   return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
@@ -1262,21 +1262,44 @@ function tableauBord_(a, p) {
 // ============================================================
 // COURBES ÉPIDÉMIQUES (nombre de cas notifiés par semaine, par affection)
 // ============================================================
+// Lignes « Situation des décès » du rapport dans lesquelles compte une fiche (mêmes règles que agreger_)
+function lignesDeces_(f) {
+  const age = f.AgeAns === '' || f.AgeAns === undefined ? null : Number(f.AgeAns);
+  if (f.DecesType === 'maternel') return ['maternel', 'plus5'];
+  if (f.DecesType === 'neonatal') return ['neonatal', 'infantile', 'infantoJuvenile'];
+  if (f.DecesType !== 'autre') return [];
+  return age !== null && age < 1 ? ['infantile', 'infantoJuvenile'] : age !== null && age < 5 ? ['infantoJuvenile'] : ['plus5'];
+}
 function courbe_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee, nb = semaineEpi_(annee + '-12-28').semaine;
-  const series = {};
+  const series = {}, deces = {};
+  const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
+  ['maternel', 'nearMiss', 'neonatal', 'infantile', 'infantoJuvenile', 'plus5'].forEach(k => { deces[k] = new Array(nb).fill(0); });
   lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
-    const k = f.Maladie || 'Autre';
-    const sr = series[k] || (series[k] = { maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
     const i = Number(f.Semaine) - 1; if (i < 0 || i >= nb) return;
+    lignesDeces_(f).forEach(k => { deces[k][i]++; });
+    const k = f.Maladie; if (!k) return;
+    const sr = series[k] || (series[k] = vide(k));
     sr.cas[i]++; sr.total++; if (f.Deces === 'Oui') { sr.decesSem[i]++; sr.deces++; }
     const conf = f.Statut === 'Confirmé' || confirme_(jsonSur_(f.Donnees, {}) || {});
     if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; }
   });
+  // Asthme, HTA et near miss n'ont pas de fiche : ils viennent des données agrégées validées
+  lire_(SH.AGREGATS).filter(r => Number(r.Annee) === annee && r.Statut === 'Validé' && filtrerFS_(a, p, r)).forEach(r => {
+    const i = Number(r.Semaine) - 1, d = jsonSur_(r.Donnees, {}) || {}; if (i < 0 || i >= nb) return;
+    deces.nearMiss[i] += entier_((d.dec || {}).nearMiss);
+    LIGNES_MANUELLES.forEach(k => {
+      const x = (d.mal || {})[k]; if (!x) return;
+      const total = q => nombres4_(x[q]).reduce((s, v) => s + v, 0), n = total('S'); if (!n) return;
+      const sr = series[k] || (series[k] = vide(k)), m = Math.min(n, total('D'));
+      sr.cas[i] += n; sr.total += n; sr.decesSem[i] += m; sr.deces += m; sr.confSem[i] += Math.min(n - m, total('C'));
+    });
+  });
   const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
-  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
-  return { ok: true, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
+  const communes = Array.from(new Set((fs ? [fs] : a.raw.Role === 'ADMIN' || a.terr ? lf.filter(x => String(x.Actif) === 'Oui') : [a.fs]).map(x => x.Commune).filter(Boolean))).sort();
+  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes };
+  return { ok: true, lieu: lieu, deces: deces, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
 // ============================================================

@@ -164,7 +164,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Complétude et promptitude : une page par commune, toutes les lignes et toutes les semaines visibles à la fois, sans défilement.
 - La bande verte du bas est retirée ; seules les photos gardent leur sous-titre, posé sur l’image.
 - Les boutons apparaissent quand on bouge la souris ou qu’on touche l’écran.
-- Mise à jour : redéposer le site dans GitHub (`sw.js` passé à `notif-v58`) ; `Code.gs` ne change pas.
+- Mise à jour : redéposer le site dans GitHub (`sw.js` passé à `notif-v59`) ; `Code.gs` ne change pas.
 
 ## Âge calculé sur les fiches (version 56)
 - Dès que la date de naissance est saisie, l’âge se remplit seul dans l’unité de la fiche (années, mois, jours).
@@ -175,3 +175,8 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## Affichage en boucle (version 58)
 - Tableau de promptitude : une page par commune, sans page d’ensemble. Correction : le compte d’affichage ne découpait pas le tableau par commune.
 - Titres des cartes et des courbes en bas ; plus de nombre de cas au-dessus des barres.
+
+## Courbes et cartes (version 59)
+- Une courbe pour chaque ligne du rapport hebdomadaire, même à 0 cas, dont les six lignes de décès ; plus de « Autre ».
+- Titre en bas : « Répartition des cas … dans les communes …, de la semaine 1 à la semaine … de l’année … ».
+- **Mettre à jour le serveur** : coller le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
