@@ -63,7 +63,7 @@ function doPost(e) {
   }
 }
 
-function json_(obj) { obj.semaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+function json_(obj) { obj.reglSemaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
@@ -1671,4 +1671,9 @@ function deletePhoto_(a, p) {
     PropertiesService.getScriptProperties().setProperty('PHOTOS', JSON.stringify(l.filter(x => x.id !== p.id)));
     return { ok: true };
   });
+}
+
+// À exécuter une fois depuis l'éditeur Apps Script pour autoriser l'enregistrement des photos dans Drive
+function autoriserDrive() {
+  DriveApp.createFolder('Test autorisation (à supprimer)').setTrashed(true);
 }

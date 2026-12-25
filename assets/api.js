@@ -97,7 +97,7 @@ const U = (function () {
     } catch (e) { throw echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
     let data;
     try { data = await rep.json(); } catch (e) { throw echec('Réponse du serveur invalide.', 'reseau'); }
-    if (data && data.semaines) try { localStorage.setItem('notif-semaines', JSON.stringify(data.semaines)); } catch (e) {}
+    if (data && data.reglSemaines) try { localStorage.setItem('notif-semaines', JSON.stringify(data.reglSemaines)); } catch (e) {}
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';
       // Seul « Se déconnecter » ferme la session (ou la désactivation du compte par l'administrateur).
