@@ -74,7 +74,7 @@ const Ecran = (function () {
         const jauges = tb.querySelector('.jauge');
         if (jauges) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: blocAgrandi(jauges.parentNode) });
         const table = tb.querySelector('table.xl'), debuts = table ? [...table.tBodies[0].rows].filter(r => r.classList.contains('groupe')) : [];
-        if (debuts.length > 1) debuts.forEach(debut => {
+        debuts.forEach(debut => {
           const t = table.cloneNode(false), corps = document.createElement('tbody');
           t.appendChild(table.tHead.cloneNode(true)); t.appendChild(corps);
           for (let r = debut; r && (r === debut || !r.classList.contains('groupe')); r = r.nextElementSibling) {
@@ -83,8 +83,8 @@ const Ecran = (function () {
           }
           l.push({ titre: titreTb + ' — ' + debut.cells[1].textContent, el: tableauPlein(t) });
         });
-        if (table) l.push({ titre: titreTb + ' — ensemble', el: tableauPlein(table.cloneNode(true)) });
-        else l.push({ titre: titreTb, el: tb });
+        // Sans découpage par commune (compte d'un seul centre) : le tableau du centre
+        if (!debuts.length) l.push({ titre: titreTb, el: table ? tableauPlein(table.cloneNode(true)) : tb });
       }
       if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total) { c.hidden = false; l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: dessinPlein(c) }); } });
       if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: dessinPlein(c) }); });

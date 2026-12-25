@@ -75,7 +75,7 @@ const Bord = (function () {
       const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
       if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
       const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
-      const x0 = Math.min(...xs), y1 = Math.max(...ys), T = format ? 72 : 30, zoneL = format ? LARG - 320 : 870, zoneH = format ? HAUT - T - 36 : 670, k = Math.min(zoneL / (Math.max(...xs) - x0), zoneH / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k;
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), T = format ? 12 : 30, zoneL = format ? LARG - 320 : 870, zoneH = format ? HAUT - T - 108 : 670, k = Math.min(zoneL / (Math.max(...xs) - x0), zoneH / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k;
       const W = (Math.max(...xs) - x0) * k;
       const svg = document.createElementNS(NS, 'svg');
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
@@ -85,8 +85,8 @@ const Bord = (function () {
       const territoire = niveau === 'a' ? 'l’arrondissement de ' + arr : niveau === 'c' ? 'la commune de ' + com : 'la zone sanitaire ' + etat.zone;
       const quoi = Object.values(DECES).includes(evt) ? 'des ' + evt.toLowerCase() : 'des cas de ' + evt;
       const taille = format ? 26 : 19, titres = couper('Répartition ' + quoi + ' dans ' + territoire + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, LARG - 63, taille, POLICE);
-      titres.forEach((t, i) => creer('text', { x: LARG / 2, y: format ? (titres.length > 1 ? 30 : 46) + i * 32 : 732 + i * 23, 'text-anchor': 'middle', 'font-size': taille, 'font-weight': 'bold', fill: '#111' }, t));
-      creer('text', { x: LARG - 23, y: HAUT - 12, 'text-anchor': 'end', 'font-size': format ? 14 : 10, fill: '#111' }, (st.pied || '') + ' ' + etat.zone);
+      titres.forEach((t, i) => creer('text', { x: LARG / 2, y: format ? HAUT - 30 - (titres.length - 1 - i) * 31 : 732 + i * 23, 'text-anchor': 'middle', 'font-size': taille, 'font-weight': 'bold', fill: '#111' }, t));
+      creer('text', { x: LARG - 23, y: HAUT - 7, 'text-anchor': 'end', 'font-size': format ? 14 : 10, fill: '#111' }, (st.pied || '') + ' ' + etat.zone);
       const g = creer('g', { transform: 'translate(' + ((format ? 10 : 30) + (zoneL - W) / 2) + ',' + (T + (zoneH - H) / 2) + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
@@ -132,7 +132,7 @@ const Bord = (function () {
       }
       ecrire(X, y, zones.reduce((s, z) => s + z.n, 0) + ' cas placé(s) sur ' + cas.length, { 'font-size': 12 });
       // Échelle de distance
-      const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= (format ? 230 : 160)) || 1, L = km * parKm / (format ? 1.45 : 1), ye = format ? T + (HAUT - 45 - T) / 1.45 : 690;
+      const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= (format ? 230 : 160)) || 1, L = km * parKm / (format ? 1.45 : 1), ye = format ? T + (HAUT - 130 - T) / 1.45 : 690;
       [0, 1].forEach(i => ajoute('rect', { x: X + i * L / 2, y: ye, width: L / 2, height: 7, fill: i ? '#fff' : '#000', stroke: '#000' }));
       [0, km / 2, km].forEach((v, i) => ecrire(X + i * L / 2, ye - 5, v + (i === 2 ? ' km' : ''), { 'text-anchor': 'middle', 'font-size': 11 }));
       if (format) return svg;
@@ -199,7 +199,7 @@ const Bord = (function () {
       // Taux d’un ensemble de cases : [promptitude, complétude]
       const taux = cells => { const n = cells.filter(c => c !== 'E').length, p = cells.filter(c => c === 'P').length, t = cells.filter(c => c === 'T').length; return [pct(p, n), pct(p + t, n)]; };
       const groupes = [];
-      r.lignes.forEach(l => { const nom = admin || r.territoire ? l.detail : ''; let g = groupes.find(x => x.nom === nom); if (!g) groupes.push(g = { nom, lignes: [] }); g.lignes.push(l); });
+      r.lignes.forEach(l => { const nom = admin || r.territoire || role() === 'ECRAN' ? l.detail : ''; let g = groupes.find(x => x.nom === nom); if (!g) groupes.push(g = { nom, lignes: [] }); g.lignes.push(l); });
       const tous = ls => [].concat(...ls.map(l => l.cells));
       const parSemaine = (ls, k) => r.semaines.map((s, i) => taux(ls.map(l => l.cells[i]))[k]);
       const couleur = v => v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas';
@@ -304,7 +304,7 @@ const Bord = (function () {
   }
   // La même courbe, dessinée à la forme de l'écran avec de grands caractères (affichage en boucle)
   function histogrammeEcran(sr, nb, st, lieu, annee, courante, f) {
-    const W = f.L, H = f.H, g = 62, haut = 122, bas = H - 92, zw = W - g - 20, w = zw / nb;
+    const W = f.L, H = f.H, g = 62, haut = 20, bas = H - 194, zw = W - g - 20, w = zw / nb;
     const max = Math.max(0, ...sr.cas), ech = Math.max(10, Math.ceil(max / 5) * 5), u = (bas - haut) / ech;
     const pas = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(p => p * u >= 28) || 10000;
     const net = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -312,20 +312,19 @@ const Bord = (function () {
     const ligne = (x1, y1, x2, y2, c, e) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + c + '" stroke-width="' + e + '"/>';
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;width:100%;height:100%;background:#fff" font-family="Arial, sans-serif" fill="#000">';
-    s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>' + txt(W / 2, 38, sr.maladie + ' — ' + sr.total + ' cas en ' + annee, 34, milieu);
-    s += txt(W / 2, 70, 'Courbe de notification hebdomadaire — Zone sanitaire ' + (lieu.zone || ''), 20, 'text-anchor="middle"');
-    s += txt(W / 2, 98, lieu.centre ? 'Commune de ' + lieu.commune + ' — ' + lieu.centre : 'Toute la zone sanitaire', 20, milieu);
+    s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>';
     for (let v = 0; v <= ech; v += pas) s += ligne(g, bas - v * u, g + zw, bas - v * u, v ? '#bbb' : '#000', v ? 1 : 2) + txt(g - 10, bas - v * u + 7, v, 20, 'text-anchor="end" font-weight="bold"');
     s += ligne(g, haut, g, bas, '#000', 2);
     sr.cas.forEach((n, i) => {
       const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i];
       [[0, d, st.deces], [d, c, st.confirme], [d + c, n - d - c, st.suspect]].forEach(([de, nombre, couleur]) => { if (nombre > 0) s += '<rect x="' + (x + 1) + '" y="' + (bas - (de + nombre) * u) + '" width="' + (w - 2) + '" height="' + (nombre * u) + '" fill="' + couleur + '" stroke="#000" stroke-width="1"/>'; });
-      if (n) s += txt(x + w / 2, bas - n * u - 5, n, 18, milieu);
-      else if (i < courante) s += ligne(x + 1, bas - 3, x + w - 1, bas - 3, '#0050ff', 4);
+      if (!n && i < courante) s += ligne(x + 1, bas - 3, x + w - 1, bas - 3, '#0050ff', 4);
       s += txt(x + w / 2, bas + 22, i + 1, Math.min(17, w * .72), 'text-anchor="middle"');
     });
     s += txt(W - 20, bas + 48, 'Semaines  ⟶', 18, 'text-anchor="end"');
     let x = 20; [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']].forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 48) + '" width="22" height="22" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 30, bas + 66, t, 21, gras); x += 160; });
+    s += txt(W / 2, H - 66, sr.maladie + ' — ' + annee, 32, milieu);
+    s += txt(W / 2, H - 37, 'Courbe de notification hebdomadaire — Zone sanitaire ' + (lieu.zone || '') + (lieu.centre ? ' — Commune de ' + lieu.commune + ' — ' + lieu.centre : ''), 19, 'text-anchor="middle"');
     return s + txt(W - 20, H - 8, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 14, 'text-anchor="end"') + '</svg>';
   }
   // Une seule courbe ou carte par feuille A4 paysage, en pleine page
