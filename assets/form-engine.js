@@ -112,6 +112,7 @@ const FormEngine = (function () {
     function marquerEstimee() {
       const l = lignes.find(x => x.f.k === 'dateNaissance'); if (!l) return;
       l.el.querySelector('label').textContent = l.f.l + (etat.dateEstimee ? ' (estimée d’après l’âge)' : '') + (l.f.r ? ' *' : '');
+      l.el.classList.toggle('estime', !!etat.dateEstimee);
       if (etat.dateEstimee) { l.el.classList.remove('invalide'); l.el.querySelectorAll('.erreur, .alerte-age').forEach(e => e.remove()); }
     }
     // Décès néonatal : la tranche « moment du décès » découle de l'âge

@@ -541,3 +541,6 @@ table.xl .grand { font-size: 1rem; background: #d9e6f2; } table.xl .mois { backg
 table.xl tr.groupe td { background: #f1f1f1; font-weight: 700; } table.xl tr.total td { background: #eaf3ee; font-weight: 700; }
 table.xl td.x.P { background: #00b050; } table.xl td.x.T { background: #ffff00; } table.xl td.x.M { background: #ff0000; } table.xl td.x.E { background: #c9ced1; }
 table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+/* Valeurs calculées ou estimées automatiquement : grisées */
+.champ input[readonly], .champ.estime input { background: #dde1e4; color: #4b555c; }

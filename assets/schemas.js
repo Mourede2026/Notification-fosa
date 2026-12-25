@@ -81,7 +81,7 @@ const FicheSchemas = (function () {
   SCHEMAS.maladie = {
     id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, COVID-19, varicelle, diphtérie, gale, bilharziose urinaire… et toute autre maladie non couverte par une fiche spécifique.',
     sections: [
-      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), sel('maladieAutre', 'Choisissez la maladie', ['Dengue', 'Chikungunya'], { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
+      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie (Dengue et Chikungunya : fiche fièvres hémorragiques)', { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
       sec('Identification du patient', identite().concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
       residence(), socio(),
       sec('Histoire de la maladie', [
@@ -230,7 +230,7 @@ const FicheSchemas = (function () {
     id: 'mpox', code: '07_BJ', court: 'Mpox', titre: 'Notification des cas de Mpox', aide: 'Cas suspect, probable ou confirmé de variole du singe.',
     sections: [
       sec('Consultation', [dat('dateConsultation', 'Date de consultation'), sel('secteurFs', 'Type de formation sanitaire', ['Public', 'Privé', 'Confessionnel'])]),
-      sec('Identification du patient', [txt('nom', 'Nom du patient', { r: true }), txt('prenoms', 'Prénoms du patient', { r: true }), tel('telephone', 'Téléphone'), num('ageAns', 'Âge (années)', { r: true, min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
+      sec('Identification du patient', [txt('nom', 'Nom du patient', { r: true }), txt('prenoms', 'Prénoms du patient', { r: true }), tel('telephone', 'Téléphone'), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (années)', { r: true, min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
       residence(), socio({ niveau: ['Aucun', 'Primaire', 'Secondaire', 'Supérieur', 'Alphabétisé'] }),
       sec('Voyage', [rad('voyage', 'Séjour dans un pays ou une zone à risque (3 semaines avant les symptômes)', OUI_NON, { w: 2 }), txt('voyagePays', 'Pays visité', { si: on('voyage', 'Oui') }), dat('voyageDate', 'Date de visite du dernier pays', { si: on('voyage', 'Oui') })]),
       sec('Description des symptômes', champsMpox.concat([txt('autresSymptomes', 'Autres symptômes (précisez)', { w: 3 }), dat('autresSymptomesDate', 'Date de début', { si: { k: 'autresSymptomes', nonVide: true } }), rad('partenaires', 'Partenaires sexuels multiples ou anonymes', OUI_NON), rad('vaccMpox', 'Vaccination contre la variole du singe', OUI_NON), num('vaccDoses', 'Nombre de doses', { min: 0, si: on('vaccMpox', 'Oui') }), dat('vaccDerniere', 'Date de la dernière dose', { si: on('vaccMpox', 'Oui') })])),
@@ -322,7 +322,7 @@ const FicheSchemas = (function () {
     id: 'mapi', code: 'MAPI', court: 'MAPI / Effet indésirable', titre: 'Notification des effets indésirables dus à un médicament, un vaccin ou un produit de santé', aide: 'Manifestation post-vaccinale indésirable (MAPI) ou effet indésirable d\u2019un médicament ou d\u2019un produit de santé.',
     sections: [
       sec('Fiche', [dat('dateNotification', 'Date', { r: true, v: '@today' }), txt('epidDdd', 'N° EPID : BEN / DDD (3 lettres du département)'), txt('epidCcc', 'CCC (3 lettres de la commune)'), txt('epidAa', 'AA (2 derniers chiffres de l\u2019année)'), txt('epidNnnn', 'NNNN (numéro à 4 chiffres)')]),
-      sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { min: 0 }),
+      sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { min: 0 }),
         F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), txt('zoneSanitaire', 'Zone sanitaire (ZS)', { v: '@fs.ZoneSanitaire' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('fsNomPatient', 'Formation sanitaire (FS)', { v: '@fs.Nom' }),
         txt('adresseC', 'Adresse : C/'), txt('maison', 'Maison'), tel('telephone', 'Téléphone'), txt('village', 'Quartier / village'), txt('arrondissement', 'Arrondissement')]),
       sec('Si nouveau-né, produit pris', [mul('produitPrisPar', 'Produit pris', ['Par le patient', 'Par l\u2019allaitement', 'Par la mère pendant la grossesse']), sel('trimestre', 'Trimestre de la grossesse', ['1er trimestre', '2ème trimestre', '3ème trimestre'], { si: { k: 'produitPrisPar', inclut: 'Par la mère pendant la grossesse' } })]),
