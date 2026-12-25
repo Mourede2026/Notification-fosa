@@ -43,6 +43,7 @@ const FichePapier = (function () {
   const val = (k, d, c) => {
     if (k[0] === '@') return special(k, d, c);
     if (k.indexOf('|') !== -1) { let x = d; for (const s of k.split('|')) { if (x === undefined || x === null) return undefined; x = x[s]; } return x; }
+    if (k === 'dateNaissance' && d.dateEstimee) return '';
     return d[k];
   };
   const vide = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);

@@ -474,11 +474,20 @@ table.bord thead th:first-child { z-index: 3; }
 
 /* Compte d'affichage */
 .ecran { position: fixed; inset: 0; display: flex; flex-direction: column; background: #eef2f0; }
-.ecran-barre { display: flex; gap: 8px; justify-content: flex-end; padding: 6px 10px; }
-.ecran-scene { flex: 1; overflow: auto; padding: 0 20px 12px; }
-.ecran-scene .carte svg { display: block; margin: 0 auto; max-height: 74vh; }
+.ecran-barre { position: absolute; top: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: 6px 10px; background: rgba(238,242,240,.95); border-radius: 0 0 0 10px; opacity: 0; transition: opacity .3s; }
+.ecran-barre.visible, .ecran-barre:hover, .ecran-barre:focus-within { opacity: 1; }
+.ecran-scene { flex: 1; min-height: 0; overflow: hidden; padding: 6px; }
+.ecran-plein { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.ecran-centre { align-items: center; justify-content: center; }
+.ecran-cadre { flex: 1; min-height: 0; overflow: hidden; background: #fff; }
+.ecran-plein .legende { justify-content: center; margin: 4px 0 0; font-size: clamp(12px, 1.3vw, 20px); }
+table.xl.plein { table-layout: fixed; line-height: 1.15; }
+table.xl.plein th, table.xl.plein td { padding: 0 1px; min-width: 0; overflow: hidden; }
+table.xl.plein .nom { white-space: normal; padding: 0 .3em; }
+table.xl.plein .grand { font-size: 1.15em; }
 .ecran-photo { display: block; width: 100%; height: 100%; object-fit: contain; }
-.ecran-legende { background: #0b4636; color: #fff; text-align: center; font-size: clamp(18px, 2.4vw, 30px); font-weight: 700; padding: 14px; }
+.ecran-legende { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: 92%; background: rgba(0,0,0,.65); border-radius: 8px; color: #fff; text-align: center; font-size: clamp(16px, 1.8vw, 28px); font-weight: 700; padding: 6px 16px; }
+.ecran-legende[hidden] { display: none; }
 
 /* ---------- Mode hors connexion : bandeau d'état et fiches en attente ---------- */
 .etat-reseau { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 9px 16px; font-size: 14px; font-weight: 600; background: #fff4d6; color: #5a4300; border-bottom: 1px solid #e8cf86; position: sticky; top: 0; z-index: 30; }
@@ -532,12 +541,3 @@ table.xl .grand { font-size: 1rem; background: #d9e6f2; } table.xl .mois { backg
 table.xl tr.groupe td { background: #f1f1f1; font-weight: 700; } table.xl tr.total td { background: #eaf3ee; font-weight: 700; }
 table.xl td.x.P { background: #00b050; } table.xl td.x.T { background: #ffff00; } table.xl td.x.M { background: #ff0000; } table.xl td.x.E { background: #c9ced1; }
 table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-
-/* Écran en boucle : chaque graphique remplit la page */
-.ecran-barre { padding: 2px 8px; } .ecran-scene { padding: 0 6px 4px; min-height: 0; } .ecran-legende { padding: 6px; }
-.ecran-scene > .carte { margin: 0; padding: 4px; }
-.ecran-scene > .courbe, .ecran-scene > .carte.graphe { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 0; }
-.ecran-scene > .courbe > div { flex: 1; min-height: 0; }
-.ecran-scene > .courbe svg, .ecran-scene > .carte.graphe > svg { width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; }
-.ecran-scene .jauge { flex: 1; min-width: 22vw !important; text-align: center; font-size: 1.6vw; } .ecran-scene .jauge .valeur { font-size: 6vw; }
-.ecran-scene table { font-size: max(16px, 1.1vw); } .ecran-scene .legende { font-size: 1.3vw; }

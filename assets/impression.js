@@ -6,7 +6,7 @@ const Impression = (function () {
   const vide = () => h('span.pointilles', ' ');
 
   function valeur(f, d, ctx) {
-    const v = d[f.k];
+    const v = f.k === 'dateNaissance' && d.dateEstimee ? '' : d[f.k];
     const nonVide = v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
     switch (f.t) {
       case 'note': return h('span.note-imp', f.l);

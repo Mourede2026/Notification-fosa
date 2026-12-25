@@ -49,13 +49,108 @@ const FormEngine = (function () {
     }
   }
 
+  // Âge calculé à partir de la date de naissance, dans les unités demandées par la fiche.
+  // Renvoie { champ: valeur } ; '' vide un champ sans objet ; null si le calcul est impossible.
+  function calculerAges(champs, naissance, reference) {
+    const lire = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m && +m[1] > 1880 ? { a: +m[1], m: +m[2] - 1, j: +m[3], t: Date.UTC(+m[1], +m[2] - 1, +m[3]) } : null; };
+    const n = lire(naissance), r = lire(reference);
+    if (!n || !r || r.t < n.t) return null;
+    const jours = Math.round((r.t - n.t) / 864e5);
+    const mois = (r.a - n.a) * 12 + r.m - n.m - (r.j < n.j && r.j < new Date(Date.UTC(r.a, r.m + 1, 0)).getUTCDate() ? 1 : 0);
+    const ans = Math.floor(mois / 12), aDesJours = champs.ageJours, aDesMois = champs.ageMois;
+    const out = {};
+    if (champs.ageAns && aDesMois && aDesJours) { // années, mois et jours
+      const total = n.m + mois, fin = new Date(Date.UTC(n.a, total + 1, 0)).getUTCDate();
+      out.ageAns = ans; out.ageMois = mois % 12; out.ageJours = Math.round((r.t - Date.UTC(n.a, total, Math.min(n.j, fin))) / 864e5);
+    } else if (champs.ageAns && aDesMois && /<\s*1 an/.test(aDesMois.l)) { // mois seulement avant 1 an
+      out.ageAns = ans ? ans : ''; out.ageMois = ans ? '' : mois;
+    } else if (champs.ageAns && aDesMois) { out.ageAns = ans; out.ageMois = mois % 12; }
+    else if (champs.ageAns) out.ageAns = ans;
+    else if (aDesJours) out.ageJours = jours;
+    return out;
+  }
+
+  // Date de naissance déduite de l'âge : date de référence moins les années, les mois et les jours
+  function estimerNaissance(ages, reference) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(reference || ''));
+    const [a, mo, j] = ages.map(v => v === undefined || v === null || v === '' ? null : Number(v));
+    if (!m || (a === null && mo === null && j === null) || [a, mo, j].some(v => v !== null && !(v >= 0 && v <= 40000)) || a > 120) return '';
+    const total = +m[1] * 12 + (+m[2] - 1) - Math.floor(a || 0) * 12 - Math.floor(mo || 0);
+    const an = Math.floor(total / 12), mois = total - an * 12;
+    const jour = Math.min(+m[3], new Date(Date.UTC(an, mois + 1, 0)).getUTCDate());
+    return new Date(Date.UTC(an, mois, jour - Math.floor(j || 0))).toISOString().slice(0, 10);
+  }
+
   function render(schema, donnees, ctx) {
     const etat = Object.assign({}, donnees || {});
     const nouveau = !donnees || !Object.keys(donnees).length;
     const racine = h('form.formulaire', { novalidate: true, onsubmit: e => e.preventDefault() });
     const lignes = []; // { f, sec, el }
 
-    function maj(k, v) { etat[k] = v; rafraichir(); }
+    function maj(k, v) {
+      etat[k] = v;
+      if (k === 'dateNaissance') delete etat.dateEstimee; // date saisie : elle fait foi
+      const age = ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].indexOf(k) !== -1;
+      const sansDate = !etat.dateNaissance && ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].some(x => etat[x] !== undefined && etat[x] !== '');
+      if (age || ((etat.dateEstimee || sansDate) && ['dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1)) estimer();
+      else if (['dateNaissance', 'dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1) ages();
+      rafraichir();
+    }
+    const estDeces = schema.id.indexOf('deces') !== -1;
+    const referenceAge = () => estDeces ? etat.dateDeces : etat.dateNotification || (nouveau ? U.today() : '');
+
+    // On a saisi l'âge et pas la date de naissance : on l'estime
+    function estimer() {
+      const l = lignes.find(x => x.f.k === 'dateNaissance');
+      if (!l || (etat.dateNaissance && !etat.dateEstimee)) return;
+      const tetanos = lignes.some(x => x.f.k === 'ageDebutJours');
+      const d = tetanos ? estimerNaissance([null, null, etat.ageDebutJours], etat.dateDebut) : estimerNaissance([etat.ageAns, etat.ageMois, etat.ageJours], referenceAge());
+      etat.dateNaissance = d; l.el.querySelector('input').value = d;
+      if (d) etat.dateEstimee = 'Oui'; else delete etat.dateEstimee;
+      marquerEstimee(); momentDeces(etat.ageJours);
+    }
+    function marquerEstimee() {
+      const l = lignes.find(x => x.f.k === 'dateNaissance'); if (!l) return;
+      l.el.querySelector('label').textContent = l.f.l + (etat.dateEstimee ? ' (estimée d’après l’âge)' : '') + (l.f.r ? ' *' : '');
+      if (etat.dateEstimee) { l.el.classList.remove('invalide'); l.el.querySelectorAll('.erreur, .alerte-age').forEach(e => e.remove()); }
+    }
+    // Décès néonatal : la tranche « moment du décès » découle de l'âge
+    function momentDeces(j) {
+      if (schema.id !== 'deces_neonatal' || j === undefined || j === null || j === '' || !(j >= 0 && j <= 28)) return;
+      const l = lignes.find(x => x.f.k === 'momentDeces'), el = l && l.el.querySelector('select');
+      if (el) etat.momentDeces = el.value = j <= 3 ? 'J0–J3' : j <= 7 ? 'J4–J7' : 'J8–J28';
+    }
+
+    // Remplit et verrouille les champs d'âge tant que les dates permettent de les calculer
+    const calcules = new Set();
+    function ages() {
+      const champs = {}; lignes.forEach(l => { if (l.f.k) champs[l.f.k] = l; });
+      if (!champs.dateNaissance && !champs.ageDebutJours) return;
+      if (etat.dateEstimee) return marquerEstimee(); // l'âge saisi reste modifiable
+      marquerEstimee();
+      const F = {}; Object.keys(champs).forEach(k => { F[k] = champs[k].f; });
+      const poser = (k, v) => {
+        const l = champs[k], el = l && l.el.querySelector('input,select'); if (!el) return;
+        if (v === null) { if (calcules.delete(k)) { etat[k] = ''; el.value = ''; el.readOnly = false; l.el.querySelector('label').textContent = l.f.l + (l.f.r ? ' *' : ''); } return; }
+        calcules.add(k); etat[k] = v; el.value = v; el.readOnly = true;
+        l.el.querySelector('label').textContent = l.f.l + ' (calculé)' + (l.f.r ? ' *' : '');
+        l.el.classList.remove('invalide'); const e = l.el.querySelector('.erreur'); if (e) e.remove();
+      };
+      // Fiche de décès : l'âge est celui au jour du décès ; sinon à la date de notification
+      const r = calculerAges(F, etat.dateNaissance, referenceAge());
+      ['ageAns', 'ageMois', 'ageJours'].forEach(k => poser(k, r && k in r ? r[k] : null));
+      if (champs.ageDebutJours) { const d = calculerAges({ ageJours: true }, etat.dateNaissance, etat.dateDebut); poser('ageDebutJours', d ? d.ageJours : null); }
+      momentDeces(r ? r.ageJours : null);
+      // Dates incohérentes : on le signale sous la date de naissance
+      const n = champs.dateNaissance;
+      if (n) {
+        const ancien = n.el.querySelector('.alerte-age'); if (ancien) ancien.remove();
+        const fin = estDeces ? etat.dateDeces : '';
+        const msg = etat.dateNaissance && fin && fin < etat.dateNaissance ? 'La date de décès précède la date de naissance.'
+          : schema.id === 'deces_neonatal' && r && r.ageJours > 28 ? 'Plus de 28 jours : vérifiez les dates (décès néonatal : 0 à 28 jours).' : '';
+        if (msg) n.el.appendChild(h('span.alerte-age', { style: 'color:var(--rouge);font-size:.85rem' }, msg));
+      }
+    }
 
     function champ(f, sec) {
       const wrap = h('div.champ' + (f.w ? '.w' + f.w : ''), { 'data-k': f.k });
@@ -149,6 +244,7 @@ const FormEngine = (function () {
       return { sec, noeud };
     });
     lignes.filter(l => l.f.t === 'geoCom').forEach(remplirCommunes);
+    ages();
 
     function rafraichir() {
       lignes.filter(l => l.f.k === 'arrondissement').forEach(l => {
@@ -182,6 +278,7 @@ const FormEngine = (function () {
           out[k] = typeof v === 'string' ? v.trim() : v;
         });
       });
+      if (etat.dateEstimee && out.dateNaissance) out.dateEstimee = 'Oui';
       return out;
     }
 

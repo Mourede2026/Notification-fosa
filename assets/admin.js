@@ -397,17 +397,27 @@ const Admin = (function () {
       etat.semaine = Math.min(etat.semaine, max); etat.semaineFin = Math.min(etat.semaineFin, max); debut.value = etat.semaine; fin.value = etat.semaineFin;
     }
     semaines();
-    function rapportPdf(d) {
-      const u = ses.user, base = ses.fs || {};
-      let fs = base;
-      if (admin) {
-        let cachet = ''; try { cachet = localStorage.getItem('notif_cachet_zone') || ''; } catch (e) { /* stockage indisponible */ }
-        fs = { Departement: etat.departement, ZoneSanitaire: etat.zoneSanitaire, Commune: etat.commune, Nom: '', Cachet: cachet };
-      } else if (u.Portee === 'DEPARTEMENT') fs = { Departement: base.Departement, Cachet: base.Cachet };
-      else if (u.Portee === 'ZONE') fs = { Departement: base.Departement, ZoneSanitaire: base.ZoneSanitaire, ZoneSigle: base.ZoneSigle, Cachet: base.Cachet };
-      else if (u.Portee === 'COMMUNE') fs = { Departement: base.Departement, ZoneSanitaire: base.ZoneSanitaire, ZoneSigle: base.ZoneSigle, Commune: base.Commune, Cachet: base.Cachet };
-      Rapport.imprimer(d, { fs, annee: etat.annee, semaine: etat.semaine, semaineFin: etat.semaineFin, soumis: { statut: 'Validé', validateur: u } });
+    function rapportPdf(d, r) {
+      const u = ses.user, fs = ses.fs || {};
+      let cachet = fs.Cachet || ''; if (admin) try { cachet = localStorage.getItem('notif_cachet_zone') || ''; } catch (e) { /* stockage indisponible */ }
+      const lieu = u.Portee === 'DEPARTEMENT' ? 'Département ' + fs.Departement : u.Portee === 'ZONE' ? 'Zone sanitaire ' + fs.ZoneSanitaire : !admin ? fs.Nom + ' (' + fs.Commune + ')' + (u.ServiceId && u.ServiceNom ? ' — Service ' + u.ServiceNom : '')
+        : etat.commune ? 'Commune de ' + etat.commune : etat.zoneSanitaire ? 'Zone sanitaire ' + etat.zoneSanitaire : etat.departement ? 'Département ' + etat.departement : 'Ensemble des formations sanitaires';
+      const vieux = document.getElementById('zone-impression'); if (vieux) vieux.remove();
+      const zoneImp = h('div', { id: 'zone-impression' }, h('div.page-impression.format-rapport', h('div.feuille-rapport',
+        h('div.entete-rapport', h('div.ministere', h('b', 'MINISTÈRE DE LA SANTÉ'), h('span', 'RÉPUBLIQUE DU BÉNIN')),
+          h('h2.titre-rapport', 'RAPPORT DE SYNTHÈSE DE LA SURVEILLANCE ÉPIDÉMIOLOGIQUE'),
+          h('p.ligne-id', h('b', lieu)),
+          h('p.ligne-id', 'Semaines ' + etat.semaine + ' à ' + etat.semaineFin + ' de ' + etat.annee + ', du ' + U.fmtDate(U.bornes(etat.annee, etat.semaine).debut) + ' au ' + U.fmtDate(U.bornes(etat.annee, etat.semaineFin).fin)),
+          h('p.ligne-id', r.rapports + ' rapport(s) validé(s) pris en compte, ' + r.fsActives + ' formation(s) sanitaire(s) active(s)')),
+        Rapport.vue(d, false).el,
+        h('div.pied-rapport', h('p', 'Établi le ' + U.fmtDate(U.today())), h('div.signatures',
+          h('div', h('p', h('b', 'Nom, qualification et signature')), u.Signature ? h('img.sceau', { src: u.Signature, alt: 'Signature' }) : h('p', '………………………………'),
+            h('p', ((u.Prenom || '') + ' ' + (u.Nom || '')).trim()), h('p', u.Qualification || '')),
+          h('div.cachet', h('p', h('b', 'Cachet')), cachet ? h('img.sceau.grand', { src: cachet, alt: 'Cachet' }) : h('div.cachet-vide')))))));
+      document.body.appendChild(zoneImp); document.body.classList.add('impr');
+      window.addEventListener('afterprint', () => { zoneImp.remove(); document.body.classList.remove('impr'); }, { once: true });
       U.toast('Choisissez « Enregistrer au format PDF ».');
+      setTimeout(() => window.print(), 300);
     }
     async function charger() {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Calcul…'));
@@ -416,14 +426,14 @@ const Admin = (function () {
       corps.innerHTML = '';
       corps.append(h('div.compteurs', h('div.compteur', h('b', r.rapports), h('span', 'rapports pris en compte')), h('div.compteur', h('b', r.fsActives), h('span', 'formations sanitaires actives'))),
         Rapport.vue(d, false).el,
-        h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf(d) }, 'Télécharger le rapport (PDF)'),
+        h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf(d, r) }, 'Télécharger le rapport (PDF)'),
           admin ? h('label.petit', 'Cachet à apposer : ', h('input', { type: 'file', accept: 'image/png,image/jpeg', onchange: e => { const fic = e.target.files[0]; if (!fic) return; const l = new FileReader();
             l.onload = () => { try { localStorage.setItem('notif_cachet_zone', l.result); U.toast('Cachet enregistré sur cet appareil.'); } catch (x) { U.toast('Image trop lourde.', true); } }; l.readAsDataURL(fic); } })) : null,
           h('button.btn.sec', { onclick: async () => {
           try { const x = await U.appel('exportRapports', etat); const G = FicheSchemas.REPORT.groupes;
             const ent = ['Année', 'Semaine', 'Département', 'Zone sanitaire', 'Commune', 'Formation sanitaire', 'Maladie'];
             ['Suspects', 'Décès', 'Confirmés'].forEach(c => G.forEach(g => ent.push(c + ' ' + g)));
-            U.telecharger('rapports_S' + etat.semaine + '-S' + etat.semaineFin + '_' + etat.annee + '.csv', U.csv([ent].concat(x.lignes.filter(l => FicheSchemas.REPORT.horsCanevas.indexOf(l.Maladie) === -1).map(l => [l.Annee, l.Semaine, l.Departement, l.ZoneSanitaire, l.Commune, l.FS, l.Maladie].concat(l.S, l.D, l.C)))));
+            U.telecharger('rapports_S' + etat.semaine + '-S' + etat.semaineFin + '_' + etat.annee + '.csv', U.csv([ent].concat(x.lignes.map(l => [l.Annee, l.Semaine, l.Departement, l.ZoneSanitaire, l.Commune, l.FS, l.Maladie].concat(l.S, l.D, l.C)))));
           } catch (e) { U.toast(e.message, true); } } }, 'Exporter les lignes (CSV pour Excel)')));
     }
     zone.innerHTML = '';

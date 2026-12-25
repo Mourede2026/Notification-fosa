@@ -3,6 +3,44 @@ const Ecran = (function () {
   'use strict';
   const { h } = U;
   const DUREE = 20000;
+
+  // Dessin (carte, courbe) refait à la forme exacte de la zone d'affichage
+  const dessinPlein = source => { const el = h('div.ecran-plein'); el.ajuster = () => { const k = el.clientWidth / el.clientHeight; el.replaceChildren(source.pourEcran({ L: Math.round(720 * Math.max(k, 1.25)), H: 720 })); }; return el; };
+
+  // Tableau d'une commune : toutes les lignes et toutes les semaines à la fois, sur toute la page
+  function tableauPlein(table) {
+    table.classList.add('plein');
+    const semaines = table.tHead.rows[3].cells.length - 4;
+    const cg = h('colgroup', [3, 20].concat(new Array(semaines).fill(65 / Math.max(1, semaines)), [6, 6]).map(l => h('col', { style: 'width:' + l + '%' })));
+    table.insertBefore(cg, table.firstChild);
+    const fin = [...table.tHead.rows[3].cells].slice(-2); fin[0].textContent = 'Prompt. %'; fin[1].textContent = 'Compl. %';
+    const cadre = h('div.ecran-cadre', table);
+    const el = h('div.ecran-plein', cadre, h('div.legende', [['P', 'Envoyé à temps'], ['T', 'Envoyé en retard'], ['M', 'Non envoyé'], ['E', 'Délai non échu']].map(([c, t]) => h('span', h('span.bp.' + c), ' ' + t))));
+    el.ajuster = () => {
+      const L = cadre.clientWidth, H = cadre.clientHeight;
+      table.style.cssText = 'width:' + L + 'px';
+      // La plus grande taille de caractères qui tient en largeur et en hauteur
+      let bas = 3, haut = 40;
+      for (let n = 0; n < 9; n++) { const m = (bas + haut) / 2; table.style.fontSize = m + 'px'; if (table.offsetHeight <= H && [...table.querySelectorAll('th, td')].every(c => c.scrollWidth <= c.clientWidth + 1)) bas = m; else haut = m; }
+      table.style.fontSize = bas + 'px'; table.style.height = H + 'px';
+      // Très grande commune : on réduit l'ensemble plutôt que de cacher des lignes
+      const k = Math.min(1, H / table.offsetHeight, L / table.offsetWidth);
+      if (k < 1) { table.style.transformOrigin = 'top left'; table.style.transform = 'scale(' + k + ')'; }
+    };
+    return el;
+  }
+
+  // Indicateurs : agrandis jusqu'à remplir la page
+  function blocAgrandi(bloc) {
+    const el = h('div.ecran-plein.ecran-centre', bloc);
+    el.ajuster = () => {
+      const L = el.clientWidth, H = el.clientHeight, essai = l => { bloc.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;justify-content:center;flex:none;width:' + l + 'px'; return Math.min(L / l, H / bloc.offsetHeight); };
+      let mieux = [0, L];
+      for (let l = 200; l <= L; l += 40) { const k = essai(l); if (k > mieux[0] && bloc.scrollWidth <= l + 1) mieux = [k, l]; }
+      essai(mieux[1]); bloc.style.transform = 'scale(' + mieux[0] * .96 + ')';
+    };
+    return el;
+  }
   let lance = false;
 
   async function demarrer() {
@@ -23,7 +61,7 @@ const Ecran = (function () {
 
     // Attend que la page empruntée au tableau de bord ait fini de charger
     async function rendre(fonction) {
-      const z = h('div'); z.dataset.ecran = '1'; reserve.appendChild(z);
+      const z = h('div'); reserve.appendChild(z);
       try { await fonction(z); for (let n = 0; n < 120 && z.querySelector('.chargement'); n++) await new Promise(r => setTimeout(r, 500)); } catch (e) { z.remove(); return null; }
       z.querySelectorAll('.titre-page .barre, button, select').forEach(x => x.remove());
       return z;
@@ -34,7 +72,7 @@ const Ecran = (function () {
         // Une diapositive pour les indicateurs, puis le tableau découpé par groupe (commune ou formation sanitaire)
         const titreTb = 'Promptitude et complétude de l’information sanitaire';
         const jauges = tb.querySelector('.jauge');
-        if (jauges) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: jauges.parentNode });
+        if (jauges) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: blocAgrandi(jauges.parentNode) });
         const table = tb.querySelector('table.xl'), debuts = table ? [...table.tBodies[0].rows].filter(r => r.classList.contains('groupe')) : [];
         if (debuts.length > 1) debuts.forEach(debut => {
           const t = table.cloneNode(false), corps = document.createElement('tbody');
@@ -43,13 +81,13 @@ const Ecran = (function () {
             if (/globale/.test(r.textContent) && r.classList.contains('total')) break;
             corps.appendChild(r.cloneNode(true));
           }
-          l.push({ titre: titreTb + ' — ' + debut.cells[1].textContent, el: h('div.carte', h('div.defil', t)) });
+          l.push({ titre: titreTb + ' — ' + debut.cells[1].textContent, el: tableauPlein(t) });
         });
-        if (table) l.push({ titre: titreTb + ' — ensemble', el: table.closest('.carte') });
+        if (table) l.push({ titre: titreTb + ' — ensemble', el: tableauPlein(table.cloneNode(true)) });
         else l.push({ titre: titreTb, el: tb });
       }
-      if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total || !c.dataset.hors) { c.hidden = false; l.push({ titre: c.dataset.nom, el: c, duree: +c.dataset.total ? DUREE : 8000 }); } });
-      if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: c }); });
+      if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total) { c.hidden = false; l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: dessinPlein(c) }); } });
+      if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: dessinPlein(c) }); });
       try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
       const u = U.Session.get().user;
       if (u.Role === 'ADMIN' || u.Portee === 'DEPARTEMENT') try {
@@ -68,22 +106,25 @@ const Ecran = (function () {
       const d = diapos[i];
       if (d.photo && !d.el) { try { const r = await (d.inv ? U.appel('getFichierInv', { id: d.inv, fichierId: d.photo }) : U.appel('photo', { id: d.photo })); d.el = h('img.ecran-photo', { src: 'data:' + (d.mime || 'image/jpeg') + ';base64,' + r.base64, alt: d.titre }); } catch (e) { d.el = h('p', 'Photo indisponible.'); } }
       if (diapos[i] !== d) return;
-      scene.innerHTML = ''; scene.appendChild(d.el); scene.scrollTop = 0; legende.textContent = d.titre;
-      // Tableaux : agrandis pour occuper toute la largeur de l'écran
-      const t = d.el.querySelector && d.el.querySelector('table');
-      if (t) { d.el.style.zoom = 1; const k = (scene.clientWidth - 40) / t.scrollWidth; d.el.style.zoom = Math.max(1, Math.min(2.6, k)); }
+      scene.innerHTML = ''; scene.appendChild(d.el); legende.textContent = d.titre; legende.hidden = !d.photo; if (d.el.ajuster) d.el.ajuster();
     }
     async function actualiser() {
       const l = await charger();
-      if (l.length) { diapos = l; pages.replaceChildren(); reserve.innerHTML = ''; montrer(0); } else { legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; setTimeout(actualiser, 30000); }
+      if (l.length) { diapos = l; pages.replaceChildren(); reserve.innerHTML = ''; montrer(0); } else { legende.hidden = false; legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; setTimeout(actualiser, 30000); }
     }
+    // Plein écran ou fenêtre redimensionnée : la page affichée est recalculée
+    let attente;
+    window.addEventListener('resize', () => { clearTimeout(attente); attente = setTimeout(() => { const d = diapos[i]; if (d && d.el && d.el.ajuster && d.el.isConnected) d.el.ajuster(); }, 150); });
+    // Les boutons ne prennent pas de place : ils apparaissent quand on bouge la souris ou touche l'écran
+    let cache;
+    const montrerBarre = () => { const barre = document.querySelector('.ecran-barre'); if (!barre) return; barre.classList.add('visible'); clearTimeout(cache); cache = setTimeout(() => barre.classList.remove('visible'), 4000); };
+    ['mousemove', 'touchstart', 'keydown'].forEach(t => document.addEventListener(t, montrerBarre, { passive: true }));
+    montrerBarre();
     let enCours = false;
     setInterval(async () => {
       if (pause || !diapos.length || enCours) return;
       ecoule += 100;
-      const reste = scene.scrollHeight - scene.clientHeight;
-      if (reste > 4) { if (ecoule > 3000) scene.scrollTop += 2; if (scene.scrollTop < reste - 2) { ecoule = Math.min(ecoule, DUREE - 4000); return; } }
-      if (ecoule < (diapos[i].duree || DUREE)) return;
+      if (ecoule < DUREE) return;
       if (i === diapos.length - 1) { enCours = true; await actualiser(); enCours = false; } else montrer(i + 1);
     }, 100);
     actualiser();

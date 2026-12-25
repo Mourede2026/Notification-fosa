@@ -157,3 +157,17 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Les écrans de saisie des rapports et des données agrégées restent toujours lus sur le serveur (pour ne jamais écraser un chiffre à jour).
 - Un clic rapide sur plusieurs pages n'affiche plus une page ancienne par-dessus la plus récente.
 - Mise à jour : redéposer le site (`sw.js` passé à `notif-v39`) ; aucune modification de `Code.gs` par rapport à la version 10.
+
+## Affichage en boucle en plein écran (version 55)
+- Cartes et courbes redessinées à la forme exacte de l’écran, avec de grands caractères. L’impression et le PDF restent en A4.
+- Sur la courbe affichée à l’écran, l’échelle commence à 10 (au lieu de 50) pour que les barres soient hautes.
+- Complétude et promptitude : une page par commune, toutes les lignes et toutes les semaines visibles à la fois, sans défilement.
+- La bande verte du bas est retirée ; seules les photos gardent leur sous-titre, posé sur l’image.
+- Les boutons apparaissent quand on bouge la souris ou qu’on touche l’écran.
+- Mise à jour : redéposer le site dans GitHub (`sw.js` passé à `notif-v57`) ; `Code.gs` ne change pas.
+
+## Âge calculé sur les fiches (version 56)
+- Dès que la date de naissance est saisie, l’âge se remplit seul dans l’unité de la fiche (années, mois, jours).
+- Fiches de décès : âge au jour du décès (il faut aussi la date de décès). Autres fiches : âge à la date de notification.
+- Décès néonatal : « Moment du décès » (J0–J3, J4–J7, J8–J28) est aussi rempli.
+- Sans date de naissance, on saisit l’âge : la date de naissance est alors estimée (version 57). Elle reste modifiable et n’est pas imprimée sur la fiche, seul l’âge l’est.
