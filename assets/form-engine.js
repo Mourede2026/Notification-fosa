@@ -94,6 +94,12 @@ const FormEngine = (function () {
       const sansDate = !etat.dateNaissance && ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].some(x => etat[x] !== undefined && etat[x] !== '');
       if (age || ((etat.dateEstimee || sansDate) && ['dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1)) estimer();
       else if (['dateNaissance', 'dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1) ages();
+      // PFA écartée après enquête : le canevas demande la classification « N'est pas un cas de PFA »
+      if (schema.id === 'pfa' && k === 'reellementPfa') {
+        const l = lignes.find(x => x.f.k === 'classification'), el = l && l.el.querySelector('select'), ecarte = 'N\u2019est pas un cas de PFA';
+        if (el && v === 'Non') etat.classification = el.value = ecarte;
+        else if (el && etat.classification === ecarte) etat.classification = el.value = '';
+      }
       rafraichir();
     }
     const estDeces = schema.id.indexOf('deces') !== -1;
@@ -259,7 +265,7 @@ const FormEngine = (function () {
         liste.forEach(a => sel.appendChild(h('option', { value: a, selected: etat.arrondissement === a }, a)));
       });
       sections.forEach(s => {
-        const vs = FS.cond(s.sec.si, etat); s.noeud.hidden = !vs;
+        s.noeud.hidden = !FS.cond(s.sec.si, etat) || !s.sec.champs.some(f => f.t !== 'note' && FS.cond(f.si, etat));
       });
       lignes.forEach(l => { l.el.hidden = !FS.cond(l.f.si, etat); });
     }

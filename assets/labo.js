@@ -51,7 +51,7 @@ const Labo = (function () {
         const r = await U.appel('getFiche', { id: f.id }), i = r.fiche, meme = s.fs && s.fs.ID === i.FSId;
         const fs = { Cachet: meme ? s.fs.Cachet : '', Type: meme ? s.fs.Type : '', Secteur: meme ? s.fs.Secteur : '', Nom: i.FSNom, Commune: i.Commune, ZoneSanitaire: i.ZoneSanitaire, Departement: i.Departement };
         // la signature et le nom portés sur la fiche sont ceux du notificateur, pas du laboratoire
-        return { id: i.Type, d: r.data, c: { user: { Nom: i.CreePar, Prenom: '', Signature: i.Signature }, fs, pfaCases: [], aujourdhui: U.today(), info: { ID: i.ID, NumEpid: i.NumEpid, Semaine: i.Semaine, Annee: i.Annee, DateNotification: i.DateNotification, Signature: i.Signature } } };
+        return { id: i.Type, d: r.data, c: { user: { Nom: i.CreePar, Prenom: '', Signature: i.Signature }, fs, pfaCases: [], aujourdhui: U.today(), info: { ID: i.ID, NumEpid: i.NumEpid, Semaine: i.Semaine, Annee: i.Annee, DateNotification: i.DateNotification, CreePar: i.CreePar, Auteur: i.Auteur, Signature: i.Signature, Cachet: i.Cachet } } };
       }));
       const ancien = document.title; document.title = nom;
       window.addEventListener('afterprint', () => { document.title = ancien; }, { once: true });

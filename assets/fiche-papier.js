@@ -60,7 +60,7 @@ const FichePapier = (function () {
 
   // Ce que chaque fiche demande à l'emplacement du visa : 's' signature seule, 'sc' signature et cachet, absent = rien.
   // Jamais de nom sous le visa : les fiches ont leurs propres lignes « Nom et prénom ».
-  const VISA = { f01: 's', f02: 'sc', f03: 's', f04: 'sc', f05: 's', f07: 's', f08: 's', f10: 's', f11: 'sc' };
+  const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 'sc', f06: 'sc', f07: 'sc', f08: 'sc', f09: 'sc', f10: 'sc', f11: 'sc' };
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
     d = d || {}; c = c || {};
@@ -79,7 +79,7 @@ const FichePapier = (function () {
       const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
       if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
-        const sig = (c.info && c.info.ID ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (c.fs || {}).Cachet : '', cx = f.x + f.w / 2, bas = f.y + f.h;
+        const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', cx = f.x + f.w / 2, bas = f.y + f.h;
         const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
         if (sig) out.push({ p: f.p, a: 'img', href: sig, x: f.x, y: bas - f.h, w: f.w, h: f.h });
         if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large / 2, y: bas + 2 - haut, w: large, h: haut });

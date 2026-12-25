@@ -139,7 +139,7 @@ const FicheSchemas = (function () {
       vaccTd(),
       sec('Information sur l\u2019accouchement', [dat('dateAccouchement', 'Date de l\u2019accouchement'), heu('heureAccouchement', 'Heure de l\u2019accouchement'), sel('lieuAccouchement', 'Lieu d\u2019accouchement', LIEUX), sel('femmeReferee', 'Femme référée', OUI_NON_INC), num('dureeTravail', 'Durée du travail (heures)', { min: 0 }),
         sel('etat1', 'Enfant 1 — état', ['Vivant', 'Réanimé en vain', 'Mort-né frais', 'Mort-né macéré']), sel('sexe1', 'Enfant 1 — sexe', ['Masculin', 'Féminin', 'Indéterminé']), num('poids1', 'Enfant 1 — poids (g)', { min: 0 }),
-        sel('etat2', 'Enfant 2 — état', ['Vivant', 'Réanimé en vain', 'Mort-né frais', 'Mort-né macéré']), sel('sexe2', 'Enfant 2 — sexe', ['Masculin', 'Féminin', 'Indéterminé']), num('poids2', 'Enfant 2 — poids (g)', { min: 0 })],
+        sel('etat2', 'Enfant 2 — état', ['Vivant', 'Réanimé en vain', 'Mort-né frais', 'Mort-né macéré']), sel('sexe2', 'Enfant 2 — sexe', ['Masculin', 'Féminin', 'Indéterminé']), num('poids2', 'Enfant 2 — poids (g)', { min: 0 })].concat([3, 4].reduce((a, i) => a.concat([sel('etat' + i, 'Enfant ' + i + ' — état', ['Vivant', 'Réanimé en vain', 'Mort-né frais', 'Mort-né macéré']), sel('sexe' + i, 'Enfant ' + i + ' — sexe', ['Masculin', 'Féminin', 'Indéterminé']), num('poids' + i, 'Enfant ' + i + ' — poids (g)', { min: 0 })]), [])),
         { si: { k: 'issu', in: ['Accouchement prématuré', 'Accouchement à terme', 'Autre'] } }),
       sec('Information sur le décès', [dat('dateDeces', 'Date de décès', { r: true }), heu('heureDeces', 'Heure de décès'), rad('localite', 'Localité', LOCALITE), sel('lieuDeces', 'Lieu du décès', LIEUX),
         sel('causePrincipale', 'Cause principale du décès', ['Hémorragie', 'Infection', 'HTA et complication', 'Anémie', 'Paludisme', 'SIDA', 'Dystocie', 'Inconnu', 'Autre'], { r: true }), txt('causePrecision', 'Autre cause (précisez)', { si: on('causePrincipale', 'Autre') }), txt('causeSecondaire', 'Cause secondaire du décès')]),
@@ -215,9 +215,9 @@ const FicheSchemas = (function () {
         rad('lameSterile', 'Cordon coupé avec une lame stérile', OUI_NON_99), rad('soinsCordon', 'Soins du cordon', OUI_NON_99), txt('soinsCordonDecrire', 'Décrire les soins du cordon (quoi, où)', { w: 2, si: on('soinsCordon', 'Oui') })]),
       sec('Histoire clinique', [rad('cri', 'Cri et succion normaux les 2 premiers jours', OUI_NON_99), rad('arretSuccion', 'Arrêt de la succion après 2 jours', OUI_NON_99), rad('dosArche', 'Dos arqué', OUI_NON_99), rad('raideur', 'Raideur', OUI_NON_99), rad('spasmes', 'Spasmes ou convulsions', OUI_NON_99), rad('complications', 'Complications', OUI_NON_99),
         dat('dateDebut', 'Date de début des symptômes', { r: true }), num('ageDebutJours', 'Âge au début de la maladie (jours)', { min: 0 }), rad('decede', 'L\u2019enfant est-il décédé ?', OUI_NON_99, { r: true }), num('ageDecesJours', 'Âge au décès (jours)', { min: 0, si: on('decede', 'Oui') }), txt('autresSignes', 'Autres signes (précisez)', { w: 2 })]),
-      sec('Traitement', [dat('dateAdmission', 'Date d\u2019admission'), txt('numDossier', 'Numéro du dossier médical'), txt('fsTraitement', 'Nom de la formation sanitaire'), rad('opd', 'Vu en ambulatoire (OPD)', OUI_NON_99), rad('admis', 'Admis', OUI_NON_99), txt('commentaires', 'Commentaires', { w: 4 })]),
+      sec('Traitement', [rad('opd', 'Vu en ambulatoire (OPD)', OUI_NON_99), rad('admis', 'Admis', OUI_NON_99), dat('dateAdmission', 'Date d\u2019admission'), txt('numDossier', 'Numéro du dossier médical'), txt('fsTraitement', 'Nom de la formation sanitaire'), txt('commentaires', 'Commentaires', { w: 4 })]),
       sec('Réponse', [rad('tdApres', 'La mère a-t-elle reçu une dose de Td dans les 3 mois suivant la déclaration ?', OUI_NON_99, { w: 2 }), dat('dateReponse', 'Date de réponse'), rad('immunSuppl', 'Immunisations supplémentaires dans la localité du cas', OUI_NON_99, { w: 2 }), txt('reponseDetails', 'Détails de la réponse', { w: 2 })]),
-      sec('Classification et investigateur', [sel('classification', 'Classification finale du cas', ['Suspect', 'Confirmé', 'Écarté'], { r: true, v: 'Suspect' }), txt('enqNom', 'Investigateur : nom', { v: '@user.nom' }), txt('enqTitre', 'Titre', { v: '@user.qualif' }), txt('enqStructure', 'Centre de santé', { v: '@fs.Nom' }), tel('enqTel', 'Téléphone', { v: '@user.tel' })])
+      sec('Classification et investigateur', [sel('classification', 'Classification finale du cas', ['Suspect', 'Confirmé', 'Écarté'], { r: true, v: 'Suspect' }), txt('enqNom', 'Investigateur : nom', { v: '@user.nom' }), txt('enqTitre', 'Titre', { v: '@user.qualif' }), txt('enqStructure', 'Centre de santé', { v: '@fs.Nom' }), txt('enqAdresse', 'Adresse'), tel('enqTel', 'Téléphone', { v: '@user.tel' })])
     ],
     meta: d => base(d, { maladie: 'Tétanos néonatal', ageAns: nombre(d.ageDebutJours) !== null ? nombre(d.ageDebutJours) / 365.25 : 0, deces: d.decede === 'Oui', statut: d.classification === 'Écarté' ? 'Exclu' : d.classification === 'Confirmé' ? 'Confirmé' : 'Suspect' })
   };
@@ -253,6 +253,7 @@ const FicheSchemas = (function () {
         sel('localisation', 'Localisation de la morsure', ['Tête et cou', 'Tronc', 'Membres thoraciques', 'Membres pelviens']),
         mul('priseEnCharge', 'Prise en charge à l\u2019exposition', ['Soins locaux', 'Sérum antirabique', 'Vaccin antirabique', 'Sérum antitétanique', 'Autre traitement']), txt('priseEnChargeAutre', 'Autre traitement (précisez)', { w: 4, si: { k: 'priseEnCharge', inclut: 'Autre traitement' } }),
         mul('symptomes', 'Symptômes présentés si rage', ['Fièvre', 'Hallucinations', 'Agitation', 'Comportements agressifs', 'Peur de l\u2019eau', 'Céphalée', 'Faiblesse musculaire', 'Paralysie grave', 'Altération de la conscience', 'Coma', 'Salivation excessive', 'Photophobie', 'Pupille dilatée', 'Anxiété', 'Irritation', 'Perte d\u2019appétit', 'Autres'], { si: on('typeCas', 'Cas de rage humaine (signes de rage)') }),
+        txt('symptomesAutres', 'Autres symptômes (précisez)', { w: 4, si: [on('typeCas', 'Cas de rage humaine (signes de rage)'), { k: 'symptomes', inclut: 'Autres' }] }),
         rad('consultation', 'Type de consultation', ['Externe', 'Hospitalisé']), rad('evolution', 'Évolution', ['Vivant', 'Décédé', 'Inconnu'], { r: true })]),
       sec('Animal', [sel('animal', 'Nature de l\u2019animal', ['Chien', 'Chat', 'Singe', 'Serpent', 'Scorpion', 'Insectes', 'Autre'], { r: true }), txt('animalAutre', 'Autre animal (précisez)', { si: on('animal', 'Autre') }), rad('animalVacc', 'Animal vacciné', OUI_NON), num('animalDoses', 'Nombre de doses', { min: 0, si: on('animalVacc', 'Oui') }), dat('animalDerniereDose', 'Date de la dernière dose', { si: on('animalVacc', 'Oui') }),
         rad('animalIsole', 'Animal isolé', OUI_NON), rad('animalType', 'Animal', ['À domicile', 'Errant']), rad('animalDevenir', 'Devenir de l\u2019animal', ['Vivant', 'Décédé', 'Inconnu']), rad('animalTraite', 'Si vivant, a-t-il été traité ?', OUI_NON, { si: on('animalDevenir', 'Vivant') })]),
@@ -346,6 +347,51 @@ const FicheSchemas = (function () {
     ],
     meta: d => base(d, { maladie: 'MAPI ou Effets Indésirable', nom: ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), deces: d.evolution === 'Décès' || (Array.isArray(d.gravite) && d.gravite.indexOf('Décès') !== -1), statut: 'Suspect' })
   };
+  // ============================================================
+  // SAUTS CONDITIONNELS
+  // saut(fiche, [questions], question qui décide, condition pour les poser)
+  // Une question sautée n'est ni affichée, ni exigée, ni enregistrée. Si la question qui décide est restée vide,
+  // une réponse déjà saisie (anciennes fiches) reste affichée pour ne pas la perdre.
+  // ============================================================
+  function saut(fiche, cles, decide, condition) {
+    SCHEMAS[fiche].sections.forEach(s => s.champs.forEach(f => {
+      if (cles.indexOf(f.k) === -1) return;
+      const c = Object.assign({ k: decide }, condition), voulu = f.si ? [f.si, c] : c;
+      f.si = { ou: [voulu, [{ k: decide, vide: true }, { k: f.k, nonVide: true }]] };
+    }));
+  }
+  const rempli = { nonVide: true };
+
+  // 1_BJ : sans prélèvement coché, pas de dates de prélèvement ni de partie laboratoire
+  saut('maladie', ['datePrelevement', 'heurePrelevement', 'dateEnvoi', 'heureEnvoi', 'labReception', 'labHeure', 'labEchantillon', 'labEnvoiResultats', 'labResultat', 'labAutres', 'labReceptionZS', 'labEnvoiClinicien'], 'prelevements', rempli);
+  // 3_BJ : décès durant la grossesse = pas d'accouchement ; « Enfant 2 » seulement après « Enfant 1 » ; non vaccinée = pas de vaccin avant l'accouchement
+  saut('deces_maternel', ['modeAccouchement', 'dateAccouchement', 'heureAccouchement', 'lieuAccouchement', 'femmeReferee', 'dureeTravail', 'etat1', 'sexe1', 'poids1', 'etat2', 'sexe2', 'poids2', 'etat3', 'sexe3', 'poids3', 'etat4', 'sexe4', 'poids4'], 'momentDeces', { ne: 'Durant la grossesse' });
+  [2, 3, 4].forEach(i => saut('deces_maternel', ['etat' + i, 'sexe' + i, 'poids' + i], 'etat' + (i - 1), rempli));
+  ['deces_maternel', 'tetanos_neonatal'].forEach(f => saut(f, ['vaccAvant'], 'vaccTd', { ne: 'Non' }));
+  // 05_BJ : résultats du laboratoire national seulement si un prélèvement a été fait
+  saut('fhv', ['dateReceptionLabo', 'heureReceptionLabo', 'lnfhv', 'dateResultatsClinicien'], 'prelevement', { eq: 'Oui' });
+  // 06_BJ
+  saut('tetanos_neonatal', ['nbVisitesPrenatales'], 'soinsGrossesse', { ne: 'Non' });
+  saut('tetanos_neonatal', ['dateAdmission'], 'admis', { ne: 'Non' });
+  // 07_BJ : résultat selon le type de test
+  saut('mpox', ['resPcr'], 'typeTest', { in: ['PCR', 'Les deux'] });
+  saut('mpox', ['resSero'], 'typeTest', { in: ['Sérologie', 'Les deux'] });
+  // 08_BJ : serpent, scorpion, insectes = pas de vaccination ni de suivi de l'animal
+  saut('rage', ['animalVacc', 'animalDoses', 'animalDerniereDose', 'animalIsole', 'animalType', 'animalDevenir', 'animalTraite'], 'animal', { pas: ['Serpent', 'Scorpion', 'Insectes'] });
+  saut('rage', ['datePrelevement', 'heurePrelevement', 'dateEnvoi', 'heureEnvoi', 'labReception', 'labHeure', 'labEchantillon', 'elisa', 'elisaResultat', 'pcr', 'pcrResultat', 'autreTest', 'autreTestResultat', 'labResultatsZS', 'labEnvoiClinicien'], 'prelevements', rempli);
+  // 09_BJ : « pas un cas de PFA » = il ne reste que la classification ; dates de doses et lieux visités au fur et à mesure
+  saut('pfa', ['dateSuivi', 'resultatSuivi', 'immunodeprime', 'serotype'], 'reellementPfa', { ne: 'Non' });
+  saut('pfa', ['serotype'], 'classification', { in: ['Polio confirmé', 'PVDVc', 'PVDVa', 'PVDVi'] });
+  [1, 2, 3, 4].forEach(i => saut('pfa', ['dVpo' + i], 'nbDosesVpo', { gte: i }));
+  saut('pfa', ['dVpoDerniere'], 'nbDosesVpo', { gt: 4 });
+  [1, 2, 3, 4].forEach(i => saut('pfa', ['mois' + i, 'jours' + i], 'lieu' + i, rempli));
+  [2, 3, 4].forEach(i => saut('pfa', ['lieu' + i], 'lieu' + (i - 1), rempli));
+  // 10_BJ : un non-contact n'a ni relation ni période d'exposition ; pas de prélèvement = pas de résultats
+  saut('pfa_contact', ['relation', 'periodeExposition'], 'raison', { ne: 'Non-contact' });
+  saut('pfa_contact', ['dateEnvoi', 'dateReceptionLabo', 'idLabo', 'conditionSelles', 'p1', 'p2', 'p3', 'npev', 'dateResultats'], 'datePrelevement', rempli);
+  // MAPI : « Si nouveau-né » seulement avant 1 an
+  saut('mapi', ['produitPrisPar', 'trimestre'], 'ageAns', { moins: 1 });
+
   const ORDRE = ['mapi', 'maladie', 'pfa', 'rage', 'mpox', 'fhv', 'tetanos_neonatal', 'deces_maternel', 'deces_neonatal', 'autres_deces', 'pfa_contact'];
 
   // ============================================================
@@ -384,11 +430,16 @@ const FicheSchemas = (function () {
   // ============================================================
   // MOTEUR DE CONDITIONS ET DE CONTRÔLE
   // ============================================================
-  const nonVide = v => Array.isArray(v) ? v.length > 0 : (v !== undefined && v !== null && String(v).trim() !== '');
+  const nonVide = v => Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : (v !== undefined && v !== null && String(v).trim() !== '');
   function cond(si, d) {
     if (!si) return true;
     if (Array.isArray(si)) return si.every(s => cond(s, d));
+    if (si.ou) return si.ou.some(s => cond(s, d));
     const v = d[si.k];
+    if (si.vide) return !nonVide(v);
+    if ('ne' in si) return String(v) !== String(si.ne);
+    if (si.pas) return si.pas.indexOf(v) === -1;
+    if ('moins' in si) return !nonVide(v) || Number(v) < si.moins;
     if ('eq' in si) return String(v) === String(si.eq);
     if (si.in) return si.in.map(String).indexOf(String(v)) !== -1;
     if ('gte' in si) return nonVide(v) && Number(v) >= si.gte;

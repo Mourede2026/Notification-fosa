@@ -191,3 +191,16 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 
 ## v71
 - Signature et cachet : deux images enregistrées séparément dans « Mon compte » (y compris pour l’administrateur), reprises automatiquement sur le rapport hebdomadaire. Redéployer Code.gs.
+
+## v80
+- Fiches : la signature et le cachet du notificateur sortent sur toutes les fiches (y compris PFA et tétanos néonatal), à l'écran, à l'impression et dans les PDF du laboratoire.
+- Inscription : le cachet du centre est obligatoire (comptes d'un centre ou d'un service).
+- Agent : modifie ses propres fiches jusqu'au dimanche 23 h 59 ; consulte sans modifier celles des autres. Surveillant (lundi 10 h) et point focal (lundi 23 h 59) inchangés.
+- Mes notifications : colonne « Notifié par » ; vue du service rangée par agent puis par fiche.
+- Synthèse : ouverte au point focal, au surveillant et aux agents, sur leur centre ou leur service (rapports validés).
+- Mise à jour : redéposer le site dans GitHub ; coller le nouveau `Code.gs`, exécuter `installer`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version* (colonne `CreeParId` ajoutée à `Fiches`).
+
+## v81
+- Sauts conditionnels sur les fiches (liste en tête du bloc « SAUTS CONDITIONNELS » dans `assets/schemas.js`).
+- Questions ajoutées, prévues par le canevas : rage (autres symptômes), décès maternel (enfants 3 et 4), tétanos néonatal (adresse de l'investigateur).
+- Mise à jour depuis la v80 : redéposer le site ; `Code.gs` ne change pas.

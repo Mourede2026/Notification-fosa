@@ -9,7 +9,7 @@
   const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Synthèse'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
@@ -52,12 +52,14 @@
       h('input', { type: 'radio', name: 'fonction', required: true, onchange: () => { f.fonction = v; } }), ' ', h('b', titre), h('div.petit.muet', detail));
     const apercu = h('div.apercu-image');
     const signer = img => { f.signature = img; apercu.innerHTML = ''; apercu.appendChild(h('img', { src: img, alt: 'Votre signature' })); };
+    const apercuCachet = h('div.apercu-image');
     const btn = h('button.btn.bloc', { type: 'submit', disabled: true }, 'Envoyer ma demande');
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
       if (!f.signature) { dire('Ajoutez votre signature : photo ou dessin.'); btn.disabled = false; return; }
+      if (!f.cachet && !/^[ZD]-/.test(invitation)) { dire('Ajoutez le cachet du centre : photo sur papier blanc.'); btn.disabled = false; return; }
       try { await U.appel('inscription', f); U.toast('Demande envoyée. ' + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
@@ -68,7 +70,8 @@
       champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
       champ('Ma signature (photo) *', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
       padSignature(signer), apercu,
-      champ('Cachet du centre (photo, facultatif)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await U.detourer(e.target.files[0]); U.toast('Cachet ajouté.'); } catch (x) { f.cachet = ''; dire(x.message); } } })),
+      champ('Cachet du centre (photo) *', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await U.detourer(e.target.files[0]); apercuCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet du centre' })); } catch (x) { f.cachet = ''; apercuCachet.replaceChildren(); dire(x.message); } } })),
+      apercuCachet,
       btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
@@ -77,7 +80,7 @@
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
       const niveau = /^[ZDF]-/.test(invitation);
-      if (niveau) { [...racine.querySelectorAll('label')].filter(l => (invitation[0] === 'F' ? /^Ma fonction/ : /^(Ma fonction|Cachet du centre)/).test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
+      if (niveau) { [...racine.querySelectorAll('label')].filter(l => (invitation[0] === 'F' ? /^Ma fonction/ : /^(Ma fonction|Cachet du centre)/).test(l.textContent)).forEach(l => l.parentNode.remove()); if (invitation[0] !== 'F') apercuCachet.remove(); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : ['Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
       btn.disabled = false;
@@ -241,8 +244,7 @@
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo', 'boucle', 'lien'].indexOf(page) === -1) page = 'notifier';
-    if (!labo() && collecteur() && page === 'fiche' && p[1] !== 'new' && p[1] !== 'local') page = 'notifier';
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo', 'boucle', 'lien'].indexOf(page) === -1) page = 'notifier';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
     if (!doux) { contenu.innerHTML = ''; contenu.appendChild(squelette()); window.scrollTo(0, 0); }
@@ -276,7 +278,7 @@
       }
       else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
       else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
-      else if (page === 'synthese' && !admin && !collecteur() && !labo()) { pret(); await Admin.synthese(zone); }
+      else if (page === 'synthese' && !admin && !labo()) { pret(); await Admin.synthese(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
       else if (page === 'archives') { pret(); await Bord.archives(zone); }
       else if (page === 'labo') { pret(); await Labo.page(zone); }
@@ -325,12 +327,15 @@
 
   // ---------------------------------------------------------------- Choix de la fiche
   async function choixFiche(zone) {
+    const sansSignature = !session.user.Signature, sansCachet = !(session.user.Cachet || (session.fs && session.fs.Cachet));
+    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? 'le cachet du centre' : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
         h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA et near miss'))));
     if (collecteur()) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
+    if (rappel) zone.firstChild.after(rappel);
     const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);   // fiches saisies hors connexion, pas encore envoyées
     if (att) zone.append(att);
   }
@@ -423,13 +428,13 @@
       local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
-      clos ? h('div.alerte', 'Fiche clôturée : le délai de correction est passé. Seul le niveau RCSE peut la modifier.') : null,
+      clos ? h('div.alerte', info.Proprietaire === false ? 'Consultation seule : seul ' + info.CreePar + ' peut modifier cette fiche.' : 'Fiche clôturée : le délai de correction est passé.' + (collecteur() ? ' Adressez-vous à votre point focal.' : ' Seul le niveau RCSE peut la modifier.')) : null,
       erreurs, moteur.el, blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
   }
 
 
   // ---------------------------------------------------------------- Fiche papier : rendu « écrit au stylo bleu » sur le canevas officiel
-  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification } : {}, aujourdhui: U.today() }); }
+  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification, CreePar: info.CreePar, Auteur: info.Auteur, Signature: info.Signature, Cachet: info.Cachet } : {}, aujourdhui: U.today() }); }
   function imprimerFiche(schema, donnees, ctx, info, vierge) {
     const c = Object.assign(ctxPapier(ctx, vierge ? null : info), { vierge: !!vierge });
     if (!FichePapier.imprimer(schema.id, vierge ? {} : donnees, c)) Impression.imprimer(schema, donnees, ctx);
@@ -465,21 +470,23 @@
   }
 
   // ---------------------------------------------------------------- Liste des fiches
+  const nomNet = t => String(t || '').replace(/\s+/g, ' ').trim();
+  const estMienne = f => f.CreeParId ? f.CreeParId === session.user.ID : nomNet(f.CreePar).toLowerCase() === nomNet((session.user.Prenom || '') + ' ' + (session.user.Nom || '')).toLowerCase();
   function tableauFiches(fiches, avecFS, onSupprimer, lectureSeule) {
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     const avecSv = fiches.some(f => f.ServiceNom);
-    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
+    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État', 'Notifié par'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
       h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—'), f.LaboRecu ? [' ', h('span.badge.vert', 'Résultats labo')] : null), h('td', f.NumEpid || '—'), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
+        h('td', f.CreePar || '—'),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
-        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
+        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, collecteur() && !estMienne(f) ? 'Consulter' : 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
   }
 
   async function dossiers(zone) {
     const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: true, ouverts: {} });
-    const moi = ((session.user.Prenom || '') + ' ' + (session.user.Nom || '')).trim();
     const corps = h('div'), titre = h('h2'), onglets = h('div.barre'), semaines = h('div.barre');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     let numero = 0;
@@ -494,11 +501,16 @@
       try {
         const r = await U.appel('listFiches', { annee: e.annee, semaine: e.semaine });
         if (n !== numero) return;
-        const l = r.fiches.filter(f => !e.miens || String(f.CreePar).trim() === moi), groupes = {};
-        l.forEach(f => { (groupes[f.Type] = groupes[f.Type] || []).push(f); });
-        corps.replaceChildren(h('p.muet', l.length + ' fiche(s)'), ...Object.keys(groupes).map(t => h('details.carte', { open: !!e.ouverts[t], ontoggle: ev => { e.ouverts[t] = ev.target.open; } },
-          h('summary', { style: 'cursor:pointer;font-weight:600' }, nomType(t) + ' (' + groupes[t].length + ')'),
-          h('div', { style: 'max-height:60vh;overflow:auto' }, tableauFiches(groupes[t], false, null, collecteur())))));
+        const l = r.fiches.filter(f => !e.miens || estMienne(f));
+        const grouper = (liste, cle) => liste.reduce((g, f) => { const k = cle(f); (g[k] = g[k] || []).push(f); return g; }, {});
+        const dossier = (cle, titreDossier, contenu) => h('details.carte', { open: !!e.ouverts[cle], ontoggle: ev => { ev.stopPropagation(); e.ouverts[cle] = ev.target.open; } },
+          h('summary', { style: 'cursor:pointer;font-weight:600' }, titreDossier), contenu);
+        const parType = (liste, prefixe) => Object.entries(grouper(liste, f => f.Type)).map(([t, fiches]) => dossier(prefixe + t, nomType(t) + ' (' + fiches.length + ')',
+          h('div', { style: 'max-height:60vh;overflow:auto' }, tableauFiches(fiches, false))));
+        // « Mes cas » : un dossier par fiche ; vue du service : un dossier par agent, puis par fiche
+        const dossiersSemaine = e.miens ? parType(l, '') : Object.entries(grouper(l, f => estMienne(f) ? '' : nomNet(f.CreePar))).sort(([x], [y]) => x.localeCompare(y)).map(([nom, fiches]) =>
+          dossier('agent:' + nom, (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)', h('div', parType(fiches, nom + ':'))));
+        corps.replaceChildren(h('p.muet', l.length + ' fiche(s)'), ...dossiersSemaine);
       } catch (x) { if (n === numero) corps.replaceChildren(h('div.alerte', x.reseau ? 'Cette semaine n’a pas encore été chargée sur cet appareil. Reconnectez-vous à Internet pour la voir.' : x.message)); }
     }
     zone.append(h('div.titre-page', h('h1', 'Mes notifications')), titre, semaines, onglets, corps);
@@ -612,7 +624,7 @@
   function compte(zone) {
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
     const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
-    let cachet = (centre ? centre.Cachet : u.Cachet) || '';
+    let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; } }));
 
@@ -621,7 +633,7 @@
     dessinerImg(apercuSig, profil.signature, 'Aucune signature'); dessinerImg(apercuCachet, cachet, 'Aucun cachet');
     const choisir = (cible) => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => {
       const fic = e.target.files[0]; if (!fic) return;
-      try { const img = await (cible === 'signature' ? signaturePhoto(fic) : U.detourer(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
+      try { const img = await (cible === 'signature' ? signaturePhoto(fic) : U.detourer(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; cachetModifie = true; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
       catch (x) { U.toast(x.message, true); }
       e.target.value = '';
     } });
@@ -634,7 +646,7 @@
         try {
           const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet });
           if (!centre && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
-          if (centre && cachet !== (centre.Cachet || '')) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; }
+          if (centre && cachetModifie) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; r.user.Cachet = cachet; }
           U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
@@ -642,7 +654,7 @@
         h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 })),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
-          h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
+          h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {
         e.preventDefault();
