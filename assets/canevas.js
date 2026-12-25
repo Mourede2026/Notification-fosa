@@ -46,7 +46,8 @@ const Canevas = (function () {
 
     // 1. Situation de la SIMR
     tbody.appendChild(el('tr', 'ligne', null, [el('th', 'pe lib bande-lib', null, ['Situation de la SIMR'])].concat(vide(15))));
-    R.maladies.forEach(m => {
+    // Exactement les lignes de la feuille, avec « Autres » laissée à zéro
+    R.maladies.filter(m => R.horsCanevas.indexOf(m.k) === -1).concat([{ k: 'Autres' }]).forEach(m => {
       const tr = el('tr', 'ligne', null, [lib(m.k === 'Autres' ? 'Autres :………………………………' : m.k)]);
       ['S', 'D', 'C'].forEach(c => lignesNombres(data.mal[m.k] && data.mal[m.k][c]).forEach(x => tr.appendChild(x)));
       tbody.appendChild(tr);
@@ -106,7 +107,8 @@ const Canevas = (function () {
   const jj = s => (s || '').slice(8, 10), mm = s => (s || '').slice(5, 7);
 
   function page(data, meta) {
-    const fs = meta.fs || {}, b = U.bornes(meta.annee, meta.semaine), s = meta.soumis, v = s && s.validateur;
+    const fs = meta.fs || {}, fin = meta.semaineFin || meta.semaine,
+      b = { debut: U.bornes(meta.annee, meta.semaine).debut, fin: U.bornes(meta.annee, fin).fin }, s = meta.soumis, v = s && s.validateur;
     const valide = s && s.statut === 'Validé';
     const racine = el('div', 'cv ' + (policeTwCen() ? 'tw' : 'fb'));
     racine.appendChild(at('arial', 23.6, 8.3, ['Ministère de la Santé']));
@@ -126,7 +128,7 @@ const Canevas = (function () {
     const bl = (x, w, val) => racine.appendChild(at('blanc', x, Y2, [val || ''], 'width:' + w + 'pt'));
     racine.appendChild(at('lab', 22.7, Y2, ['Semaine']));
     racine.appendChild(at('lab', 66.0, Y2, ['N°']));
-    sl(80.6); bl(84.0, 41.0, String(meta.semaine)); sl(125.4);
+    sl(80.6); bl(84.0, 41.0, fin > meta.semaine ? meta.semaine + ' à ' + fin : String(meta.semaine)); sl(125.4);
     racine.appendChild(at('lab', 245.9, Y2, ['du']));
     sl(260.4); bl(264.1, 16.8, jj(b.debut)); sl(281.0);
     sl(287.9); bl(291.6, 16.8, mm(b.debut)); sl(308.5);

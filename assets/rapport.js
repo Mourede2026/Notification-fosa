@@ -24,7 +24,7 @@ const Rapport = (function () {
     const band = t => h('tr.bande', h('th', { colspan: NC }, t));
 
     // 1. Maladies et événements
-    R.maladies.filter(F.mal).forEach(m => {
+    R.maladies.filter(m => R.horsCanevas.indexOf(m.k) === -1 && F.mal(m)).forEach(m => {
       const auto = m.auto || !editable, cellTot = {};
       const tr = h('tr' + (m.auto && editable ? '.auto-ligne' : ''), h('th.lib', m.k));
       CATS.forEach((c, i) => {

@@ -23,7 +23,7 @@ const Ecran = (function () {
 
     // Attend que la page empruntée au tableau de bord ait fini de charger
     async function rendre(fonction) {
-      const z = h('div'); reserve.appendChild(z);
+      const z = h('div'); z.dataset.ecran = '1'; reserve.appendChild(z);
       try { await fonction(z); for (let n = 0; n < 120 && z.querySelector('.chargement'); n++) await new Promise(r => setTimeout(r, 500)); } catch (e) { z.remove(); return null; }
       z.querySelectorAll('.titre-page .barre, button, select').forEach(x => x.remove());
       return z;
@@ -48,7 +48,7 @@ const Ecran = (function () {
         if (table) l.push({ titre: titreTb + ' — ensemble', el: table.closest('.carte') });
         else l.push({ titre: titreTb, el: tb });
       }
-      if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total) { c.hidden = false; l.push({ titre: 'Cas par maladie et par semaine épidémiologique', el: c }); } });
+      if (co) co.querySelectorAll('.courbe').forEach(c => { if (+c.dataset.total || !c.dataset.hors) { c.hidden = false; l.push({ titre: c.dataset.nom, el: c, duree: +c.dataset.total ? DUREE : 8000 }); } });
       if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: c }); });
       try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
       const u = U.Session.get().user;
@@ -80,7 +80,7 @@ const Ecran = (function () {
       ecoule += 100;
       const reste = scene.scrollHeight - scene.clientHeight;
       if (reste > 4) { if (ecoule > 3000) scene.scrollTop += 2; if (scene.scrollTop < reste - 2) { ecoule = Math.min(ecoule, DUREE - 4000); return; } }
-      if (ecoule < DUREE) return;
+      if (ecoule < (diapos[i].duree || DUREE)) return;
       if (i === diapos.length - 1) { enCours = true; await actualiser(); enCours = false; } else montrer(i + 1);
     }, 100);
     actualiser();

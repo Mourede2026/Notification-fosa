@@ -1276,7 +1276,18 @@ function courbe_(a, p) {
   });
   const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
   const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '' };
-  return { ok: true, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
+  // Événements saisis sur le rapport hebdomadaire (décès, flambées, paludisme, Asthme, HTA) : rapports validés, semaine par semaine
+  const evenements = {};
+  const ajout = (k, i, n) => { if (!evenements[k]) evenements[k] = new Array(nb).fill(0); evenements[k][i] += Number(n) || 0; };
+  const tot = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
+  rapportsPeriode_(a, { annee: annee, semaine: 1, semaineFin: nb, fsId: p.fsId, serviceId: p.serviceId }).forEach(r => {
+    const d = jsonSur_(r.Donnees, {}) || {}, i = Number(r.Semaine) - 1; if (i < 0 || i >= nb) return;
+    Object.keys(d.dec || {}).forEach(k => ajout('dec:' + k, i, d.dec[k]));
+    Object.keys(d.fl || {}).forEach(k => ajout('fl:' + k, i, d.fl[k]));
+    Object.keys(d.pal || {}).forEach(k => ['C', 'D'].forEach(c => ajout('pal:' + k + ':' + c, i, Array.isArray(d.pal[k][c]) ? tot(d.pal[k][c]) : d.pal[k][c])));
+    ['Asthme', 'HTA'].forEach(k => ['S', 'D', 'C'].forEach(c => ajout('mal:' + k + ':' + c, i, tot(d.mal && d.mal[k] && d.mal[k][c]))));
+  });
+  return { ok: true, evenements: evenements, lieu: lieu, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
 // ============================================================

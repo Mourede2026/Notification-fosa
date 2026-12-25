@@ -269,18 +269,19 @@ const Bord = (function () {
 
   // ------------------------------------------------------------ Courbes épidémiques
   // Fiche « courbe de notification hebdomadaire » (A4 paysage), un carreau = un cas
-  function histogramme(sr, nb, st, lieu, annee, courante) {
-    const W = 1120, H = 790, g = 50, haut = 150, zw = 1040, zh = 520, bas = haut + zh, w = zw / nb;
-    const ech = Math.max(50, Math.ceil(Math.max(0, ...sr.cas) / 5) * 5), u = zh / ech;
+  function histogramme(sr, nb, st, lieu, annee, courante, ecran) {
+    // Sur un écran : graphique plus large et échelle resserrée, pour remplir la page
+    const W = ecran ? 1500 : 1120, H = 790, g = 50, haut = 150, zw = W - 80, zh = 520, bas = haut + zh, w = zw / nb;
+    const ech = Math.max(ecran ? 10 : 50, Math.ceil(Math.max(0, ...sr.cas) / 5) * 5), u = zh / ech;
     const net = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const txt = (x, y, t, taille, a) => '<text x="' + x + '" y="' + y + '" font-size="' + taille + '" ' + (a || '') + '>' + net(t) + '</text>';
     const ligne = (x1, y1, x2, y2, c, e) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || '#000') + '" stroke-width="' + (e || .6) + '"/>';
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif" fill="#000">';
-    s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/><rect x="30" y="18" width="1060" height="30" fill="#d9d9d9" stroke="#000"/>';
-    s += txt(560, 40, 'COURBE DE NOTIFICATION HEBDOMADAIRE DES MPE', 20, milieu);
-    s += txt(30, 80, 'ZONE SANITAIRE ' + String(lieu.zone || '').toUpperCase(), 14, gras) + txt(560, 80, '(Histogramme)', 14, 'text-anchor="middle"') + txt(1090, 80, 'ANNÉE : ' + annee, 14, 'text-anchor="end" font-weight="bold"');
-    s += txt(50, 112, lieu.centre ? 'Commune de : ' + lieu.commune.toUpperCase() + ' — ' + lieu.centre : 'Toute la zone sanitaire', 14, gras) + txt(640, 112, 'Maladie :  ' + sr.maladie, 14, gras);
+    s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/><rect x="30" y="18" width="' + (W - 60) + '" height="30" fill="#d9d9d9" stroke="#000"/>';
+    s += txt(W / 2, 40, 'COURBE DE NOTIFICATION HEBDOMADAIRE DES MPE', 20, milieu);
+    s += txt(30, 80, 'ZONE SANITAIRE ' + String(lieu.zone || '').toUpperCase(), 14, gras) + txt(W / 2, 80, '(Histogramme)', 14, 'text-anchor="middle"') + txt(W - 30, 80, 'ANNÉE : ' + annee, 14, 'text-anchor="end" font-weight="bold"');
+    s += txt(50, 112, lieu.centre ? 'Commune de : ' + lieu.commune.toUpperCase() + ' — ' + lieu.centre : 'Toute la zone sanitaire', 14, gras) + txt(W - 480, 112, (sr.evenement ? 'Événement :  ' : 'Maladie :  ') + sr.maladie, 14, gras);
     for (let v = 0; v <= ech; v++) { s += ligne(g, bas - v * u, g + zw, bas - v * u, '#000', v % 5 ? .5 : 1.4); if (v && !(v % 5)) s += txt(g - 8, bas - v * u + 4, v, 11, 'text-anchor="end" font-weight="bold"'); }
     for (let i = 0; i <= nb; i++) s += ligne(g + i * w, haut, g + i * w, bas);
     sr.cas.forEach((n, i) => {
@@ -289,10 +290,10 @@ const Bord = (function () {
       if (!n && i < courante) s += ligne(x, bas - 3.5, x + w, bas - 3.5, '#0050ff', 3);
       s += txt(x + w / 2, bas + 16, i + 1, 10, 'text-anchor="middle"');
     });
-    s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(930, bas + 40, 'Semaines  ⟶', 12);
+    s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(W - 190, bas + 40, 'Semaines  ⟶', 12);
     let x = 120; s += txt(30, bas + 58, 'Légende :', 13, gras);
     [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']].forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
-    return s + txt(1090, bas + 90, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
+    return s + txt(W - 30, bas + 90, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
   }
   // Une seule courbe ou carte par feuille A4 paysage, en pleine page
   function imprimer(svgs) {
@@ -336,8 +337,17 @@ const Bord = (function () {
       const noms = FicheSchemas.REPORT.maladies.filter(m => m.auto).map(m => m.k);
       r.series.forEach(x => { if (noms.indexOf(x.maladie) < 0) noms.push(x.maladie); });
       const series = noms.map(n => r.series.find(x => x.maladie === n) || { maladie: n, total: 0, deces: 0, cas: new Array(r.nbSemaines).fill(0), decesSem: new Array(r.nbSemaines).fill(0), confSem: new Array(r.nbSemaines).fill(0) });
-      const dessin = x => histogramme(x, r.nbSemaines, r.style, r.lieu, r.annee, r.semaineCourante);
-      const cartes = series.map(x => h('div.carte.courbe.graphe', { 'data-total': x.total }, h('div', { html: dessin(x) })));
+      // Décès, flambées et paludisme : mêmes libellés que la feuille du rapport
+      const R = FicheSchemas.REPORT, ev = r.evenements || {}, vide = () => new Array(r.nbSemaines).fill(0), de = k => ev[k] || vide();
+      const serie = (nom, cas, deces, conf) => ({ maladie: nom, evenement: true, total: cas.reduce((t, n) => t + n, 0), cas, decesSem: deces || vide(), confSem: conf || vide() });
+      R.manuelles.forEach(k => { const D = de('mal:' + k + ':D'), C = de('mal:' + k + ':C'), cas = de('mal:' + k + ':S').map((n, i) => Math.max(n, C[i] + D[i]));
+        const k2 = series.findIndex(x => x.maladie === k), sr = serie(k, cas, D, C); sr.evenement = false; if (k2 >= 0) series[k2] = sr; else series.push(sr); });
+      [['maternel', 'Décès maternel'], ['nearMiss', 'Near miss'], ['neonatal', 'Décès néonatal (0 à 28 jours)'], ['infantile', 'Décès infantile (<1 an avec DNN)'], ['infantoJuvenile', 'Décès infanto-juvénile (0-5 ans)'], ['plus5', 'Décès ≥ 5 ans']]
+        .forEach(([k, nom]) => series.push(serie(nom, de('dec:' + k), k === 'nearMiss' ? null : de('dec:' + k))));
+      R.flambees.forEach(x => series.push(serie(x.l, de('fl:' + x.k))));
+      R.palu.forEach(x => { const C = de('pal:' + x.k + ':C'), D = de('pal:' + x.k + ':D'); series.push(serie(x.l, C.map((n, i) => n + D[i]), D, C)); });
+      const dessin = x => histogramme(x, r.nbSemaines, r.style, r.lieu, r.annee, r.semaineCourante, zone.dataset.ecran);
+      const cartes = series.map(x => h('div.carte.courbe.graphe', { 'data-total': x.total, 'data-nom': x.maladie, 'data-hors': R.horsCanevas.indexOf(x.maladie) >= 0 ? '1' : '' }, h('div', { html: dessin(x) })));
       let choisi = Math.max(0, series.findIndex(x => x.total));
       const montrer = () => cartes.forEach((c, i) => { c.hidden = i !== choisi; });
       const select = h('select', { 'aria-label': 'Affection', onchange: e => { choisi = +e.target.value; montrer(); } }, series.map((x, i) => h('option', { value: i }, x.maladie + ' (' + x.total + ')')));
