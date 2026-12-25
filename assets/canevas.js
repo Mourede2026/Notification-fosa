@@ -46,8 +46,9 @@ const Canevas = (function () {
 
     // 1. Situation de la SIMR
     tbody.appendChild(el('tr', 'ligne', null, [el('th', 'pe lib bande-lib', null, ['Situation de la SIMR'])].concat(vide(15))));
-    R.maladies.forEach(m => {
-      const tr = el('tr', 'ligne', null, [lib(m.k === 'Autres' ? 'Autres :………………………………' : m.k)]);
+    R.lignes(data).forEach(m => {
+      const tr = el('tr', 'ligne', null, [lib(m.l)]);
+      if (m.vide) { vide(15).forEach(x => tr.appendChild(x)); tbody.appendChild(tr); return; }
       ['S', 'D', 'C'].forEach(c => lignesNombres(data.mal[m.k] && data.mal[m.k][c]).forEach(x => tr.appendChild(x)));
       tbody.appendChild(tr);
     });

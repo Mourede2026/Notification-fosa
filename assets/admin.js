@@ -221,8 +221,8 @@ const Admin = (function () {
   async function zonesSanitaires(zone) {
     zone.after(blocDecoupage());
     zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
-    let zones;
-    try { zones = (await U.appel('listZones', {})).zones; } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
+    let zones, departements = [];
+    try { const rz = await U.appel('listZones', {}); zones = rz.zones; departements = rz.departements || []; } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
     // Toutes les zones sanitaires du pays, complétées par celles déjà enregistrées sur la plateforme
     const net = t => U.norm(t).replace(/[^a-z0-9]/g, '');
     const cle = z => net(z.Departement) + '|' + net(z.ZoneSanitaire);
@@ -240,10 +240,11 @@ const Admin = (function () {
       const q = U.norm(etat.q);
       const l = zones.filter(z => (!etat.departement || z.Departement === etat.departement) && (!q || U.norm(z.ZoneSanitaire).indexOf(q) !== -1 || U.norm(valeurs[cle(z)]).indexOf(q) !== -1));
       corps.innerHTML = '';
-      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle'].map(t => h('th', t)))),
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle', 'Inscription'].map(t => h('th', t)))),
         h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire)), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
-          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px;text-transform:uppercase', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })))))))
+          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px;text-transform:uppercase', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })), h('td', z.Lien ? boutonLien('Zone sanitaire ' + z.ZoneSanitaire, z.Lien) : '—'))))))
         : h('div.carte.vide', 'Aucun résultat.'));
+      if (departements.length) corps.appendChild(h('div.carte', h('h3', 'Liens d’inscription des départements'), departements.map(x => h('p', h('b', x.Departement), ' ', boutonLien('Département ' + x.Departement, x.Lien)))));
       compte.textContent = l.length + ' zone(s) sanitaire(s), ' + zones.filter(z => (valeurs[cle(z)] || '').trim()).length + ' sigle(s) renseigné(s)';
     }
     // Lignes copiées d'Excel : Département, Zone sanitaire, [Formation sanitaire], Sigle
@@ -284,6 +285,11 @@ const Admin = (function () {
 
   // ------------------------------------------------------------------ Comptes
   // Lien d'inscription propre à UN service (jamais plusieurs services ni plusieurs structures)
+  const boutonLien = (nom, jeton) => h('button.btn.sec.petit', { type: 'button', onclick: () => {
+    const lien = location.origin + location.pathname + '#/inscription/' + jeton;
+    U.modale('Lien d’inscription — ' + nom, h('div', h('p', 'Envoyez ce lien aux seules personnes de ce niveau. Vous acceptez ensuite leur demande dans la liste des comptes.'), h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%', onfocus: e => e.target.select() })),
+      fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien')]);
+  } }, 'Lien');
   async function lienService(sv) {
     const lien = location.origin + location.pathname + '#/inscription/S-' + sv.ID;
     if (/labo/i.test(sv.Nom)) {

@@ -378,7 +378,10 @@ function login_(p) {
   if (u.ServiceId && (!svc || String(svc.Actif) !== 'Oui')) fail_('Votre service est désactivé. Contactez le point focal.');
   // Connexion par le lien d'un service : on entre dans CE service, jamais dans un autre service ni en tant que centre
   const inv = String((p && p.invitation) || '');
-  if (inv) {
+  if (/^[ZD]-/.test(inv)) {
+    const v = niveau_(inv);
+    if (roleDe_(u) !== 'FOCAL' || u.Portee !== v.portee || !fs || fs.Departement !== v.dep || (v.portee === 'ZONE' && fs.ZoneSanitaire !== v.zs)) fail_('Ce lien est réservé aux comptes : ' + v.nom + '.');
+  } else if (inv) {
     const cible = inv.indexOf('S-') === 0 ? serviceParId_(inv.slice(2)) : null;
     if (!cible || String(cible.Actif) !== 'Oui') fail_('Ce lien de service n\u2019est plus valable.');
     if (roleDe_(u) !== 'ACTEUR' || u.ServiceId !== cible.ID) fail_('Ce lien est celui du service \u00ab ' + cible.Nom + ' \u00bb. Votre compte n\u2019est pas rattaché à ce service : utilisez le lien de votre propre service.');
@@ -480,7 +483,10 @@ function listZones_() {
     zones[k].NbFS++; zones[k].FS.push(f.Nom);
   });
   const l = Object.keys(zones).map(k => zones[k]).sort((a, b) => String(a.Departement).localeCompare(String(b.Departement)) || String(a.ZoneSanitaire).localeCompare(String(b.ZoneSanitaire)));
-  return { ok: true, zones: l };
+  const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui');
+  l.forEach(z => { z.Lien = actives.some(f => f.Departement === z.Departement && f.ZoneSanitaire === z.ZoneSanitaire) ? lienNiveau_('Z', z.Departement, z.ZoneSanitaire) : ''; });
+  const departements = Array.from(new Set(actives.map(f => f.Departement).filter(Boolean))).sort().map(d => ({ Departement: d, Lien: lienNiveau_('D', d, '') }));
+  return { ok: true, zones: l, departements: departements };
 }
 
 function saveZones_(a, p) {
@@ -503,9 +509,10 @@ function saveZones_(a, p) {
   });
 }
 
-function listFS_(a) {
+function listFS_(a, p) {
   let l = lire_(SH.FS);
-  if (a.raw.Role !== 'ADMIN') l = l.filter(f => f.ID === a.raw.FSId);
+  if (p && p.zone && estZone_(a)) l = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui');
+  else if (a.raw.Role !== 'ADMIN') l = l.filter(f => f.ID === a.raw.FSId);
   return { ok: true, fs: l.map(publicFS_) };
 }
 
@@ -683,6 +690,7 @@ function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'AC
 // Le compte reste « Attente » jusqu'à son acceptation.
 function structures_(p) {
   const inv = String((p && p.invitation) || '');
+  if (/^[ZD]-/.test(inv)) { const v = niveau_(inv); return { ok: true, niveau: v.portee, structures: [{ id: v.fs.ID, nom: v.nom, services: [{ id: '', nom: v.portee === 'ZONE' ? 'Niveau zone sanitaire' : 'Niveau département' }] }] }; }
   if (inv.indexOf('S-') !== 0) fail_('L\u2019inscription se fait avec le lien de votre service, envoyé par votre point focal.');
   const s = lire_(SH.SERVICES).find(x => x.ID === inv.slice(2) && String(x.Actif) === 'Oui');
   const f = s && fsParId_(s.FSId);
@@ -696,8 +704,9 @@ function inscription_(p) {
   const fonction = p.fonction === 'RESP' ? 'RESP' : p.fonction === 'AGENT' ? 'AGENT' : '';
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
   if (tel.length < 8) fail_('Numéro de téléphone invalide.');
-  const labo = estNomLabo_(structures_(p).structures[0].services[0].nom);
-  if (!fonction && !labo) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
+  const lien = structures_(p), portee = lien.niveau || '';
+  const labo = !portee && estNomLabo_(lien.structures[0].services[0].nom);
+  if (!fonction && !labo && !portee) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
   motDePasseValide_(p.motDePasse);
   const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
@@ -709,10 +718,10 @@ function inscription_(p) {
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: 'ACTEUR', Portee: !labo && fonction === 'RESP' ? 'RESP' : '', FSId: st.id, ServiceId: st.services[0].id,
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
       Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
-    const centre = cachet && lire_(SH.FS).find(x => x.ID === st.id);
+    const centre = !portee && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
@@ -1130,7 +1139,11 @@ function serviceCible_(a, p) {
   return txt_(p.serviceId, 40);
 }
 function contexte_(a, p) {
-  const fs = fsCible_(a, p), w = semaineValide_(p), serviceId = serviceCible_(a, p);
+  const flambees = p.type === 'flambees';
+  if (flambees && !estZone_(a)) fail_('Les flambées sont saisies uniquement par le niveau zone sanitaire.');
+  const fs = flambees ? couvertes_(a.raw).find(f => f.ID === p.fsId) : fsCible_(a, p);
+  if (!fs) fail_('Choisissez une formation sanitaire de votre zone.');
+  const w = semaineValide_(p), serviceId = flambees ? '' : serviceCible_(a, p);
   let service = null;
   if (serviceId) { service = serviceParId_(serviceId); if (!service || service.FSId !== fs.ID) fail_('Service introuvable pour cette formation sanitaire.'); }
   if (service && estNomLabo_(service.Nom)) fail_('Le laboratoire n\u2019a pas de rapport hebdomadaire.');
@@ -1432,12 +1445,28 @@ function deleteFichierInv_(a, p) {
 // DONNÉES AGRÉGÉES (paludisme ; asthme, HTA, near miss, flambées) — saisies par les acteurs, puis validées
 // Une fois validées, elles entrent dans le rapport hebdomadaire du service et du centre.
 // ============================================================
-const TYPES_AGREGATS = ['palu', 'autres'];
+const TYPES_AGREGATS = ['palu', 'autres', 'flambees']; // flambees : niveau zone sanitaire uniquement
+const estZone_ = a => a.role === 'FOCAL' && a.raw.Portee === 'ZONE';
+
+// Liens d'inscription par zone sanitaire (Z-) et par département (D-), signés : impossibles à deviner
+function lienNiveau_(n, dep, zs) {
+  const cle = n + '|' + dep + '|' + (zs || '');
+  return n + '-' + Utilities.base64EncodeWebSafe(cle, Utilities.Charset.UTF_8).replace(/=/g, '') + '.' + signer_(cle);
+}
+function niveau_(inv) {
+  let b = inv.slice(2).split('.')[0]; while (b.length % 4) b += '=';
+  let t; try { t = Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString('UTF-8').split('|'); } catch (e) { t = []; }
+  const n = t[0], dep = t[1], zs = t[2];
+  const fs = (n === 'Z' || n === 'D') && lienNiveau_(n, dep, zs) === inv && lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && f.Departement === dep && (n === 'D' || f.ZoneSanitaire === zs));
+  if (!fs) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+  return { portee: n === 'Z' ? 'ZONE' : 'DEPARTEMENT', dep: dep, zs: zs, fs: fs, nom: n === 'Z' ? 'Zone sanitaire ' + zs + ' (' + dep + ')' : 'Département ' + dep };
+}
 function nettoyerAgregat_(type, d) {
   const plein = composerRapport_({ mal: {}, dec: {}, nbFiches: 0 }, d || {});
   if (type === 'palu') return { pal: plein.pal };
+  if (type === 'flambees') return { fl: plein.fl };
   const mal = {}; LIGNES_MANUELLES.forEach(k => { mal[k] = plein.mal[k]; });
-  return { mal: mal, dec: { nearMiss: plein.dec.nearMiss }, fl: plein.fl };
+  return { mal: mal, dec: { nearMiss: plein.dec.nearMiss } };
 }
 function agregatId_(annee, semaine, fsId, serviceId, type) { return 'AG-' + annee + '-S' + semaine + '-' + fsId + '-' + (serviceId || 'C') + '-' + type; }
 

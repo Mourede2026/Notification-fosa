@@ -357,6 +357,14 @@ const FicheSchemas = (function () {
     maladies: ['Choléra', 'Méningite', 'Fièvre jaune', 'Tétanos néonatal', 'PFA', 'Rougeole', 'Shigellose', 'Rage', 'Charbon bactéridien', 'Intoxication alimentaire', 'Fièvre Lassa', 'Fièvre Ebola', 'Dengue', 'Fièvre Marburg', 'Chikungunya', 'Zika', 'Grippe (*IAHP_HxNy)', 'Ver de Guinée', 'Peste', 'Fièvre typhoïde', 'Mpox']
       .map(A).concat([A('COVID-19'), A('Morsure de chien'), A('MAPI ou Effets Indésirable'), A('Hépatites'), M('Asthme'), M('HTA'), A('Noma'), A('Varicelle'), A('Diphtérie'), A('Gale'), A('Bilharziose urinaire'), A('Envenimation'), A('Syphilis endémique'), A('Lèpre'), A('Ulcère de Buruli'), A('Pian')]),
     manuelles: ['Asthme', 'HTA'],
+    // Lignes affichées : le canevas s'arrête à « Envenimation », puis « Autres ». Les affections suivantes
+    // n'apparaissent que s'il y a des cas, nommées sur la ligne « Autres » (les valeurs vont dans les colonnes).
+    lignes(data) {
+      const fin = REPORT.maladies.findIndex(m => m.k === 'Envenimation') + 1;
+      const autres = REPORT.maladies.slice(fin).filter(m => ['S', 'D', 'C'].some(c => ((data.mal[m.k] || {})[c] || []).some(v => Number(v) > 0)));
+      return REPORT.maladies.slice(0, fin).map(m => Object.assign({ l: m.k }, m))
+        .concat(autres.length ? autres.map(m => Object.assign({ l: 'Autres : (' + m.k + ')' }, m)) : [{ k: null, l: 'Autres :………………………………', auto: true, vide: true }]);
+    },
     deces: [{ k: 'maternel', l: 'Décès maternel', auto: true }, { k: 'nearMiss', l: 'Near miss', auto: false }, { k: 'neonatal', l: 'Décès néonatal (0 à 28 jours)', auto: true }, { k: 'infantile', l: 'Décès infantile (< 1 an, avec décès néonatals)', auto: true }, { k: 'infantoJuvenile', l: 'Décès infanto-juvénile (0 à 5 ans)', auto: true }, { k: 'plus5', l: 'Décès de 5 ans et plus', auto: true }],
     flambees: [{ k: 'suspicion', l: 'Nouvelle suspicion de flambée' }, { k: 'investiguee', l: 'Nouvelle flambée investiguée' }, { k: 'confirmee', l: 'Nouvelle épidémie confirmée' }, { k: 'riposte', l: 'Nouvelle épidémie avec riposte' }],
     palu: [{ k: 'simpleTDR', l: 'Paludisme simple testé TDR (+)', cols: ['C'] }, { k: 'simpleGE', l: 'Paludisme simple testé GE (+)', cols: ['C'] }, { k: 'graveTDR', l: 'Paludisme grave testé TDR (+)', cols: ['D', 'C'] }, { k: 'graveGE', l: 'Paludisme grave testé GE (+)', cols: ['D', 'C'] },

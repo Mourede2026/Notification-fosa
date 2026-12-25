@@ -24,9 +24,10 @@ const Rapport = (function () {
     const band = t => h('tr.bande', h('th', { colspan: NC }, t));
 
     // 1. Maladies et événements
-    R.maladies.filter(F.mal).forEach(m => {
+    (editable ? R.maladies : R.lignes(data)).filter(F.mal).forEach(m => {
       const auto = m.auto || !editable, cellTot = {};
-      const tr = h('tr' + (m.auto && editable ? '.auto-ligne' : ''), h('th.lib', m.k));
+      const tr = h('tr' + (m.auto && editable ? '.auto-ligne' : ''), h('th.lib', m.l || m.k));
+      if (m.vide) { for (let i = 1; i < NC; i++) tr.appendChild(h('td.auto')); lignes.push(tr); return; }
       CATS.forEach((c, i) => {
         const vals = (data.mal[m.k] && data.mal[m.k][c]) || [0, 0, 0, 0];
         for (let j = 0; j < 4; j++) {
@@ -159,7 +160,7 @@ const Rapport = (function () {
       h('div.etat', etat, h('span.badge' + (rep.nbFiches ? '.bleu' : ''), rep.nbFiches + (rep.nbFiches > 1 ? ' cas notifiés' : ' cas notifié'))),
       onSemaine ? h('div.barre', choixService, h('button.btn.sec.petit', { onclick: () => onSemaine(U.semainePrec(annee, semaine)) }, '‹ Semaine précédente'), h('button.btn.sec.petit', { onclick: () => onSemaine(U.semaineSuiv(annee, semaine)) }, 'Semaine suivante ›')) : null));
     const brouillons = (rep.agregats || []).filter(x => x.Statut !== 'Validé');
-    if (brouillons.length) zone.appendChild(h('div.alerte', brouillons.length + ' donnée(s) agrégée(s) en brouillon ne sont pas encore comptées dans ce rapport (' + brouillons.map(x => (x.Type === 'palu' ? 'paludisme' : 'autres maladies') + (x.ServiceNom ? ' — ' + x.ServiceNom : '')).join(', ') + ') : validez-les dans « Notifier un cas ».'));
+    if (brouillons.length) zone.appendChild(h('div.alerte', brouillons.length + ' donnée(s) agrégée(s) en brouillon ne sont pas encore comptées dans ce rapport (' + brouillons.map(x => (x.Type === 'palu' ? 'paludisme' : x.Type === 'flambees' ? 'flambées' : 'autres maladies') + (x.ServiceNom ? ' — ' + x.ServiceNom : '')).join(', ') + ') : validez-les dans « Notifier un cas ».'));
     if (!rep.peutValider) zone.appendChild(h('div.alerte', 'Ce rapport est validé par le point focal du centre. Vous pouvez le consulter et l’imprimer.'));
     zone.appendChild(h('div.legende', h('span', 'Rapport calculé à partir des fiches notifiées et des données agrégées validées.')));
     zone.appendChild(h('div.feuille-rapport', entete(meta), tableau(data, false), pied(meta)));
@@ -169,15 +170,16 @@ const Rapport = (function () {
   // ---------------------------------------------------------------- Saisie des données agrégées (même canevas que le rapport)
   const FILTRES = {
     palu: { mal: () => false, dec: () => false, fl: false, pal: true },
-    autres: { mal: m => !m.auto, dec: x => !x.auto, fl: true, pal: false }
+    autres: { mal: m => !m.auto, dec: x => !x.auto, fl: false, pal: false },
+    flambees: { mal: () => false, dec: () => false, fl: true, pal: false }
   };
-  const TITRES = { palu: 'Paludisme', autres: 'Autres maladies à notification agrégée (asthme, HTA, near miss, flambées)' };
+  const TITRES = { palu: 'Paludisme', autres: 'Autres maladies à notification agrégée (asthme, HTA, near miss)', flambees: 'Situation des flambées' };
 
   async function agregat(zone, opt) {
-    const { annee, semaine, type, serviceId, onSemaine } = opt;
+    const { annee, semaine, type, serviceId, fsId, onSemaine } = opt;
     zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
     let rep;
-    try { rep = await U.appel('getAgregat', { annee, semaine, type, serviceId }); } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
+    try { rep = await U.appel('getAgregat', { annee, semaine, type, serviceId, fsId }); } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
     const data = normaliser(rep.data);
     let modifie = false;
     const valide = rep.statut === 'Validé';
@@ -191,7 +193,7 @@ const Rapport = (function () {
       }
       boutons.forEach(b => { b.disabled = true; });
       try {
-        await U.appel('saveAgregat', { annee, semaine, type, serviceId, statut, data });
+        await U.appel('saveAgregat', { annee, semaine, type, serviceId, fsId, statut, data });
         U.toast(statut === 'Validé' ? 'Données validées : elles entrent dans le rapport hebdomadaire.' : 'Brouillon enregistré.');
         modifie = false; agregat(zone, opt);
       } catch (e) { U.toast(e.message, true); boutons.forEach(b => { b.disabled = false; }); }

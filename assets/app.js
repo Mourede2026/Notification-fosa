@@ -38,7 +38,7 @@
   // ---------------------------------------------------------------- Connexion
   // Lien d'un service : #/inscription/S-<id> (un lien par service). Il ouvre TOUJOURS la page de connexion de ce service,
   // même si quelqu'un est déjà connecté dans ce navigateur ; de là, on se connecte ou on crée son compte.
-  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+)/) || [])[1] || '';
+  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+|[ZD]-[\w.=-]+)/) || [])[1] || '';
   const autreLien = () => !!lienService() && !(session && session.user.ServiceId === lienService());
   async function ecranInscription() {
     const invitation = lienService();
@@ -76,8 +76,10 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
+      const niveau = /^[ZD]-/.test(invitation);
+      if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^(Ma fonction|Cachet du centre)/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
-      lieu.className = 'alerte'; lieu.textContent = ''; lieu.append('Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom));
+      lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : ['Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
       btn.disabled = false;
     } catch (x) { lieu.remove(); dire(x.message); }
   }
@@ -102,7 +104,7 @@
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez le point focal ou l’administrateur.' : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
     if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
-      lieu.textContent = ''; lieu.append('Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)); })
+      lieu.textContent = ''; lieu.append(...(/^[ZD]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
       .catch(x => { lieu.className = 'alerte rouge'; lieu.textContent = x.message; });
   }
 
@@ -111,6 +113,7 @@
     if (session.user.Role === 'ECRAN') return;
     const nav = dep() ? NAV_DEP : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/affichage')) NAV_FOCAL.push(['#/affichage', 'Photos à afficher']);
+    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/agregat/flambees')) NAV_FOCAL.push(['#/agregat/flambees', 'Flambées']);
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -271,17 +274,24 @@
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
-        h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA, near miss et flambées'))));
+        h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA et near miss'))));
     if (collecteur()) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
     const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);   // fiches saisies hors connexion, pas encore envoyées
     if (att) zone.append(att);
   }
 
   async function agregatEcran(zone, p) {
-    const type = p[1] === 'autres' ? 'autres' : 'palu', cur = U.semaineEpi(U.today());
+    const type = p[1] === 'flambees' ? 'flambees' : p[1] === 'autres' ? 'autres' : 'palu', cur = U.semaineEpi(U.today());
     const annee = +p[2] || cur.annee, semaine = +p[3] || cur.semaine;
-    zone.append(h('div.titre-page', h('div', h('h1', type === 'palu' ? 'Paludisme — données agrégées' : 'Autres maladies — données agrégées'), h('p', 'Même canevas que le rapport hebdomadaire.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
+    zone.append(h('div.titre-page', h('div', h('h1', type === 'palu' ? 'Paludisme — données agrégées' : type === 'flambees' ? 'Flambées — niveau zone sanitaire' : 'Autres maladies — données agrégées'), h('p', 'Même canevas que le rapport hebdomadaire.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
     const z = h('div'); zone.appendChild(z);
+    if (type === 'flambees') {
+      let liste; try { liste = (await U.appel('listFS', { zone: true })).fs; } catch (e) { z.appendChild(h('div.alerte.rouge', e.message)); return; }
+      const corps = h('div');
+      const voir = fsId => { corps.innerHTML = ''; if (fsId) Rapport.agregat(corps, { annee, semaine, type, fsId, onSemaine: w => { location.hash = '#/agregat/flambees/' + w.annee + '/' + w.semaine; } }); };
+      z.append(h('select', { 'aria-label': 'Formation sanitaire', onchange: e => voir(e.target.value) }, h('option', { value: '' }, 'Choisissez la formation sanitaire concernée'), liste.map(x => h('option', { value: x.ID }, x.Nom))), corps);
+      return;
+    }
     await Rapport.agregat(z, { annee, semaine, type, onSemaine: w => { location.hash = '#/agregat/' + type + '/' + w.annee + '/' + w.semaine; } });
   }
 
