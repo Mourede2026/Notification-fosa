@@ -1091,6 +1091,33 @@ function nomZones_(liste) {
 }
 
 // Carte : répartition des cas selon la RÉSIDENCE du patient (sans aucun nom)
+// ---------- Structure (titres) et aire de santé (courbe) ----------
+const COMMUNES_DEP = {"alibori": ["BANIKOARA", "GOGOUNOU", "KANDI", "KARIMAMA", "MALANVILLE", "SEGBANA"], "atacora": ["BOUKOUMBE", "COBLY", "KEROU", "KOUANDE", "MATERI", "NATITINGOU", "PEHUNCO", "TANGUIETA", "TOUCOUNTOUNA"], "atlantique": ["ABOMEY-CALAVI", "ALLADA", "KPOMASSE", "OUIDAH", "SO-AVA", "TOFFO", "TORI-BOSSITO", "ZE"], "borgou": ["BEMBEREKE", "KALALE", "N'DALI", "NIKKI", "PARAKOU", "PERERE", "SINENDE", "TCHAOUROU"], "collines": ["BANTE", "DASSA-ZOUME", "GLAZOUE", "OUESSE", "SAVALOU", "SAVE"], "couffo": ["APLAHOUE", "DJAKOTOME", "DOGBO", "KLOUEKANME", "LALO", "TOVIKLIN"], "donga": ["BASSILA", "COPARGO", "DJOUGOU", "OUAKE"], "littoral": ["COTONOU"], "mono": ["ATHIEME", "BOPA", "COME", "GRAND-POPO", "HOUEYOGBE", "LOKOSSA"], "oueme": ["ADJARRA", "ADJOHOUN", "AGUEGUES", "AKPRO-MISSERETE", "AVRANKOU", "BONOU", "DANGBO", "PORTO-NOVO", "SEME-KPODJI"], "plateau": ["ADJA-OUERE", "IFANGNI", "KETOU", "POBE", "SAKETE"], "zou": ["ABOMEY", "AGBANGNIZOUN", "BOHICON", "COVE", "DJIDJA", "OUINHI", "ZAGNANADO", "ZA-KPOTA", "ZOGBODOMEY"]};
+const cleLieu_ = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '').replace('atakora', 'atacora').replace('kouffo', 'couffo');
+const de_ = t => (/^[aeiouyàâéèêîôûh]/i.test(t) ? 'd\u2019' : 'de ') + t;
+function structure_(a, fs) {
+  if (a.raw.Portee === 'DEPARTEMENT') return '';
+  if (!fs) return a.raw.Portee === 'COMMUNE' && a.fs ? 'dans la commune ' + de_(a.fs.Commune) : 'dans la zone sanitaire ' + nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS));
+  const nom = String(fs.Nom || '').trim(), m = nom.match(/^(chd|hz|h[oô]pital de zone|csc|cs|centre de sant[ée])(\s+|$)(de |d[’'])?/i), reste = m ? nom.slice(m[0].length) : nom;
+  if (fs.Type === 'CHD') return 'au ' + (/^chd/i.test(nom) ? nom : 'CHD ' + de_(nom));
+  if (fs.Type === 'HZ') return 'à l\u2019hôpital de zone' + (reste ? ' ' + de_(reste) : '');
+  if (fs.Type === 'CS privé' && !m) return 'à la formation sanitaire ' + nom;
+  return 'au centre de santé' + (reste ? ' ' + de_(reste) : '');
+}
+// Aire de santé : CHD = département ; HZ = zone sanitaire ; centre de santé = arrondissement ou commune
+function aire_(a, fs, choix) {
+  const dep = d => ({ communes: (COMMUNES_DEP[cleLieu_(d)] || []).map(cleLieu_), nom: 'le département ' + d });
+  const zone = z => ({ communes: lire_(SH.FS).filter(x => cleZS_(x.Departement, x.ZoneSanitaire) === cleZS_(z.Departement, z.ZoneSanitaire)).map(x => cleLieu_(x.Commune)), nom: 'la zone sanitaire ' + z.ZoneSanitaire });
+  const commune = c => ({ communes: [cleLieu_(c.Commune)], nom: 'la commune ' + de_(c.Commune) });
+  if (a.raw.Portee === 'DEPARTEMENT' && a.fs) return dep(a.fs.Departement);
+  if (!fs) { const b = a.fs || lire_(SH.FS)[0]; return !b ? null : a.raw.Portee === 'COMMUNE' ? commune(b) : zone(b); }
+  if (fs.Type === 'CHD') return dep(fs.Departement);
+  if (fs.Type === 'HZ') return zone(fs);
+  const parCommune = choix === 'commune' || (!choix && /^csc\b|commun/i.test(fs.Nom)) || !fs.Arrondissement;
+  return Object.assign(commune(fs), { choix: parCommune ? 'commune' : 'arrondissement' }, parCommune ? {} : { arr: cleLieu_(fs.Arrondissement), nom: 'l\u2019arrondissement ' + de_(fs.Arrondissement) });
+}
+const dansAire_ = (x, c, arr) => !x || (x.communes.indexOf(cleLieu_(c)) !== -1 && (!x.arr || cleLieu_(arr) === x.arr));
+
 function carte_(a, p) {
   const annee = Number(p.annee) || Number(aujourdhui_().slice(0, 4));
   const cas = lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && peutVoirFiche_(a, f)).map(f => {
@@ -1108,7 +1135,7 @@ function carte_(a, p) {
       for (let i = 0; i < n; i++) cas.push(Object.assign({ maladie: k, mort: i < m, confirme: i >= m && i < m + c }, lieu));
     });
   });
-  return { ok: true, cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
+  return { ok: true, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -1467,7 +1494,11 @@ function courbe_(a, p) {
   const series = {}, deces = {};
   const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
   ['maternel', 'nearMiss', 'neonatal', 'infantile', 'infantoJuvenile', 'plus5'].forEach(k => { deces[k] = new Array(nb).fill(0); });
+  const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
+  const aire = aire_(a, fs, p.aire); let ailleurs = 0;
   lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
+    const r = jsonSur_(f.Donnees, {}) || {};
+    if (!dansAire_(aire, r.comResidence, r.arrondissement)) { ailleurs++; return; }
     const i = Math.min(52, Number(f.Semaine)) - 1; if (i < 0 || i >= nb) return;
     lignesDeces_(f).forEach(k => { deces[k][i]++; });
     const k = f.Maladie; if (!k) return;
@@ -1479,6 +1510,8 @@ function courbe_(a, p) {
   // Asthme, HTA et near miss n'ont pas de fiche : ils viennent des données agrégées validées
   lire_(SH.AGREGATS).filter(r => Number(r.Annee) === annee && r.Statut === 'Validé' && filtrerFS_(a, p, r)).forEach(r => {
     const i = Number(r.Semaine) - 1, d = jsonSur_(r.Donnees, {}) || {}; if (i < 0 || i >= nb) return;
+    // Données agrégées : sans résidence individuelle, situées au lieu de la formation sanitaire
+    const s = lf.find(x => x.ID === r.FSId); if (s && !dansAire_(aire, s.Commune, s.Arrondissement)) return;
     deces.nearMiss[i] += entier_((d.dec || {}).nearMiss);
     LIGNES_MANUELLES.forEach(k => {
       const x = (d.mal || {})[k]; if (!x) return;
@@ -1487,9 +1520,8 @@ function courbe_(a, p) {
       sr.cas[i] += n; sr.total += n; sr.decesSem[i] += m; sr.deces += m; sr.confSem[i] += Math.min(n - m, total('C'));
     });
   });
-  const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
   const communes = Array.from(new Set((fs ? [fs] : a.raw.Role === 'ADMIN' || a.terr ? lf.filter(x => String(x.Actif) === 'Oui') : [a.fs]).map(x => x.Commune).filter(Boolean))).sort();
-  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes, departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '' };
+  const lieu = { structure: structure_(a, fs), aire: aire ? aire.nom : '', choix: aire ? aire.choix || '' : '', ailleurs: ailleurs, zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes, departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '' };
   return { ok: true, lieu: lieu, deces: deces, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
