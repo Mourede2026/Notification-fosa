@@ -15,7 +15,7 @@ const Ecran = (function () {
     table.insertBefore(cg, table.firstChild);
     const fin = [...table.tHead.rows[3].cells].slice(-2); fin[0].textContent = 'Prompt. %'; fin[1].textContent = 'Compl. %';
     const cadre = h('div.ecran-cadre', table);
-    const el = h('div.ecran-plein', cadre, h('div.legende', [['P', 'Envoyé à temps'], ['T', 'Envoyé en retard'], ['M', 'Non envoyé'], ['E', 'Délai non échu']].map(([c, t]) => h('span', h('span.bp.' + c), ' ' + t))));
+    const el = h('div.ecran-plein', cadre, h('div.legende', (table.classList.contains('zones') ? [['ok', '80 % et plus'], ['moyen', '50 à 79 %'], ['bas', 'Moins de 50 %'], ['vide', 'Aucun rapport attendu']] : [['P', 'Envoyé à temps'], ['T', 'Envoyé en retard'], ['M', 'Non envoyé'], ['E', 'Délai non échu']]).map(([c, t]) => h('span', h('span.bp.' + c), ' ' + t))));
     el.ajuster = () => {
       const L = cadre.clientWidth, H = cadre.clientHeight;
       table.style.cssText = 'width:' + L + 'px';

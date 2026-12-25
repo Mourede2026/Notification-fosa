@@ -57,7 +57,7 @@ Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → bra
 - Feuilles ajoutées au classeur : `Services` et `Agregats` (créées automatiquement) ; colonnes `ServiceId`/`ServiceNom` ajoutées aux feuilles existantes. Après avoir collé le nouveau `Code.gs` : exécuter `installer`, puis *Déployer > Gérer les déploiements > Nouvelle version*.
 
 ## Nouveautés (version 4)
-- **Tableau de bord** : promptitude (rapport validé au plus tard le lundi suivant la semaine, avant 10 h, première validation retenue) et complétude. Le RCSE voit toutes les formations sanitaires ; le point focal voit son centre et chacun de ses services.
+- **Tableau de bord** : promptitude (rapport validé au plus tard le lundi suivant la semaine, avant 10 h, première validation retenue) et complétude. Le compte département voit uniquement les zones sanitaires de son département (taux par zone et par semaine, sans détail des formations sanitaires). Le RCSE voit toutes les formations sanitaires ; le point focal voit son centre et chacun de ses services.
 - **Archives** : rapports et fiches dans des dossiers séparés, la plus récente en premier. RCSE : formation sanitaire puis semaine puis cas ; point focal : service puis semaine ; acteur : semaine.
 - **N° EPID** : saisi par le point focal ou le RCSE dans la fiche (après la saisie dans le DHIS2).
 - **Investigations** (RCSE) : regroupe plusieurs cas, avec photos et documents conservés dans un dossier privé de votre Google Drive, et un rapport d’investigation imprimable (canevas provisoire, à remplacer par le vôtre).

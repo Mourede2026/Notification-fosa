@@ -8,9 +8,17 @@ const Bord = (function () {
   const fmtPct = v => v === null ? '—' : v + ' %';
 
   // ------------------------------------------------------------ Tableau de bord
+  // Export Excel : bibliothèque chargée à la demande
+  async function chargerExcel() {
+    if (!window.ExcelJS) await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.onload = ok; sc.onerror = () => ko(new Error('Connexion internet requise pour créer le fichier Excel.')); document.head.appendChild(sc); });
+  }
+  async function telecharger(wb, nom) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()])); a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   // Export Excel avec couleurs et mise en forme (bibliothèque chargée à la demande)
   async function excel(semaines, groupes) {
-    if (!window.ExcelJS) await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.onload = ok; sc.onerror = () => ko(new Error('Connexion internet requise pour créer le fichier Excel.')); document.head.appendChild(sc); });
+    await chargerExcel();
     const annee = +(document.querySelector('[aria-label="Année"]') || {}).value || new Date().getFullYear();
     const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Promptitude', { views: [{ state: 'frozen', xSplit: 2, ySplit: 4 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
     const n = semaines.length, fin = n + 4, CODE = { P: ['T', 'FF00B050'], T: ['R', 'FFFFFF00'], M: ['N', 'FFFF0000'], E: ['', 'FFC9CED1'] };
@@ -40,7 +48,78 @@ const Bord = (function () {
     ws.eachRow(row => { if (row.number > 2) for (let i = 1; i <= fin; i++) { const c = row.getCell(i); c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }; if (i !== 2) c.alignment = { horizontal: 'center' }; if (row.number < 5) { fond(c, 'FFFBE3D5'); c.font = { bold: true }; } } });
     ws.addRow([]); rang(['', 'SYNTHÈSE PAR COMMUNE', 'Prompt. (%)', '', '', 'Compl. (%)'], true);
     groupes.filter(g => g.nom).concat({ nom: 'GLOBAL', lignes: [].concat(...groupes.map(g => g.lignes)) }).forEach(g => { const row = rang(['', g.nom, taux(g.lignes, 0), '', '', taux(g.lignes, 1)]); ws.mergeCells(row.number, 3, row.number, 5); ws.mergeCells(row.number, 6, row.number, 8); });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()])); a.download = 'Promptitude_Completude_' + annee + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+    await telecharger(wb, 'Promptitude_Completude_' + annee + '.xlsx');
+  }
+
+  // ------------------------------------------------------------ Compte département : par zone sanitaire
+  const INDIC = ['Promptitude', 'Complétude'];
+  const somme = cases => cases.reduce((s, c) => [s[0] + c[0], s[1] + c[1], s[2] + c[2]], [0, 0, 0]);
+  const tauxZone = (c, k) => pct(c[k ? 1 : 2], c[0]); // k = 0 : promptitude ; 1 : complétude
+  const niveau = v => v === null ? 'vide' : v >= 80 ? 'ok' : v >= 50 ? 'moyen' : 'bas';
+  const COUL_NIVEAU = { ok: '#00b050', moyen: '#ffff00', bas: '#ff0000', vide: '#c9ced1' };
+  // Deux rangs par zone (promptitude, complétude), puis deux rangs pour le département
+  function rangsZones(r) {
+    const total = { nom: 'Département', total: true, cells: r.semaines.map((s, i) => somme(r.lignes.map(l => l.cells[i]))) };
+    return r.lignes.concat(total).map((l, z) => ({ nom: l.nom, total: !!l.total, n: l.total ? '' : z + 1,
+      rangs: [0, 1].map(k => ({ lib: INDIC[k], semaines: l.cells.map(c => tauxZone(c, k)), cumul: tauxZone(somme(l.cells), k) })) }));
+  }
+  async function excelZones(r, annee) {
+    await chargerExcel();
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Zones sanitaires', { views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    const n = r.semaines.length, fin = n + 4;
+    ws.getColumn(1).width = 5; ws.getColumn(2).width = 40; for (let i = 3; i <= n + 2; i++) ws.getColumn(i).width = 5; ws.getColumn(n + 3).width = ws.getColumn(fin).width = 16;
+    [['TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + annee + ' — DÉPARTEMENT ' + r.departement], ['Zones sanitaires, par semaine épidémiologique (%)']].forEach(([t], i) => { ws.mergeCells(i + 1, 1, i + 1, fin); const c = ws.getCell(i + 1, 1); c.value = t; c.font = { bold: true, size: 13 }; c.alignment = { horizontal: 'center' }; });
+    ws.getRow(3).values = ['N°', 'ZONES SANITAIRES', ...r.semaines, 'Promptitude (%)', 'Complétude (%)'];
+    ws.getRow(3).font = { bold: true };
+    rangsZones(r).forEach(z => z.rangs.forEach((g, k) => {
+      const row = ws.addRow([z.n, z.nom + ' — ' + g.lib, ...g.semaines.map(v => v === null ? '' : v), k ? '' : (g.cumul === null ? '' : g.cumul), k ? (g.cumul === null ? '' : g.cumul) : '']);
+      if (z.total) row.font = { bold: true };
+      g.semaines.forEach((v, i) => { row.getCell(i + 3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + COUL_NIVEAU[niveau(v)].slice(1).toUpperCase() } }; });
+    }));
+    ws.eachRow(row => { if (row.number > 2) for (let i = 1; i <= fin; i++) { const c = row.getCell(i); c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }; if (i !== 2) c.alignment = { horizontal: 'center' }; } });
+    await telecharger(wb, 'Promptitude_Completude_Zones_' + annee + '.xlsx');
+  }
+  function pagesZones(r, annee) {
+    const net = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), zones = rangsZones(r), w = 700 / r.semaines.length, pages = [], PAR = 13;
+    const t = (x, y, v, s, a) => '<text x="' + x + '" y="' + y + '" font-size="' + s + '" ' + (a || '') + '>' + net(v) + '</text>';
+    const rc = (x, y, l, h2, f) => '<rect x="' + x + '" y="' + y + '" width="' + l + '" height="' + h2 + '" fill="' + f + '" stroke="#555" stroke-width=".6"/>';
+    const c = 'text-anchor="middle" font-weight="bold"', val = v => v === null ? '' : String(v);
+    for (let p = 0; p < zones.length; p += PAR) {
+      const lot = zones.slice(p, p + PAR), ht = Math.min(30, 640 / (lot.length * 2));
+      let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" font-family="Arial, sans-serif"><rect width="1123" height="794" fill="#fff"/>';
+      s += t(561, 32, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + annee, 22, c) + t(561, 58, 'Département ' + r.departement + ' — zones sanitaires (%)', 15, c);
+      s += t(14, 92, 'Zones sanitaires', 12, 'font-weight="bold"') + r.semaines.map((x, i) => t(302 + (i + .5) * w, 92, x, Math.min(12, w * .7), c)).join('') + t(1032, 92, 'Prompt.', 12, c) + t(1084, 92, 'Compl.', 12, c);
+      lot.forEach((z, j) => z.rangs.forEach((g, k) => { const y = 100 + (j * 2 + k) * ht, base = y + ht / 2 + 4;
+        s += rc(12, y, 290, ht, z.total ? '#dbe9f4' : '#fff') + t(18, base, (String(z.nom).slice(0, 30) + ' — ' + g.lib), 11, z.total ? 'font-weight="bold"' : '');
+        s += g.semaines.map((v, i) => rc(302 + i * w, y, w, ht, COUL_NIVEAU[niveau(v)]) + t(302 + (i + .5) * w, base, val(v), Math.min(11, w * .42), 'text-anchor="middle"')).join('');
+        s += rc(1002, y, 108, ht, '#fff') + t(k ? 1084 : 1032, base, g.cumul === null ? '—' : g.cumul + ' %', 11, c);
+      }));
+      [['ok', '80 % et plus'], ['moyen', '50 à 79 %'], ['bas', 'Moins de 50 %'], ['vide', 'Aucun rapport attendu']].forEach(([k, lib], i) => { s += rc(200 + i * 190, 758, 16, 16, COUL_NIVEAU[k]) + t(222 + i * 190, 771, lib, 13); });
+      pages.push(s + t(1110, 789, 'Page ' + (pages.length + 1), 10, 'text-anchor="end"') + '</svg>');
+    }
+    return pages;
+  }
+  function dessinerZones(corps, r, annee) {
+    corps.innerHTML = '';
+    if (!r.lignes.length) { corps.appendChild(h('div.carte.vide', 'Aucune zone sanitaire enregistrée dans ce département.')); return; }
+    const n = r.semaines.length, fmtZ = v => v === null ? '—' : v + ' %';
+    const carte = (nom, cells) => h('div.carte.jauge', { style: 'padding:8px 12px;min-width:150px' }, h('b', nom),
+      INDIC.map((lib, k) => { const v = tauxZone(somme(cells), k), nv = niveau(v); return h('div.petit', lib + ' ', h('b' + (nv === 'vide' ? '' : '.' + nv), fmtZ(v))); }));
+    const cartes = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, r.lignes.map(l => carte(l.nom, l.cells)), carte('Département', [].concat(...r.lignes.map(l => l.cells))));
+    if (!n) { corps.append(cartes, h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')); return; }
+    const mois = r.semaines.map(x => new Date(new Date(U.bornes(annee, x).debut).getTime() + 3 * 864e5).toLocaleDateString('fr-FR', { month: 'long' }));
+    const bandeMois = mois.reduce((l, m) => { if (l.length && l[l.length - 1][0] === m) l[l.length - 1][1]++; else l.push([m, 1]); return l; }, []);
+    const rangs = [].concat(...rangsZones(r).map(z => z.rangs.map((g, k) => h('tr' + (z.total ? '.total' : ''), h('td', String(z.n)), h('td.nom', z.nom + ' — ' + g.lib),
+      g.semaines.map(v => h('td.pc.' + niveau(v), v === null ? '' : String(v))), h('td', k ? '' : fmtZ(g.cumul)), h('td', k ? fmtZ(g.cumul) : '')))));
+    corps.append(cartes, h('div.carte', h('button.btn.petit', { style: 'margin-bottom:8px', onclick: () => excelZones(r, annee).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'), ' ',
+      h('button.btn.sec.petit', { style: 'margin-bottom:8px', onclick: () => sortir(pagesZones(r, annee), 'Promptitude_Zones_' + annee) }, 'Imprimer le tableau'),
+      h('div.defil', h('table.xl.zones', h('thead',
+        h('tr', h('th.grand', { colspan: n + 4 }, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + annee)),
+        h('tr', h('th.grand', { colspan: n + 4 }, 'Zones sanitaires — Département ' + r.departement)),
+        h('tr', h('th', { colspan: 2 }), bandeMois.map(([m, c]) => h('th.mois', { colspan: c }, m)), h('th', { colspan: 2 })),
+        h('tr', h('th', 'N°'), h('th', 'ZONES SANITAIRES'), r.semaines.map(x => h('th', String(x))), h('th', 'Promptitude (%)'), h('th', 'Complétude (%)'))),
+        h('tbody', rangs)))),
+      h('div.legende', [['ok', '80 % et plus'], ['moyen', '50 à 79 %'], ['bas', 'Moins de 50 %'], ['vide', 'Aucun rapport attendu']].map(([k, lib]) => h('span', h('span.bp.' + k), ' ' + lib))));
   }
 
   // ------------------------------------------------------------ Carte des cas par arrondissement de résidence
@@ -252,6 +331,10 @@ const Bord = (function () {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
       let r;
       try { r = await U.appel('tableauBord', { annee: etat.annee, depuis: etat.toute ? 1 : undefined }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      const departement = role() === 'FOCAL' && U.Session.get().user.Portee === 'DEPARTEMENT';
+      if (r.parZone) { dessinerZones(corps, r, etat.annee); return; }
+      // Ancien serveur : on n'affiche jamais les formations sanitaires au département
+      if (departement) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', 'Mettez à jour Code.gs sur le serveur pour afficher le tableau par zone sanitaire.')); return; }
       const t = r.total, prompt = pct(t.promptes, t.attendus), compl = pct(t.valides, t.attendus);
       const jauge = (lib, v, aide) => h('div.carte.jauge', h('div.valeur' + (v === null ? '' : v >= 80 ? '.ok' : v >= 50 ? '.moyen' : '.bas'), fmtPct(v)), h('b', lib), h('span.muet.petit', aide));
       const titre = { P: 'Envoyé à temps', T: 'Envoyé en retard', M: 'Non envoyé', E: 'Délai non échu' };
@@ -289,9 +372,17 @@ const Bord = (function () {
             h('tr', h('th', 'N°'), h('th', 'FORMATIONS SANITAIRES'), r.semaines.map(x => h('th', String(x))), h('th', 'Promptitude (%)'), h('th', 'Complétude (%)'))),
             h('tbody', rangs))));
       const legende = h('div.legende', ['P', 'T', 'M', 'E'].map(c => h('span', h('span.bp.' + c), ' ' + titre[c])), h('span.muet', 'Le rapport est évalué chaque lundi suivant la semaine, avant 10 h (première validation retenue).'));
+      if (r.transmissions) corps.append(h('div.carte', h('h2', 'Transmission au département'),
+        h('p.petit.muet', 'À valider chaque semaine au plus tard le lundi à 23 h 59. Seule la première transmission est enregistrée.'),
+        r.transmissions.length ? r.transmissions.map(t => h('div.ligne-archive',
+          h('span', h('b', 'S' + t.semaine + ' ' + t.annee), ' · ', t.date ? (t.code === 'P' ? 'Prompt' : 'En retard') + ', transmis le ' + Rapport.dateHeure(t.date) + ' par ' + t.par : (t.code === 'M' ? 'Non transmis (délai dépassé)' : 'À transmettre avant le ' + Rapport.dateHeure(t.echeance))),
+          t.date ? null : h('button.btn.petit', { type: 'button', onclick: async () => {
+            if (!await U.confirmer('Valider et transmettre la semaine ' + t.semaine + ' au département ?', 'Transmettre')) return;
+            try { await U.appel('transmettreZone', { annee: t.annee, semaine: t.semaine }); await charger(); } catch (x) { U.toast(x.message, true); }
+          } }, 'Valider et transmettre'))) : h('p.muet', 'Aucune semaine à transmettre pour le moment.')));
       corps.append(h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px' }, admin ? groupes.map(g => carte(g.nom, g.lignes)) : null, carte('Global', r.lignes)), tableau, legende);
     }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Tableau de bord'), h('p', role() === 'ADMIN' ? 'Promptitude et complétude de la transmission des rapports par formation sanitaire.' : role() === 'FOCAL' ? 'Promptitude et complétude de votre centre et de ses services.' : 'Promptitude et complétude de votre service.')),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Tableau de bord'), h('p', U.Session.get().user.Portee === 'DEPARTEMENT' ? 'Transmission des rapports par zone sanitaire : prompte si validée par la zone au plus tard le lundi à 23 h 59.' : role() === 'ADMIN' ? 'Promptitude et complétude de la transmission des rapports par formation sanitaire.' : role() === 'FOCAL' ? 'Promptitude et complétude de votre centre et de ses services.' : 'Promptitude et complétude de votre service.')),
       h('div.barre', h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = +e.target.value; charger(); } }, optAnnees(etat.annee)))), corps);
     await charger();
   }

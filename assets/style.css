@@ -552,3 +552,7 @@ table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .visa-images .visa-sig { max-height: 52px; }
 .visa-images .visa-cachet { max-height: 84px; mix-blend-mode: multiply; }
 .visa-nom, .cv .petit.visa-nom { font-family: 'Arial Narrow', 'Roboto Condensed', 'Liberation Sans Narrow', sans-serif-condensed, Arial !important; font-stretch: condensed; color: #111; font-size: 10pt; }
+
+/* Tableau du département : taux par zone sanitaire */
+table.xl td.pc.ok, .bp.ok { background: #00b050; color: #000; } table.xl td.pc.moyen, .bp.moyen { background: #ffff00; color: #000; }
+table.xl td.pc.bas, .bp.bas { background: #ff0000; color: #000; } table.xl td.pc.vide, .bp.vide { background: #c9ced1; }

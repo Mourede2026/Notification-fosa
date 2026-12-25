@@ -23,7 +23,7 @@ const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se 
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', ZONES: 'ZonesSanitaires' };
+const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires' };
 const COLS = {
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
@@ -34,7 +34,8 @@ const COLS = {
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
-  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees', 'ZoneSanitaire']
+  Transmissions: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'TransmisPar', 'DateTransmission'],
+  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees', 'ZoneSanitaire', 'DateTransmission', 'TransmisPar']
 };
 
 const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
@@ -119,6 +120,7 @@ function route_(action, payload, token) {
     if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
     if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
     if (portee === 'ZONE') {   // seule la zone écrit : flambées, investigations, envoi au laboratoire national, photos à afficher
+      if (action === 'transmettreZone') return transmettreZone_(actor, payload);
       if (INV_ZONE.indexOf(action) !== -1) return investigationsZone_(actor, action, payload);
       if (action === 'listFiches') { actor.terr = perimetre_(user); return listFiches_(actor, payload); }
       if (['saveAgregat', 'getAgregat'].indexOf(action) !== -1 && payload.type !== 'flambees') fail_('La zone sanitaire saisit uniquement les flambées.');
@@ -166,7 +168,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v10')) return;
+  if (cache.get('migre_v11')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -180,7 +182,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v10', '1', 21600);
+  cache.put('migre_v11', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -296,7 +298,7 @@ function compteEcran_(token) {
   if (!u || String(u.Actif) !== 'Oui' || signer_(p[1] + '|' + u.Hash) !== p[2]) fail_('Lien d\u2019écran invalide ou annulé.');
   return u;
 }
-const INV_ZONE = ['listInvestigations', 'getInvestigation', 'getFichierInv', 'saveInvestigation', 'deleteInvestigation', 'uploadFichierInv', 'deleteFichierInv'];
+const INV_ZONE = ['listInvestigations', 'getInvestigation', 'getFichierInv', 'saveInvestigation', 'deleteInvestigation', 'uploadFichierInv', 'deleteFichierInv', 'transmettreInv'];
 // Investigations de la zone : la zone ne voit et ne modifie que les siennes (ou celles qui portent sur ses cas)
 function investigationsZone_(a, action, p) {
   const zs = fsParId_(a.raw.FSId), ids = couvertes_(a.raw).map(f => f.ID), fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.FSId) !== -1).map(f => f.ID);
@@ -305,13 +307,13 @@ function investigationsZone_(a, action, p) {
   if (action === 'listInvestigations') return { ok: true, investigations: toutes.map(resumeInv_) };
   if (p.id && !toutes.some(r => r.ID === p.id)) fail_('Investigation hors de votre zone sanitaire.');
   if (action === 'saveInvestigation') p = Object.assign({}, p, { departement: zs.Departement, zoneSanitaire: zs.ZoneSanitaire, ficheIds: (p.ficheIds || []).filter(x => fiches.indexOf(x) !== -1) });
-  return { getInvestigation: getInvestigation_, getFichierInv: getFichierInv_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_, uploadFichierInv: uploadFichierInv_, deleteFichierInv: deleteFichierInv_ }[action](a, p);
+  return { getInvestigation: getInvestigation_, getFichierInv: getFichierInv_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_, uploadFichierInv: uploadFichierInv_, deleteFichierInv: deleteFichierInv_, transmettreInv: transmettreInv_ }[action](a, p);
 }
 // Investigations du département : lecture seule
 function investigationsDep_(a, action, p) {
   const dep = cleDep_(fsParId_(a.raw.FSId).Departement);
   const ids = couvertes_(a.raw).map(f => f.ID), fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.FSId) !== -1).map(f => f.ID);
-  const visible = r => cleDep_(r.Departement) === dep || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1);
+  const visible = r => !!r.DateTransmission && (cleDep_(r.Departement) === dep || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1));
   const toutes = lire_(SH.INVESTIGATIONS).filter(visible);
   if (action === 'listInvestigations') return { ok: true, investigations: toutes.map(resumeInv_) };
   if (!toutes.some(r => r.ID === p.id)) fail_('Investigation hors de votre département.');
@@ -1322,6 +1324,56 @@ function setEpid_(a, p) {
 // Un rapport est PROMPT s'il est validé au plus tard le lundi suivant la semaine, à 10 h (première validation retenue).
 // Complétude = rapports validés / rapports attendus.
 // ============================================================
+// Zone -> département : la zone valide son rapport de la semaine au plus tard le lundi suivant à 23 h 59.
+// Les semaines antérieures à TRANSMISSION_DEPUIS gardent l'ancien calcul (par formation sanitaire).
+const TRANSMISSION_DEPUIS = { annee: 2026, semaine: 52 };
+const transmissionRequise_ = (annee, semaine) => cleSemaine_(annee, semaine) >= cleSemaine_(TRANSMISSION_DEPUIS.annee, TRANSMISSION_DEPUIS.semaine);
+function echeanceZone_(annee, semaine) { return echeance_(annee, semaine).slice(0, 10) + ' 23:59:59'; }
+function codeTransmission_(t, annee, semaine, maintenant) {
+  const ech = echeanceZone_(annee, semaine);
+  if (t) return String(t.DateTransmission) <= ech ? 'P' : 'T';
+  return maintenant <= ech ? 'E' : 'M';
+}
+function idTransmission_(annee, semaine, dep, zs) { return annee + '-S' + semaine + '-' + cleZS_(dep, zs); }
+// Première transmission seule conservée : une nouvelle validation ne change pas la date.
+function transmettreZone_(a, p) {
+  const z = fsParId_(a.raw.FSId), w = semaineValide_(p);
+  if (bornesSemaine_(w.annee, w.semaine).fin >= aujourdhui_()) fail_('La semaine n\u2019est pas encore terminée.');
+  return avecVerrou_(() => {
+    const id = idTransmission_(w.annee, w.semaine, z.Departement, z.ZoneSanitaire);
+    let t = lire_(SH.TRANSMISSIONS).find(x => x.ID === id);
+    if (!t) {
+      t = { ID: id, Annee: w.annee, Semaine: w.semaine, Departement: z.Departement, ZoneSanitaire: z.ZoneSanitaire, TransmisPar: (a.user.Prenom + ' ' + a.user.Nom).trim(), DateTransmission: maintenant_() };
+      ecrireLigne_(SH.TRANSMISSIONS, t, 0);
+    }
+    return { ok: true, date: t.DateTransmission };
+  });
+}
+// Les 4 dernières semaines terminées, avec leur état de transmission (compte zone)
+function mesTransmissions_(a) {
+  const z = fsParId_(a.raw.FSId), liste = lire_(SH.TRANSMISSIONS), maint = maintenant_(), auj = aujourdhui_(), vus = {}, out = [];
+  for (let k = 1; k <= 4; k++) {
+    const w = semaineEpi_(strDepuisDate_(new Date(dateDepuisStr_(auj).getTime() - k * 604800000)));
+    const id = idTransmission_(w.annee, w.semaine, z.Departement, z.ZoneSanitaire);
+    if (vus[id] || !transmissionRequise_(w.annee, w.semaine) || bornesSemaine_(w.annee, w.semaine).fin >= auj) continue;
+    vus[id] = true;
+    const t = liste.find(x => x.ID === id);
+    out.push({ annee: w.annee, semaine: w.semaine, code: codeTransmission_(t, w.annee, w.semaine, maint), date: t ? t.DateTransmission : '', par: t ? t.TransmisPar : '', echeance: echeanceZone_(w.annee, w.semaine) });
+  }
+  return out;
+}
+function transmettreInv_(a, p) {
+  return avecVerrou_(() => {
+    const r = lire_(SH.INVESTIGATIONS).find(x => x.ID === p.id);
+    if (!r) fail_('Investigation introuvable.');
+    if (!r.DateTransmission) {
+      r.DateTransmission = maintenant_();
+      r.TransmisPar = (a.user.Prenom + ' ' + a.user.Nom).trim();
+      ecrireLigne_(SH.INVESTIGATIONS, r, r._row);
+    }
+    return { ok: true, date: r.DateTransmission, par: r.TransmisPar };
+  });
+}
 function echeance_(annee, semaine) {
   const b = bornesSemaine_(annee, semaine);
   return strDepuisDate_(new Date(dateDepuisStr_(b.fin).getTime() + 86400000)) + ' 10:00:00';
@@ -1330,6 +1382,26 @@ function codePromptitude_(r, annee, semaine, maintenant) {
   const ech = echeance_(annee, semaine);
   if (r && statutRapport_(r) === 'Validé') return String(r.PremiereValidation || r.DateValidation || r.DateSoumission) <= ech ? 'P' : 'T';
   return maintenant <= ech ? 'E' : 'M'; // P prompt, T en retard, M manquant, E en cours
+}
+// Compte département : une ligne par zone sanitaire de SON département, jamais le détail des formations sanitaires.
+// Chaque case vaut [rapports attendus, rapports transmis, rapports transmis à temps] pour la zone et la semaine.
+function tableauZones_(a, annee, semaines, index, maint) {
+  const dep = (fsParId_(a.raw.FSId) || {}).Departement || '';
+  const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && cleDep_(f.Departement) === cleDep_(dep));
+  const transmissions = {}; lire_(SH.TRANSMISSIONS).forEach(t => { transmissions[t.ID] = t; });
+  const lignes = zonesDuDep_(dep).map(zone => {
+    const fs = actives.filter(f => f.ZoneSanitaire && cleZS_(dep, f.ZoneSanitaire) === cleZS_(dep, zone));
+    const cells = semaines.map(sem => {
+      if (transmissionRequise_(annee, sem)) {
+        const c = codeTransmission_(transmissions[idTransmission_(annee, sem, dep, zone)], annee, sem, maint);
+        return c === 'E' ? [0, 0, 0] : [1, c === 'M' ? 0 : 1, c === 'P' ? 1 : 0];
+      }
+      const codes = fs.map(f => codePromptitude_(index[f.ID + '||' + sem], annee, sem, maint)).filter(c => c !== 'E');
+      return [codes.length, codes.filter(c => c !== 'M').length, codes.filter(c => c === 'P').length];
+    });
+    return { nom: zone, nbFS: fs.length, cells: cells };
+  });
+  return { ok: true, parZone: true, departement: dep, annee: annee, semaines: semaines, lignes: lignes, nbSemainesAnnee: 52 };
 }
 function tableauBord_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
@@ -1340,6 +1412,7 @@ function tableauBord_(a, p) {
   const maint = maintenant_();
   const rapports = lire_(SH.RAPPORTS).filter(r => Number(r.Annee) === annee);
   const index = {}; rapports.forEach(r => { index[r.FSId + '|' + (r.ServiceId || '') + '|' + r.Semaine] = r; });
+  if (a.role === 'FOCAL' && a.raw.Portee === 'DEPARTEMENT') return tableauZones_(a, annee, semaines, index, maint);
   let entites = [];
   if (a.raw.Role === 'ADMIN' || a.terr) {
     lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
@@ -1360,7 +1433,7 @@ function tableauBord_(a, p) {
     });
     return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells };
   });
-  return { territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: 52 };
+  return { transmissions: a.role === 'FOCAL' && a.raw.Portee === 'ZONE' ? mesTransmissions_(a) : null, territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: 52 };
 }
 
 // ============================================================
@@ -1421,7 +1494,8 @@ function dossierInv_() {
 function jsonSur_(v, def) { try { const x = JSON.parse(v); return x === null ? def : x; } catch (e) { return def; } }
 function resumeInv_(r) {
   return { ID: r.ID, ZoneSanitaire: r.ZoneSanitaire || '', Titre: r.Titre, Maladie: r.Maladie, Annee: r.Annee, Statut: r.Statut || 'En cours', Departement: r.Departement, Commune: r.Commune, Arrondissement: r.Arrondissement, Localite: r.Localite, DateDebut: r.DateDebut, DateFin: r.DateFin,
-    NbCas: jsonSur_(r.FicheIds, []).length, NbFichiers: jsonSur_(r.Fichiers, []).length, DateModification: r.DateModification || r.DateCreation };
+    NbCas: jsonSur_(r.FicheIds, []).length, NbFichiers: jsonSur_(r.Fichiers, []).length, DateModification: r.DateModification || r.DateCreation,
+    DateTransmission: r.DateTransmission || '', TransmisPar: r.TransmisPar || '' };
 }
 function listInvestigations_() {
   const l = lire_(SH.INVESTIGATIONS).sort((x, y) => String(y.DateCreation).localeCompare(String(x.DateCreation)));

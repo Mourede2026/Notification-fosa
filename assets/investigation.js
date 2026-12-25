@@ -24,13 +24,28 @@ const Investigation = (function () {
   function telecharger(r) { const bin = atob(r.base64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([oct], { type: r.mime })); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove(); }
 
   // ---------------------------------------------------------------- Liste
+  // Rapport de transmission : preuve de la date et de l'heure du premier envoi au département
+  function rapportTransmission(i) {
+    const lignes = [['Investigation', i.Titre], ['Affection', i.Maladie || '—'], ['Zone sanitaire', i.ZoneSanitaire || '—'], ['Département', i.Departement || '—'], ['Commune', i.Commune || '—'],
+      ['Référence', i.ID], ['Première transmission', Rapport.dateHeure(i.DateTransmission)], ['Transmis par', i.TransmisPar]];
+    Impression.canevas(h('div', { style: 'font-family:Arial;padding:24px' }, h('h2', { style: 'text-align:center' }, 'RAPPORT DE TRANSMISSION'),
+      h('p', { style: 'text-align:center' }, 'Rapport d’investigation transmis au niveau départemental'),
+      h('table', { style: 'width:100%;border-collapse:collapse' }, h('tbody', lignes.map(l => h('tr', h('th', { style: 'border:1px solid #000;padding:8px;text-align:left' }, l[0]), h('td', { style: 'border:1px solid #000;padding:8px' }, String(l[1])))))))); 
+  }
+  const boutonBordereau = i => h('button.btn.sec.petit', { type: 'button', onclick: () => rapportTransmission(i) }, 'Rapport de transmission');
+  async function transmettre(i, zone) {
+    if (!await U.confirmer('Transmettre « ' + i.Titre + ' » au département ? La date et l’heure seront enregistrées.', 'Transmettre')) return;
+    try { await U.appel('transmettreInv', { id: i.ID }); await liste(zone); } catch (x) { U.toast(x.message, true); }
+  }
+
   async function liste(zone) {
     const { investigations } = await U.appel('listInvestigations', {});
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', 'Investigations'), h('p', 'Une investigation peut regrouper plusieurs cas d’un même arrondissement, avec photos et documents.')), h('a.btn', { href: '#/investigation/new' }, 'Nouvelle investigation')),
       investigations.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Titre', 'Affection', 'Lieu', 'Cas', 'Fichiers', 'État', ''].map(t => h('th', t)))),
         h('tbody', investigations.map(i => h('tr', h('td', h('b', i.Titre)), h('td', i.Maladie || '—'), h('td', [i.Arrondissement, i.Commune].filter(Boolean).join(', ') || '—'), h('td', String(i.NbCas)), h('td', String(i.NbFichiers)),
-          h('td', i.Statut === 'Clôturée' ? h('span.badge.vert', 'Clôturée') : h('span.badge.ocre', 'En cours')), h('td.droite', h('a.btn.sec.petit', { href: '#/investigation/' + i.ID }, 'Ouvrir'))))))) : h('div.carte.vide', 'Aucune investigation.'));
+          h('td', i.Statut === 'Clôturée' ? h('span.badge.vert', 'Clôturée') : h('span.badge.ocre', 'En cours')), h('td.droite', h('a.btn.sec.petit', { href: '#/investigation/' + i.ID }, 'Ouvrir'), ' ',
+            i.DateTransmission ? boutonBordereau(i) : U.Session.get().user.Portee === 'ZONE' ? h('button.btn.petit', { type: 'button', onclick: () => transmettre(i, zone) }, 'Transmettre au département') : null)))))) : h('div.carte.vide', 'Aucune investigation.'));
   }
 
   // ---------------------------------------------------------------- Rapport d'investigation (canevas ANSSP/DSER/SSIM)
@@ -287,7 +302,7 @@ const Investigation = (function () {
       h('button.btn.petit', { type: 'button', onclick: async () => { try {
         const r = await U.appel('getInvestigation', { id: i.ID }), e = r.investigation, ph = await photosDe(e);
         Impression.canevas(InvCanevas.document_(e, donneesInitiales(e), r.fiches, U.Session.get().user, ph));
-      } catch (x) { U.toast(x.message, true); } } }, 'Ouvrir le rapport'))) : [h('div.carte.vide', 'Aucune investigation.')]));
+      } catch (x) { U.toast(x.message, true); } } }, 'Ouvrir le rapport'), ' ', boutonBordereau(i), h('p.petit', 'Première transmission : ' + Rapport.dateHeure(i.DateTransmission)))) : [h('div.carte.vide', 'Aucune investigation.')]));
   }
   return { liste, editeur, consultation };
 })();
