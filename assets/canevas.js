@@ -136,14 +136,15 @@ const Canevas = (function () {
     racine.appendChild(el('div', 'cv-tab', null, [tableau(data)]));
 
     // Pied : toujours APRÈS le tableau (position ajustée dans ajuster)
-    const pied = el('div', 'cv-abs cv-pied', { style: 'left:0;top:752pt;width:595pt;height:72pt' });
+    const pied = el('div', 'cv-abs cv-pied', { style: 'left:0;top:752pt;width:595pt;height:88pt' });
     pied.appendChild(at('petit', 23.0, 1, [valide ? '' : 'BROUILLON — rapport non validé'], 'width:230pt'));
-    if (fs.Cachet) pied.appendChild(at('img-cachet', 23.0, 12, [el('img', null, { src: fs.Cachet, alt: 'Cachet' })]));
+    // Le cachet est posé sur la signature ; le nom et la qualité viennent sous les deux
     pied.appendChild(at('lab-bas', 407.2, 0, ['Nom et signature du rapporteur']));
-    if (v && v.Signature) pied.appendChild(at('img-sig', 407.2, 12, [el('img', null, { src: v.Signature, alt: 'Signature' })]));
+    if (v && v.Signature) pied.appendChild(at('img-sig', 407.2, 24, [el('img', null, { src: v.Signature, alt: 'Signature' })], 'width:170pt'));
+    if (fs.Cachet) pied.appendChild(at('img-cachet', 407.2, 11, [el('img', null, { src: fs.Cachet, alt: 'Cachet' })], 'width:170pt'));
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
-    if (nom) pied.appendChild(at('petit', 407.2, 48, [nom], 'width:170pt'));
-    if (v && v.Qualification) pied.appendChild(at('petit', 407.2, 58, [v.Qualification], 'width:170pt'));
+    if (nom) pied.appendChild(at('petit', 407.2, 68, [nom], 'width:170pt;text-align:center'));
+    if (v && v.Qualification) pied.appendChild(at('petit', 407.2, 78, [v.Qualification], 'width:170pt;text-align:center'));
     racine.appendChild(pied);
     return racine;
   }

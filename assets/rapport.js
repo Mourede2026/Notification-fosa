@@ -148,7 +148,7 @@ const Rapport = (function () {
     }
     const btnBrouillon = !rep.peutValider || valide ? null : h('button.btn.sec', { onclick: () => envoyer('Brouillon') }, 'Enregistrer en brouillon');
     const btnValider = !rep.peutValider ? null : h('button.btn', { onclick: () => envoyer('Validé') }, valide ? 'Revalider (mettre à jour)' : 'Valider le rapport');
-    const btnImprimer = rep.soumis ? h('button.btn.sec', { onclick: () => imprimer(data, meta) }, 'Imprimer / PDF') : null;
+    const btnImprimer = h('button.btn.sec', { onclick: () => imprimer(data, meta) }, 'Imprimer / PDF');
     [btnBrouillon, btnValider].forEach(b => b && boutons.push(b));
     window.onbeforeunload = null;
 

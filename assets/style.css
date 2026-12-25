@@ -252,8 +252,8 @@ body { padding-bottom: env(safe-area-inset-bottom, 0px); }
 .cv .blanc { height: 10.6pt; border-bottom: .6pt solid #000; font-size: 9pt; line-height: 10pt; text-align: center; overflow: hidden; }
 .cv .lab-bas { font: 700 10.5pt/11pt Calibri, Carlito, Arial, sans-serif; }
 .cv .petit { font: 400 6.8pt/7.5pt Arial, Helvetica, sans-serif; overflow: hidden; }
-.cv .img-sig img { max-height: 28pt; max-width: 120pt; display: block; }
-.cv .img-cachet img { max-height: 38pt; max-width: 110pt; display: block; }
+.cv .img-sig img { max-height: 34pt; max-width: 130pt; display: block; margin: 0 auto; }
+.cv .img-cachet img { max-height: 56pt; max-width: 130pt; display: block; margin: 0 auto; mix-blend-mode: multiply; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .cv-titre { display: block; overflow: visible; }
 .cv-titre-t { font: 700 9.6pt Corbel, 'Segoe UI', Arial, sans-serif; fill: #000; }
 .cv-tab { position: absolute; left: 22.9pt; top: 72.1pt; }

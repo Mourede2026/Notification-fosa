@@ -1,34 +1,34 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v62';
+const VERSION = 'notif-v65';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=55',
-  './assets/installer.js?v=9',
-  './assets/config.js?v=9',
-  './assets/geo.js?v=9',
-  './assets/api.js?v=53',
-  './assets/schemas.js?v=57',
-  './assets/form-engine.js?v=57',
-  './assets/canevas.js?v=9',
-  './assets/rapport.js?v=9',
-  './assets/cim-data.js?v=46',
-  './assets/cim.js?v=46',
-  './assets/layouts.js?v=9',
-  './assets/fiche-papier.js?v=57',
-  './assets/impression.js?v=57',
-  './assets/labo.js',
-  './assets/bord.js?v=59',
-  './assets/ecran.js?v=59',
-  './assets/inv-textes.js?v=9',
-  './assets/inv-canevas.js?v=49',
-  './assets/investigation.js?v=53',
-  './assets/admin.js?v=53',
-  './assets/offline.js?v=45',
-  './assets/app.js?v=53',
+  './assets/style.css?v=65',
+  './assets/installer.js?v=65',
+  './assets/config.js?v=65',
+  './assets/geo.js?v=65',
+  './assets/api.js?v=65',
+  './assets/schemas.js?v=65',
+  './assets/form-engine.js?v=65',
+  './assets/canevas.js?v=65',
+  './assets/rapport.js?v=65',
+  './assets/cim-data.js?v=65',
+  './assets/cim.js?v=65',
+  './assets/layouts.js?v=65',
+  './assets/fiche-papier.js?v=65',
+  './assets/impression.js?v=65',
+  './assets/labo.js?v=65',
+  './assets/bord.js?v=65',
+  './assets/ecran.js?v=65',
+  './assets/inv-textes.js?v=65',
+  './assets/inv-canevas.js?v=65',
+  './assets/investigation.js?v=65',
+  './assets/admin.js?v=65',
+  './assets/offline.js?v=65',
+  './assets/app.js?v=65',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',
   './assets/icons/favicon-32.png',
@@ -53,7 +53,7 @@ const COQUILLE = [
   './assets/fiches/f12-1.png'
 ];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => Promise.all(COQUILLE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => Promise.all(COQUILLE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);

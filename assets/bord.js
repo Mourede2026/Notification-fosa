@@ -309,21 +309,30 @@ const Bord = (function () {
 
   // ------------------------------------------------------------ Courbes épidémiques
   // Fiche « courbe de notification hebdomadaire » (A4 paysage), un carreau = un cas
-  function entete(sr, lieu, annee) {
-    const communes = lieu.communes && lieu.communes.length ? lieu.communes : Object.keys(APP.ARRONDISSEMENTS);
-    return ['COURBE ÉPIDÉMIQUE (HISTOGRAMME)', 'Zone sanitaire : ' + (lieu.zone || '') + '   ·   ' + (lieu.commune ? 'Commune : ' + lieu.commune + (lieu.centre ? ' (' + lieu.centre + ')' : '') : 'Communes : ' + communes.join(', ')),
-      'Année : ' + annee + '   ·   Événement : ' + sr.maladie];
+  // En-tête selon le modèle « courbe de notification hebdomadaire des MPE », et titre de l'axe des ordonnées
+  function entete(sr, lieu, annee, W, k, g, haut, bas) {
+    const net = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const communes = lieu.communes || [], commune = lieu.commune || (communes.length && communes.length <= 3 ? communes.join(', ') : 'Toutes');
+    const champ = (x, y, lib, v, taille, a) => '<text x="' + x + '" y="' + y + '" font-size="' + taille * k + '" ' + (a || '') + '><tspan font-weight="bold">' + net(lib) + ' : </tspan>' + net(v) + '</text>';
+    const milieu = (bas + haut) / 2;
+    return '<rect x="10" y="8" width="' + (W - 20) + '" height="' + 28 * k + '" fill="#d9d9d9" stroke="#000" stroke-width="2"/>' +
+      '<text x="' + W / 2 + '" y="' + (8 + 20 * k) + '" font-size="' + 18 * k + '" font-weight="bold" text-anchor="middle">COURBE DE NOTIFICATION HEBDOMADAIRE DES MPE</text>' +
+      champ(12, 8 + 50 * k, 'ZONE SANITAIRE', lieu.zone, 13) + '<text x="' + W / 2 + '" y="' + (8 + 50 * k) + '" font-size="' + 13 * k + '" text-anchor="middle">(Histogramme)</text>' + champ(W - 12, 8 + 50 * k, 'ANNÉE', annee, 13, 'text-anchor="end"') +
+      champ(12, 8 + 75 * k, 'Commune', commune, 13) + champ(W * .37, 8 + 75 * k, 'Formation sanitaire', lieu.centre || 'Toutes', 13) +
+      champ(W - 12, 8 + 75 * k, FicheSchemas.REPORT.maladies.some(m => m.k === sr.maladie) ? 'Maladie' : 'Événement', sr.maladie, 16, 'text-anchor="end"') +
+      '<text transform="translate(' + 16 * k + ' ' + milieu + ') rotate(-90)" font-size="' + 13 * k + '" text-anchor="middle">Nombre de cas</text>' +
+      '<path d="M' + 24 * k + ' ' + (milieu + 45 * k) + 'V' + (milieu - 75 * k) + '" stroke="#000" stroke-width="1.5"/><path d="M' + 24 * k + ' ' + (milieu - 85 * k) + 'l-5 12h10z"/>';
   }
   function histogramme(sr, nb, st, lieu, annee, courante) {
-    const W = 1120, H = 790, g = 50, haut = 88, zw = 1040, zh = 502, bas = haut + zh, w = zw / nb;
-    const ech = Math.max(50, Math.ceil(Math.max(0, ...sr.cas) / 5) * 5), u = zh / ech;
+    const W = 1120, H = 790, g = 58, haut = 100, zw = 1032, zh = 490, bas = haut + zh, w = zw / nb;
+    const ech = Math.max(25, Math.ceil(Math.max(0, ...sr.cas) / 5) * 5), u = zh / ech;
     const net = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const txt = (x, y, t, taille, a) => '<text x="' + x + '" y="' + y + '" font-size="' + taille + '" ' + (a || '') + '>' + net(t) + '</text>';
     const ligne = (x1, y1, x2, y2, c, e) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (c || '#000') + '" stroke-width="' + (e || .6) + '"/>';
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif" fill="#000">';
     s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>';
-    entete(sr, lieu, annee).forEach((t, i) => { s += txt(560, 26 + i * 22, t, i ? 14 : 20, milieu); });
+    s += entete(sr, lieu, annee, W, 1, haut, haut, bas);
     for (let v = 0; v <= ech; v++) { s += ligne(g, bas - v * u, g + zw, bas - v * u, '#000', v % 5 ? .5 : 1.4); if (v && !(v % 5)) s += txt(g - 8, bas - v * u + 4, v, 11, 'text-anchor="end" font-weight="bold"'); }
     for (let i = 0; i <= nb; i++) s += ligne(g + i * w, haut, g + i * w, bas);
     sr.cas.forEach((n, i) => {
@@ -332,7 +341,7 @@ const Bord = (function () {
       if (!n && i < courante) s += ligne(x - .3, bas - 2.5, x + w + .3, bas - 2.5, st.suspect, 5);
       s += txt(x + w / 2, bas + 16, i + 1, 10, 'text-anchor="middle"');
     });
-    s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(930, bas + 40, 'Semaines  ⟶', 12);
+    s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(985, bas + 40, 'Semaines épidémiologiques', 13, 'text-anchor="end"') + ligne(995, bas + 36, 1078, bas + 36, '#000', 1.5) + '<path d="M1090 ' + (bas + 36) + 'l-12 -5v10z"/>';
     let x = 120; s += txt(30, bas + 58, 'Légende :', 13, gras);
     (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
     couper(titreCourbe(sr, nb, lieu, annee, courante), 1060, 19).forEach((t, i) => { s += txt(560, bas + 108 + i * 24, t, 19, milieu); });
@@ -340,7 +349,7 @@ const Bord = (function () {
   }
   // La même courbe, dessinée à la forme de l'écran avec de grands caractères (affichage en boucle)
   function histogrammeEcran(sr, nb, st, lieu, annee, courante, f) {
-    const W = f.L, H = f.H, g = 62, haut = 110, bas = H - 194, zw = W - g - 20, w = zw / nb;
+    const W = f.L, H = f.H, g = 80, haut = 150, bas = H - 194, zw = W - g - 20, w = zw / nb;
     const max = Math.max(0, ...sr.cas), ech = Math.max(10, Math.ceil(max / 5) * 5), u = (bas - haut) / ech;
     const pas = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(p => p * u >= 28) || 10000;
     const net = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -349,7 +358,7 @@ const Bord = (function () {
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;width:100%;height:100%;background:#fff" font-family="Arial, sans-serif" fill="#000">';
     s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>';
-    entete(sr, lieu, annee).forEach((t, i) => { s += txt(W / 2, 32 + i * 30, t, i ? 20 : 27, milieu); });
+    s += entete(sr, lieu, annee, W, 1.45, haut, haut, bas);
     for (let v = 0; v <= ech; v += pas) s += ligne(g, bas - v * u, g + zw, bas - v * u, v ? '#bbb' : '#000', v ? 1 : 2) + txt(g - 10, bas - v * u + 7, v, 20, 'text-anchor="end" font-weight="bold"');
     s += ligne(g, haut, g, bas, '#000', 2);
     sr.cas.forEach((n, i) => {
@@ -358,7 +367,7 @@ const Bord = (function () {
       if (!n && i < courante) s += ligne(x - .3, bas - 3, x + w + .3, bas - 3, st.suspect, 6);
       s += txt(x + w / 2, bas + 22, i + 1, Math.min(17, w * .72), 'text-anchor="middle"');
     });
-    s += txt(W - 20, bas + 48, 'Semaines  ⟶', 18, 'text-anchor="end"');
+    s += txt(W - 20, bas + 48, 'Semaines épidémiologiques  ⟶', 18, 'text-anchor="end"');
     let x = 20; (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 48) + '" width="22" height="22" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 30, bas + 66, t, 21, gras); x += 160; });
     const titres = couper(titreCourbe(sr, nb, lieu, annee, courante), W - 60, 27);
     titres.forEach((t, i) => { s += txt(W / 2, H - 40 - (titres.length - 1 - i) * 33, t, 27, milieu); });
