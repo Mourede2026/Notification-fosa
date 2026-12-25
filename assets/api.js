@@ -97,6 +97,7 @@ const U = (function () {
     } catch (e) { throw echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
     let data;
     try { data = await rep.json(); } catch (e) { throw echec('Réponse du serveur invalide.', 'reseau'); }
+    if (data && data.semaines) try { localStorage.setItem('notif-semaines', JSON.stringify(data.semaines)); } catch (e) {}
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';
       // Seul « Se déconnecter » ferme la session (ou la désactivation du compte par l'administrateur).
@@ -137,18 +138,23 @@ const U = (function () {
   function dateCourte(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] : ''; }
   function dateLongue(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] + ' ' + m[1] : ''; }
 
-  // Semaine ISO (lundi → dimanche) — identique au backend
+  // 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : lundi ISO) — identique au backend
+  function debutAnnee(a) {
+    let regl = {}; try { regl = JSON.parse(localStorage.getItem('notif-semaines')) || {}; } catch (e) {}
+    if (regl[a]) return Date.parse(regl[a]);
+    const j = new Date(Date.UTC(a, 0, 4)); return j.getTime() - ((j.getUTCDay() + 6) % 7) * 864e5;
+  }
   function semaineEpi(s) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (!m) return null;
-    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    const jour = (d.getUTCDay() + 6) % 7, jeudi = new Date(d.getTime() + (3 - jour) * 864e5), annee = jeudi.getUTCFullYear();
-    return { annee, semaine: 1 + Math.floor(((jeudi - new Date(Date.UTC(annee, 0, 1))) / 864e5) / 7) };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    const d = Date.parse(s); let annee = +s.slice(0, 4) + 1;
+    while (d < debutAnnee(annee)) annee--;
+    return { annee, semaine: Math.min(52, 1 + Math.floor((d - debutAnnee(annee)) / 6048e5)) };
   }
   function bornes(annee, semaine) {
-    const jan4 = new Date(Date.UTC(annee, 0, 4)), l1 = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 864e5), d = new Date(l1.getTime() + (semaine - 1) * 7 * 864e5);
-    return { debut: d.toISOString().slice(0, 10), fin: new Date(d.getTime() + 6 * 864e5).toISOString().slice(0, 10) };
+    const d = debutAnnee(annee) + (semaine - 1) * 6048e5, iso = t => new Date(t).toISOString().slice(0, 10);
+    return { debut: iso(d), fin: iso(semaine < 52 ? d + 6 * 864e5 : debutAnnee(annee + 1) - 864e5) };
   }
-  function nbSemaines(annee) { return semaineEpi(annee + '-12-28').semaine; }
+  function nbSemaines() { return 52; }
   function semainePrec(a, s) { return s > 1 ? { annee: a, semaine: s - 1 } : { annee: a - 1, semaine: nbSemaines(a - 1) }; }
   function semaineSuiv(a, s) { return s < nbSemaines(a) ? { annee: a, semaine: s + 1 } : { annee: a + 1, semaine: 1 }; }
 

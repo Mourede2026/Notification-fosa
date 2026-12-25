@@ -12,9 +12,7 @@ const FichePapier = (function () {
   const dateIso = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : '';
   const pad = n => String(n).padStart(2, '0');
   function semaineIso(iso) {
-    const d = new Date(iso + 'T00:00:00Z'); if (isNaN(d)) return null;
-    const j = (d.getUTCDay() + 6) % 7, jeudi = new Date(d.getTime() + (3 - j) * 864e5);
-    return { annee: jeudi.getUTCFullYear(), semaine: 1 + Math.floor(((jeudi - new Date(Date.UTC(jeudi.getUTCFullYear(), 0, 1))) / 864e5) / 7) };
+    return U.semaineEpi(iso);
   }
   function special(k, d, c) {
     const fs = c.fs || {}, u = c.user || {}, info = c.info || {};

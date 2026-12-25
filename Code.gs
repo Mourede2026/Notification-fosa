@@ -63,7 +63,7 @@ function doPost(e) {
   }
 }
 
-function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+function json_(obj) { obj.semaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
@@ -72,7 +72,7 @@ const ACTIONS_CONNECTE = {
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, setStyle: setStyle_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -222,20 +222,35 @@ function dateDepuisStr_(s) {
   return (d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]) ? d : null;
 }
 function strDepuisDate_(d) { return d.toISOString().slice(0, 10); }
+// 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : lundi ISO)
+let REGL_SEM = null;
+function reglSemaines_() { return REGL_SEM || (REGL_SEM = JSON.parse(PropertiesService.getScriptProperties().getProperty('SEMAINES') || '{}')); }
+function debutAnnee_(a) {
+  if (reglSemaines_()[a]) return dateDepuisStr_(reglSemaines_()[a]).getTime();
+  const j = new Date(Date.UTC(a, 0, 4));
+  return j.getTime() - ((j.getUTCDay() + 6) % 7) * 86400000;
+}
 function semaineEpi_(s) {
   const d = dateDepuisStr_(s);
   if (!d) return null;
-  const jour = (d.getUTCDay() + 6) % 7; // lundi = 0
-  const jeudi = new Date(d.getTime() + (3 - jour) * 86400000);
-  const annee = jeudi.getUTCFullYear();
-  const jan1 = new Date(Date.UTC(annee, 0, 1));
-  return { annee: annee, semaine: 1 + Math.floor(((jeudi - jan1) / 86400000) / 7) };
+  let annee = d.getUTCFullYear() + 1;
+  while (d.getTime() < debutAnnee_(annee)) annee--;
+  return { annee: annee, semaine: Math.min(52, 1 + Math.floor((d.getTime() - debutAnnee_(annee)) / 604800000)) };
 }
 function bornesSemaine_(annee, semaine) {
-  const jan4 = new Date(Date.UTC(annee, 0, 4));
-  const lundi1 = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 86400000);
-  const debut = new Date(lundi1.getTime() + (semaine - 1) * 7 * 86400000);
-  return { debut: strDepuisDate_(debut), fin: strDepuisDate_(new Date(debut.getTime() + 6 * 86400000)) };
+  const d = debutAnnee_(annee) + (semaine - 1) * 604800000;
+  const fin = semaine < 52 ? d + 6 * 86400000 : debutAnnee_(annee + 1) - 86400000;
+  return { debut: strDepuisDate_(new Date(d)), fin: strDepuisDate_(new Date(fin)) };
+}
+function setSemaines_(a, p) {
+  if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
+  const an = Number(p.annee), d = dateDepuisStr_(String(p.debut || ''));
+  if (!an || !d || Math.abs(d.getTime() - Date.UTC(an, 0, 1)) > 10 * 86400000) fail_('La semaine 1 doit commencer à 10 jours au plus du 1er janvier.');
+  REGL_SEM = null;
+  const r = reglSemaines_();
+  r[an] = p.debut;
+  PropertiesService.getScriptProperties().setProperty('SEMAINES', JSON.stringify(r));
+  return { ok: true };
 }
 function cleSemaine_(a, s) { return a * 100 + s; }
 
@@ -995,6 +1010,17 @@ function carte_(a, p) {
     const d = jsonSur_(f.Donnees, {}) || {};
     return { maladie: f.Maladie, age: f.AgeAns, mort: f.Deces === 'Oui', confirme: f.Statut === 'Confirmé' || confirme_(d), deces: f.DecesType, commune: d.comResidence || '', arrondissement: d.arrondissement || '' };
   });
+  const centres = lire_(SH.FS);
+  lire_(SH.AGREGATS).filter(r => Number(r.Annee) === annee && r.Statut === 'Validé' && filtrerFS_(a, {}, r)).forEach(r => {
+    const d = jsonSur_(r.Donnees, {}) || {}, f = centres.find(x => x.ID === r.FSId) || {};
+    const lieu = { commune: f.Commune || r.Commune || '', arrondissement: f.Arrondissement || '' };
+    for (let i = 0; i < entier_((d.dec || {}).nearMiss); i++) cas.push(Object.assign({ nearMiss: true }, lieu));
+    LIGNES_MANUELLES.forEach(k => {
+      const x = (d.mal || {})[k]; if (!x) return;
+      const total = q => nombres4_(x[q]).reduce((s, v) => s + v, 0), n = total('S'), m = Math.min(n, total('D')), c = Math.min(n - m, total('C'));
+      for (let i = 0; i < n; i++) cas.push(Object.assign({ maladie: k, mort: i < m, confirme: i >= m && i < m + c }, lieu));
+    });
+  });
   return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
@@ -1089,7 +1115,7 @@ function fsCible_(a, p) {
 
 function semaineValide_(p) {
   const annee = Number(p.annee), semaine = Number(p.semaine);
-  if (!annee || !semaine || semaine < 1 || semaine > 53) fail_('Semaine épidémiologique invalide.');
+  if (!annee || !semaine || semaine < 1 || semaine > 52) fail_('Semaine épidémiologique invalide.');
   const cur = semaineEpi_(aujourdhui_());
   if (cleSemaine_(annee, semaine) > cleSemaine_(cur.annee, cur.semaine)) fail_('Impossible de saisir le rapport d\u2019une semaine qui n\u2019a pas encore commencé.');
   return { annee: annee, semaine: semaine };
@@ -1230,7 +1256,7 @@ function codePromptitude_(r, annee, semaine, maintenant) {
 function tableauBord_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee;
-  const maxS = annee === cur.annee ? cur.semaine - 1 : (annee < cur.annee ? semaineEpi_(annee + '-12-28').semaine : 0);
+  const maxS = annee === cur.annee ? cur.semaine - 1 : (annee < cur.annee ? 52 : 0);
   const depuis = 1;
   const semaines = []; for (let i = depuis; i <= maxS; i++) semaines.push(i);
   const maint = maintenant_();
@@ -1256,7 +1282,7 @@ function tableauBord_(a, p) {
     });
     return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells };
   });
-  return { territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: semaineEpi_(annee + '-12-28').semaine };
+  return { territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: 52 };
 }
 
 // ============================================================
@@ -1272,12 +1298,12 @@ function lignesDeces_(f) {
 }
 function courbe_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
-  const annee = Number(p.annee) || cur.annee, nb = semaineEpi_(annee + '-12-28').semaine;
+  const annee = Number(p.annee) || cur.annee, nb = 52;
   const series = {}, deces = {};
   const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
   ['maternel', 'nearMiss', 'neonatal', 'infantile', 'infantoJuvenile', 'plus5'].forEach(k => { deces[k] = new Array(nb).fill(0); });
   lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
-    const i = Number(f.Semaine) - 1; if (i < 0 || i >= nb) return;
+    const i = Math.min(52, Number(f.Semaine)) - 1; if (i < 0 || i >= nb) return;
     lignesDeces_(f).forEach(k => { deces[k][i]++; });
     const k = f.Maladie; if (!k) return;
     const sr = series[k] || (series[k] = vide(k));

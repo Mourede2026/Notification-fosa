@@ -87,7 +87,7 @@ const Ecran = (function () {
         if (!debuts.length) l.push({ titre: titreTb, el: table ? tableauPlein(table.cloneNode(true)) : tb });
       }
       if (co) co.querySelectorAll('.courbe').forEach(c => { c.hidden = false; l.push({ titre: c.dataset.nom, el: dessinPlein(c) }); });
-      if (ca) ca.querySelectorAll('.carte').forEach(c => { if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: dessinPlein(c) }); });
+      if (ca) ca.querySelectorAll('.carte').forEach(c => { c.hidden = false; if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: dessinPlein(c) }); });
       try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
       const u = U.Session.get().user;
       if (u.Role === 'ADMIN' || u.Portee === 'DEPARTEMENT') try {

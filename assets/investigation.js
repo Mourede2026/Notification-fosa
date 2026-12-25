@@ -53,7 +53,7 @@ const Investigation = (function () {
 
   // ---------------------------------------------------------------- Éditeur
   const ONGLETS = [['id', '1. Identification'], ['cas', '2. Cas'], ['constats', '3. Constats'], ['mesures', '4. Mesures prises'], ['res', '5. Résultats'], ['eval', '6. Auto-évaluation'], ['textes', '7. Textes et conclusion'], ['fichiers', '8. Photos et documents'], ['apercu', 'Aperçu du canevas']];
-  const SEM = Array.from({ length: 53 }, (_, i) => i + 1);
+  const SEM = Array.from({ length: 52 }, (_, i) => i + 1);
 
   async function editeur(zone, id) {
     const nouveau = id === 'new', user = U.Session.get().user;

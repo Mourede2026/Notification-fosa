@@ -57,7 +57,7 @@ const Bord = (function () {
   // Lignes de décès du rapport hebdomadaire
   const PHRASE_DECES = { maternel: 'des décès maternels', nearMiss: 'des near miss', neonatal: 'des décès néonatals (0 à 28 jours)', infantile: 'des décès infantiles (moins de 1 an)', infantoJuvenile: 'des décès infanto-juvéniles (0 à 5 ans)', plus5: 'des décès de 5 ans et plus' };
   const de = t => (/^[aeiouyàâéèêîôûh]/i.test(t) ? 'd’' : 'de ') + t;
-  const lignesDeces = c => { const age = c.age === '' || c.age === undefined || c.age === null ? null : Number(c.age);
+  const lignesDeces = c => { if (c.nearMiss) return ['nearMiss']; const age = c.age === '' || c.age === undefined || c.age === null ? null : Number(c.age);
     if (c.deces === 'maternel') return ['maternel', 'plus5'];
     if (c.deces === 'neonatal') return ['neonatal', 'infantile', 'infantoJuvenile'];
     if (c.deces !== 'autre' || c.age === undefined) return [];
@@ -97,7 +97,7 @@ const Bord = (function () {
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
       svg.setAttribute('viewBox', '0 0 ' + LARG + ' ' + HAUT); svg.setAttribute('style', format ? 'display:block;width:100%;height:100%;background:#fff' : 'width:100%;height:auto;background:#fff'); svg.setAttribute('font-family', POLICE);
       creer('rect', { width: '100%', height: '100%', fill: '#fff' });
-      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : U.semaineEpi(etat.annee + '-12-28').semaine;
+      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
       const territoire = niveau === 'a' ? 'l’arrondissement de ' + arr : niveau === 'c' ? 'la commune de ' + com : 'la zone sanitaire ' + etat.zone;
       const ligneD = FicheSchemas.REPORT.deces.find(d => d.l === evt), quoi = ligneD ? PHRASE_DECES[ligneD.k] : 'des cas ' + de(evt);
       const taille = format ? 26 : 19, titres = couper('Répartition ' + quoi + ' dans ' + territoire + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, LARG - 63, taille, POLICE);
@@ -120,11 +120,16 @@ const Bord = (function () {
         creer('text', { x: best[0], y: best[1] + taille / 3, 'text-anchor': 'middle', 'font-size': taille, 'font-weight': gras ? 'bold' : 'normal', fill: '#111', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke' }, texte, g);
       };
       const type = c => c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect';
-      if (st.mode !== 'zones') centres.forEach(({ x, c }) => {
+      // Les cas sont toujours matérialisés, y compris ceux dont l'arrondissement n'est pas reconnu (centre de la commune)
+      const connus = new Set([].concat(...zones.map(z => z.l))), aPlacer = centres.map(o => ({ l: o.x.z.l, c: o.c }));
+      let places = fs.reduce((s, x) => s + x.z.n, 0);
+      Object.keys(APP.ARRONDISSEMENTS).forEach(nc => { const l = cas.filter(k => !connus.has(k) && cleNom(k.commune) === cleNom(nc)), o = centres.filter(o => o.x.z.commune === nc);
+        if (l.length && o.length) { places += l.length; aPlacer.push({ l, c: [0, 1].map(i => o.reduce((s, q) => s + q.c[i], 0) / o.length + (i ? 25 : 0)) }); } });
+      aPlacer.forEach(({ l: cs, c }) => {
         const l = [];
-        ['deces', 'confirme', 'suspect'].forEach(t => { for (let i = 0; i < Math.ceil(x.z.l.filter(k => type(k) === t).length / st.valeurPoint); i++) l.push(t); });
+        ['deces', 'confirme', 'suspect'].forEach(t => { for (let i = 0; i < Math.ceil(cs.filter(k => type(k) === t).length / st.valeurPoint); i++) l.push(t); });
         const n = Math.ceil(Math.sqrt(l.length));
-        l.forEach((t, i) => creer('circle', { cx: c[0] + (i % n - (n - 1) / 2) * 7 * e, cy: c[1] + (11 + Math.floor(i / n) * 7) * e, r: 3 * e, fill: st[t], stroke: '#000', 'stroke-width': .5 }, undefined, g));
+        l.forEach((t, i) => creer('circle', { cx: c[0] + (i % n - (n - 1) / 2) * 10 * e, cy: c[1] + (13 + Math.floor(i / n) * 10) * e, r: 4.5 * e, fill: st[t], stroke: '#000', 'stroke-width': .5 }, undefined, g));
       });
       if (etat.nomsCom) Object.keys(APP.ARRONDISSEMENTS).forEach(com => { const l = centres.filter(o => o.x.z.commune === com); if (l.length) poser(com.toUpperCase(), [0, 1].map(i => l.reduce((s, o) => s + o.c[i], 0) / l.length), 15, true); });
       if (etat.nomsArr) centres.forEach(o => poser(o.x.z.nom, o.c, 10.5));
@@ -141,19 +146,20 @@ const Bord = (function () {
         classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; ajoute('rect', { x: X, y: y - 12, width: 20, height: 14, fill: c.couleur, stroke: '#555' }); ecrire(X + 28, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? String(c.min) : c.min + ' – ' + c.max); });
         y += 30;
       }
-      if (st.mode !== 'zones') {
+      {
         ecrire(X, y, '1 point = ' + st.valeurPoint + ' cas', { 'font-weight': 'bold' });
         [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']].forEach(([t, lib]) => { y += 20; ajoute('circle', { cx: X + 8, cy: y - 4, r: 5, fill: st[t], stroke: '#000' }); ecrire(X + 28, y, lib); });
         y += 30;
       }
-      ecrire(X, y, zones.reduce((s, z) => s + z.n, 0) + ' cas placé(s) sur ' + cas.length, { 'font-size': 12 });
+      ecrire(X, y, places + ' cas placé(s) sur ' + cas.length, { 'font-size': 12 });
       // Échelle de distance
       const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= (format ? 230 : 160)) || 1, L = km * parKm / (format ? 1.45 : 1), ye = format ? T + (HAUT - 130 - T) / 1.45 : 690;
       [0, 1].forEach(i => ajoute('rect', { x: X + i * L / 2, y: ye, width: L / 2, height: 7, fill: i ? '#fff' : '#000', stroke: '#000' }));
       [0, km / 2, km].forEach((v, i) => ecrire(X + i * L / 2, ye - 5, v + (i === 2 ? ' km' : ''), { 'text-anchor': 'middle', 'font-size': 11 }));
       if (format) return svg;
       const source = () => new XMLSerializer().serializeToString(svg);
-      const bloc = h('div.carte.graphe', svg, h('div.barre', h('button.btn.sec.petit', { onclick: () => imprimer([source()]) }, 'Imprimer cette carte'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(source(), 'Carte_' + evt + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)')));
+      const bloc = h('div.carte.graphe', svg, h('div.barre', h('button.btn.sec.petit', { onclick: () => sortir([source()], 'Carte_' + evt + '_' + etat.annee) }, 'Imprimer cette carte'), h('button.btn.sec.petit', { onclick: () => exporter(svg, evt) }, 'Exporter en image (PNG)')));
+      bloc.source = source; bloc.dataset.nom = evt;
       bloc.pourEcran = f => uneCarte(evt, tous_cas, f);
       return bloc;
     }
@@ -182,7 +188,7 @@ const Bord = (function () {
     // Événements du rapport hebdomadaire pour lesquels il y a des cas : maladies, puis lignes de décès
     const evenements = () => FicheSchemas.REPORT.maladies.map(m => ({ nom: m.k, cas: etat.cas.filter(c => c.maladie === m.k) }))
       .concat(FicheSchemas.REPORT.deces.map(d => ({ nom: d.l, cas: etat.cas.filter(c => lignesDeces(c).indexOf(d.k) !== -1).map(c => Object.assign({}, c, { mort: true })) })))
-      .filter(x => x.cas.length);
+      ;
     function dessiner() {
       corps.innerHTML = '';
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
@@ -190,12 +196,16 @@ const Bord = (function () {
       if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
       if (!etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', 'Fond de carte absent (dossier assets/geo).')); return; }
       const evts = evenements().filter(x => !etat.maladie || x.nom === etat.maladie);
-      if (!evts.length) corps.appendChild(h('div.carte.vide', 'Aucun événement notifié en ' + etat.annee + '.'));
-      evts.forEach(x => corps.appendChild(uneCarte(x.nom, x.cas)));
+      const blocs = evts.map(x => uneCarte(x.nom, x.cas));
+      let choisi = Math.max(0, evts.findIndex(x => x.cas.length));
+      const montrer = () => blocs.forEach((b, i) => { b.hidden = i !== choisi; });
+      const sel = h('select', { 'aria-label': 'Carte affichée', onchange: e => { choisi = +e.target.value; montrer(); } }, evts.map((x, i) => h('option', { value: i }, x.nom + ' (' + x.cas.length + ')')));
+      sel.value = choisi; montrer();
+      corps.append(h('div.barre', sel, h('button.btn.sec.petit', { onclick: () => sortir(blocs.filter(b => b.source).map(b => b.source()), 'Cartes_' + etat.annee) }, 'Imprimer toutes (une par page)')), ...blocs);
     }
     async function charger() {
       try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
-      choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Toutes les cartes (une par événement)'));
+      choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Tous les événements'));
       evenements().forEach(x => choix.appendChild(h('option', { value: x.nom }, x.nom)));
       etat.maladie = ''; dessiner();
     }
@@ -241,7 +251,7 @@ const Bord = (function () {
       rangs.push(rangTotal('Promptitude globale', toutes, 0), rangTotal('Complétude globale', toutes, 1));
       corps.innerHTML = '';
       const tableau = !n ? h('div.carte.vide', 'Aucune semaine à afficher pour cette période.')
-        : h('div.carte', h('button.btn.petit', { style: 'margin-bottom:8px', onclick: () => excel(r.semaines, groupes).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'),
+        : h('div.carte', h('button.btn.petit', { style: 'margin-bottom:8px', onclick: () => excel(r.semaines, groupes).catch(e => U.toast(e.message, true)) }, 'Télécharger en Excel'), ' ', h('button.btn.sec.petit', { style: 'margin-bottom:8px', onclick: () => sortir(pagesTableau(r.semaines, groupes, etat.annee), 'Promptitude_' + etat.annee) }, 'Imprimer le tableau'),
           h('div.defil', h('table.xl', h('thead',
             h('tr', h('th.grand', { colspan: n + 4 }, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + etat.annee)),
             h('tr', h('th.grand', { colspan: n + 4 }, 'Semaine Épidémiologique')),
@@ -311,7 +321,7 @@ const Bord = (function () {
     sr.cas.forEach((n, i) => {
       const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i];
       for (let k = 0; k < n; k++) s += '<rect x="' + x + '" y="' + (bas - (k + 1) * u) + '" width="' + w + '" height="' + u + '" fill="' + (k < d ? st.deces : k < d + c ? st.confirme : st.suspect) + '" stroke="#000" stroke-width=".5"/>';
-      if (!n && i < courante) s += ligne(x, bas - 3.5, x + w, bas - 3.5, '#0050ff', 3);
+      if (!n && i < courante) s += ligne(x - .3, bas - 2.5, x + w + .3, bas - 2.5, st.suspect, 5);
       s += txt(x + w / 2, bas + 16, i + 1, 10, 'text-anchor="middle"');
     });
     s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(930, bas + 40, 'Semaines  ⟶', 12);
@@ -335,8 +345,8 @@ const Bord = (function () {
     s += ligne(g, haut, g, bas, '#000', 2);
     sr.cas.forEach((n, i) => {
       const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i];
-      [[0, d, st.deces], [d, c, st.confirme], [d + c, n - d - c, st.suspect]].forEach(([de, nombre, couleur]) => { if (nombre > 0) s += '<rect x="' + (x + 1) + '" y="' + (bas - (de + nombre) * u) + '" width="' + (w - 2) + '" height="' + (nombre * u) + '" fill="' + couleur + '" stroke="#000" stroke-width="1"/>'; });
-      if (!n && i < courante) s += ligne(x + 1, bas - 3, x + w - 1, bas - 3, '#0050ff', 4);
+      [[0, d, st.deces], [d, c, st.confirme], [d + c, n - d - c, st.suspect]].forEach(([de, nombre, couleur]) => { if (nombre > 0) s += '<rect x="' + x + '" y="' + (bas - (de + nombre) * u) + '" width="' + w + '" height="' + (nombre * u) + '" fill="' + couleur + '" stroke="#000" stroke-width="1"/>'; });
+      if (!n && i < courante) s += ligne(x - .3, bas - 3, x + w + .3, bas - 3, st.suspect, 6);
       s += txt(x + w / 2, bas + 22, i + 1, Math.min(17, w * .72), 'text-anchor="middle"');
     });
     s += txt(W - 20, bas + 48, 'Semaines  ⟶', 18, 'text-anchor="end"');
@@ -352,25 +362,60 @@ const Bord = (function () {
     f.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Impression</title><style>@page{size:A4 landscape;margin:6mm}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}div{width:283mm;height:196mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}svg{display:block;width:100%!important;height:100%!important;max-width:none!important}</style>' + svgs.map(x => '<div>' + x + '</div>').join(''));
     f.document.close(); setTimeout(() => f.print(), 400);
   }
-  // PDF dont la page est elle-même en paysage : utile quand le téléphone ou le navigateur impose le portrait
-  function pdfPaysage(source, nom) {
-    const d = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement, v = d.getAttribute('viewBox').split(' ').map(Number), img = new Image();
-    d.setAttribute('width', v[2]); d.setAttribute('height', v[3]); d.removeAttribute('style');
-    img.onload = () => {
+  // Ordinateur : boîte d'impression en paysage. Téléphone ou tablette : fichier PDF en paysage.
+  function sortir(sources, nom) {
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return imprimer(sources);
+    pdfPaysage(sources, nom).catch(() => U.toast('PDF impossible à créer.', true));
+  }
+  async function pdfPaysage(sources, nom) {
+    const images = [];
+    for (const source of sources) {
+      const d = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement, v = d.getAttribute('viewBox').split(' ').map(Number), img = new Image();
+      d.setAttribute('width', v[2]); d.setAttribute('height', v[3]); d.removeAttribute('style');
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(d));
+      await img.decode();
       const c = document.createElement('canvas'); c.width = 2526; c.height = 1786;
-      const x = c.getContext('2d'), k = Math.min((c.width - 100) / v[2], (c.height - 100) / v[3]);
+      const x = c.getContext('2d'), k = Math.min((c.width - 40) / v[2], (c.height - 40) / v[3]);
       x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
       x.drawImage(img, (c.width - v[2] * k) / 2, (c.height - v[3] * k) / 2, v[2] * k, v[3] * k);
-      const jpg = atob(c.toDataURL('image/jpeg', .93).split(',')[1]), dessin = 'q 842 0 0 595 0 0 cm /I Do Q';
-      const objets = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>',
-        '<</Type/XObject/Subtype/Image/Width ' + c.width + '/Height ' + c.height + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>stream\n' + jpg + '\nendstream', '<</Length ' + dessin.length + '>>stream\n' + dessin + '\nendstream'];
-      let pdf = '%PDF-1.4\n'; const pos = objets.map((o, i) => { const p = pdf.length; pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return p; });
-      const xref = pdf.length;
-      pdf += 'xref\n0 6\n0000000000 65535 f \n' + pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, ch => ch.charCodeAt(0))], { type: 'application/pdf' }));
-      a.download = nom.replace(/[^\p{L}\d]+/gu, '_') + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
-    };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(d));
+      images.push(atob(c.toDataURL('image/jpeg', .92).split(',')[1]));
+    }
+    const flux = (tete, corps) => '<<' + tete + '/Length ' + corps.length + '>>stream\n' + corps + '\nendstream';
+    const objets = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[' + images.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + ']/Count ' + images.length + '>>'];
+    images.forEach((jpg, i) => { const n = 3 + i * 3;
+      objets.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</XObject<</I ' + (n + 1) + ' 0 R>>>>/Contents ' + (n + 2) + ' 0 R>>',
+        flux('/Type/XObject/Subtype/Image/Width 2526/Height 1786/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode', jpg), flux('', 'q 842 0 0 595 0 0 cm /I Do Q')); });
+    let pdf = '%PDF-1.4\n'; const pos = objets.map((o, i) => { const p = pdf.length; pdf += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; return p; });
+    const xref = pdf.length, n = objets.length + 1;
+    pdf += 'xref\n0 ' + n + '\n0000000000 65535 f \n' + pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size ' + n + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, ch => ch.charCodeAt(0))], { type: 'application/pdf' }));
+    a.download = nom.replace(/[^\p{L}\d]+/gu, '_') + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
+  }
+  // Tableau de promptitude dessiné en pages A4 paysage
+  function pagesTableau(semaines, groupes, annee) {
+    const net = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), COUL = { P: '#00b050', T: '#ffff00', M: '#ff0000', E: '#c9ced1' };
+    const pc = (cells, ok) => { const n = cells.filter(c => c !== 'E').length; return n ? Math.round(100 * cells.filter(c => ok.indexOf(c) !== -1).length / n) + ' %' : ''; };
+    const rangs = []; let num = 0;
+    groupes.forEach(g => { if (g.nom) rangs.push({ titre: g.nom.toUpperCase() }); g.lignes.forEach(l => rangs.push({ n: ++num, nom: l.nom, cells: l.cells })); });
+    const tout = [].concat(...groupes.map(g => [].concat(...g.lignes.map(l => l.cells))));
+    const w = 730 / semaines.length, pages = [], PAR = 28;
+    for (let p = 0; p < rangs.length; p += PAR) {
+      const lot = rangs.slice(p, p + PAR), ht = Math.min(34, 640 / lot.length);
+      const t = (x, y, v, s, a) => '<text x="' + x + '" y="' + y + '" font-size="' + s + '" ' + (a || '') + '>' + net(v) + '</text>';
+      const r = (x, y, l, h2, f) => '<rect x="' + x + '" y="' + y + '" width="' + l + '" height="' + h2 + '" fill="' + f + '" stroke="#555" stroke-width=".6"/>';
+      const c = 'text-anchor="middle" font-weight="bold"';
+      let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" font-family="Arial, sans-serif"><rect width="1123" height="794" fill="#fff"/>';
+      s += t(561, 32, 'TABLEAU DE PROMPTITUDE ET DE COMPLÉTUDE ' + annee, 22, c) + t(561, 58, 'Promptitude globale : ' + pc(tout, 'P') + '   ·   Complétude globale : ' + pc(tout, 'PT'), 15, c);
+      s += t(14, 92, 'Formations sanitaires', 12, 'font-weight="bold"') + semaines.map((x, i) => t(272 + (i + .5) * w, 92, x, Math.min(12, w * .7), c)).join('') + t(1032, 92, 'Prompt.', 12, c) + t(1084, 92, 'Compl.', 12, c);
+      lot.forEach((l, i) => { const y = 100 + i * ht, base = y + ht / 2 + 4;
+        if (l.titre) { s += r(12, y, 1098, ht, '#dbe9f4') + t(20, base, l.titre, 12, 'font-weight="bold"'); return; }
+        s += r(12, y, 260, ht, '#fff') + t(18, base, l.n + '. ' + String(l.nom).slice(0, 38), 11) + l.cells.map((v, k) => r(272 + k * w, y, w, ht, COUL[v])).join('') + r(1002, y, 108, ht, '#fff') + t(1032, base, pc(l.cells, 'P'), 11, c) + t(1084, base, pc(l.cells, 'PT'), 11, c);
+      });
+      [['P', 'Envoyé à temps'], ['T', 'Envoyé en retard'], ['M', 'Non envoyé'], ['E', 'Délai non échu']].forEach(([k, lib], i) => { s += r(200 + i * 190, 758, 16, 16, COUL[k]) + t(222 + i * 190, 771, lib, 13); });
+      s += t(1110, 789, 'Page ' + (pages.length + 1), 10, 'text-anchor="end"');
+      pages.push(s + '</svg>');
+    }
+    return pages;
   }
 
   async function courbes(zone) {
@@ -398,9 +443,13 @@ const Bord = (function () {
       const montrer = () => cartes.forEach((c, i) => { c.hidden = i !== choisi; });
       const select = h('select', { 'aria-label': 'Affection', onchange: e => { choisi = +e.target.value; montrer(); } }, series.map((x, i) => h('option', { value: i }, x.maladie + ' (' + x.total + ')')));
       select.value = choisi; montrer();
-      corps.append(h('div.barre', select, h('button.btn.sec.petit', { onclick: () => imprimer([dessin(series[choisi])]) }, 'Imprimer cette courbe'), h('button.btn.sec.petit', { onclick: () => pdfPaysage(dessin(series[choisi]), 'Courbe_' + series[choisi].maladie + '_' + etat.annee) }, 'PDF paysage'), h('button.btn.sec.petit', { onclick: () => imprimer(series.map(dessin)) }, 'Imprimer toutes (une par page)')), h('div', cartes));
+      corps.append(h('div.barre', select, h('button.btn.sec.petit', { onclick: () => sortir([dessin(series[choisi])], 'Courbe_' + series[choisi].maladie + '_' + etat.annee) }, 'Imprimer cette courbe'), h('button.btn.sec.petit', { onclick: () => sortir(series.map(dessin), 'Courbes_' + etat.annee) }, 'Imprimer toutes (une par page)')), h('div', cartes));
     }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), corps);
+    const debutSem = h('input', { type: 'date' }), anSem = h('select', { onchange: () => { debutSem.value = U.bornes(+anSem.value, 1).debut; } }, [-1, 0, 1].map(i => h('option', { value: etat.annee + i }, String(etat.annee + i))));
+    anSem.value = etat.annee; debutSem.value = U.bornes(etat.annee, 1).debut;
+    const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Définir les semaines épidémiologiques'), h('p', 'Date de début de la semaine 1. Chaque année compte 52 semaines ; la semaine 52 se termine la veille de la semaine 1 suivante.'),
+      h('div.barre', anSem, debutSem, h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('setSemaines', { annee: +anSem.value, debut: debutSem.value }); U.toast('Semaines enregistrées'); charger(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')));
+    zone.append(h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), reglageSem, corps);
     await charger();
   }
 
