@@ -68,7 +68,7 @@ function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
-  getDecoupage: getDecoupage_,
+  getDecoupage: getDecoupage_, mesLiens: mesLiens_,
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
@@ -110,7 +110,7 @@ function route_(action, payload, token) {
   }
   // Compte département : liste fermée d'actions, aucune écriture hors de son propre profil
   if (actor.role === 'FOCAL' && user.Portee === 'DEPARTEMENT') {
-    if (['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+    if (['mesLiens', 'me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (action === 'synthese') return synthese_(actor, payload);
     if (['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
     fail_('Le compte département est en lecture seule.');
@@ -378,9 +378,9 @@ function login_(p) {
   if (u.ServiceId && (!svc || String(svc.Actif) !== 'Oui')) fail_('Votre service est désactivé. Contactez le point focal.');
   // Connexion par le lien d'un service : on entre dans CE service, jamais dans un autre service ni en tant que centre
   const inv = String((p && p.invitation) || '');
-  if (/^[ZD]-/.test(inv)) {
+  if (/^[ZDF]-/.test(inv)) {
     const v = niveau_(inv);
-    if (roleDe_(u) !== 'FOCAL' || u.Portee !== v.portee || !fs || fs.Departement !== v.dep || (v.portee === 'ZONE' && fs.ZoneSanitaire !== v.zs)) fail_('Ce lien est réservé aux comptes : ' + v.nom + '.');
+    if (roleDe_(u) !== 'FOCAL' || (v.portee === 'CENTRE' ? !!u.Portee || u.FSId !== v.fs.ID : u.Portee !== v.portee) || !fs || fs.Departement !== v.dep || (v.portee === 'ZONE' && fs.ZoneSanitaire !== v.zs)) fail_('Ce lien est réservé aux comptes : ' + v.nom + '.');
   } else if (inv) {
     const cible = inv.indexOf('S-') === 0 ? serviceParId_(inv.slice(2)) : null;
     if (!cible || String(cible.Actif) !== 'Oui') fail_('Ce lien de service n\u2019est plus valable.');
@@ -690,7 +690,7 @@ function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'AC
 // Le compte reste « Attente » jusqu'à son acceptation.
 function structures_(p) {
   const inv = String((p && p.invitation) || '');
-  if (/^[ZD]-/.test(inv)) { const v = niveau_(inv); return { ok: true, niveau: v.portee, structures: [{ id: v.fs.ID, nom: v.nom, services: [{ id: '', nom: v.portee === 'ZONE' ? 'Niveau zone sanitaire' : 'Niveau département' }] }] }; }
+  if (/^[ZDF]-/.test(inv)) { const v = niveau_(inv); return { ok: true, niveau: v.portee, structures: [{ id: v.fs.ID, nom: v.nom, services: [{ id: '', nom: v.portee === 'ZONE' ? 'Niveau zone sanitaire' : 'Niveau département' }] }] }; }
   if (inv.indexOf('S-') !== 0) fail_('L\u2019inscription se fait avec le lien de votre service, envoyé par votre point focal.');
   const s = lire_(SH.SERVICES).find(x => x.ID === inv.slice(2) && String(x.Actif) === 'Oui');
   const f = s && fsParId_(s.FSId);
@@ -718,10 +718,10 @@ function inscription_(p) {
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
+    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
       Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
-    const centre = !portee && cachet && lire_(SH.FS).find(x => x.ID === st.id);
+    const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
@@ -1449,6 +1449,21 @@ const TYPES_AGREGATS = ['palu', 'autres', 'flambees']; // flambees : niveau zone
 const estZone_ = a => a.role === 'FOCAL' && a.raw.Portee === 'ZONE';
 
 // Liens d'inscription par zone sanitaire (Z-) et par département (D-), signés : impossibles à deviner
+// Liens en cascade : national → départements → zones sanitaires → formations sanitaires
+function mesLiens_(a) {
+  const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui');
+  const uniques = l => Array.from(new Set(l.filter(Boolean))).sort();
+  if (a.role === 'ADMIN') {
+    const deps = ['ALIBORI', 'ATACORA', 'ATLANTIQUE', 'BORGOU', 'COLLINES', 'COUFFO', 'DONGA', 'LITTORAL', 'MONO', 'OUEME', 'PLATEAU', 'ZOU'];
+    const cle = t => String(t).toUpperCase().replace('ATAKORA', 'ATACORA').replace('KOUFFO', 'COUFFO').replace('É', 'E');
+    return { ok: true, titre: 'Départements', liens: deps.map(d => { const f = actives.find(x => cle(x.Departement) === d); return { nom: d, lien: f ? lienNiveau_('D', f.Departement, '') : '' }; }) };
+  }
+  const base = a.fs, p = a.raw.Portee;
+  if (a.role !== 'FOCAL' || !base || (p !== 'DEPARTEMENT' && p !== 'ZONE')) fail_('Aucun lien à distribuer pour ce compte.');
+  const dep = actives.filter(f => f.Departement === base.Departement);
+  if (p === 'DEPARTEMENT') return { ok: true, titre: 'Zones sanitaires — ' + base.Departement, liens: uniques(dep.map(f => f.ZoneSanitaire)).map(z => ({ nom: z, lien: lienNiveau_('Z', base.Departement, z) })) };
+  return { ok: true, titre: 'Formations sanitaires — zone ' + base.ZoneSanitaire, liens: dep.filter(f => f.ZoneSanitaire === base.ZoneSanitaire).map(f => ({ nom: f.Nom + ' (' + f.Commune + ')', lien: lienNiveau_('F', f.Departement, f.ID) })) };
+}
 function lienNiveau_(n, dep, zs) {
   const cle = n + '|' + dep + '|' + (zs || '');
   return n + '-' + Utilities.base64EncodeWebSafe(cle, Utilities.Charset.UTF_8).replace(/=/g, '') + '.' + signer_(cle);
@@ -1457,8 +1472,9 @@ function niveau_(inv) {
   let b = inv.slice(2).split('.')[0]; while (b.length % 4) b += '=';
   let t; try { t = Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString('UTF-8').split('|'); } catch (e) { t = []; }
   const n = t[0], dep = t[1], zs = t[2];
-  const fs = (n === 'Z' || n === 'D') && lienNiveau_(n, dep, zs) === inv && lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && f.Departement === dep && (n === 'D' || f.ZoneSanitaire === zs));
+  const fs = (n === 'Z' || n === 'D' || n === 'F') && lienNiveau_(n, dep, zs) === inv && lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && f.Departement === dep && (n === 'D' || (n === 'F' ? f.ID === zs : f.ZoneSanitaire === zs)));
   if (!fs) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
+  if (n === 'F') return { portee: 'CENTRE', dep: dep, fs: fs, nom: fs.Nom + ' (point focal)' };
   return { portee: n === 'Z' ? 'ZONE' : 'DEPARTEMENT', dep: dep, zs: zs, fs: fs, nom: n === 'Z' ? 'Zone sanitaire ' + zs + ' (' + dep + ')' : 'Département ' + dep };
 }
 function nettoyerAgregat_(type, d) {

@@ -191,6 +191,33 @@ const Bord = (function () {
     const evenements = () => FicheSchemas.REPORT.maladies.map(m => ({ nom: m.k, cas: etat.cas.filter(c => c.maladie === m.k) }))
       .concat(FicheSchemas.REPORT.deces.map(d => ({ nom: d.l, cas: etat.cas.filter(c => lignesDeces(c).indexOf(d.k) !== -1).map(c => Object.assign({}, c, { mort: true })) })))
       ;
+    // Niveau national : les 12 départements, avec un agrandissement du Littoral
+    function carteNationale(evt, cas) {
+      const cle = t => cleNom(String(t).toUpperCase().replace('ATAKORA', 'ATACORA').replace('KOUFFO', 'COUFFO'));
+      const n = {}; cas.forEach(c => { const d = GEO_BENIN.find(d => d.c.some(x => cleNom(x) === cleNom(c.commune))); if (d) n[cle(d.d)] = (n[cle(d.d)] || 0) + 1; });
+      const total = Object.values(n).reduce((s, v) => s + v, 0), max = Math.max(1, ...Object.values(n));
+      const teinte = v => v ? ['#fcbba1', '#fc9272', '#fb6a4a', '#de2d26'][Math.ceil(v * 4 / max) - 1] : '#fff';
+      const anneaux = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(p => p[0]);
+      const dessin = (f, x0, y1, k, ox, oy, nom) => {
+        const v = n[cle(f.properties.departement)] || 0, pts = anneaux(f).sort((a, b) => b.length - a.length);
+        const xy = p => [ox + (p[0] - x0) * k, oy + (y1 - p[1]) * k];
+        const c = [0, 1].map(i => { const l = pts[0].map(p => xy(p)[i]); return (Math.min(...l) + Math.max(...l)) / 2; });
+        return '<path d="' + pts.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('') + '" fill="' + teinte(v) + '" stroke="#333"/>'
+          + (nom ? '<text x="' + c[0] + '" y="' + c[1] + '" text-anchor="middle" font-size="12" stroke="#fff" stroke-width="3" paint-order="stroke">' + f.properties.departement + ' : ' + v + '</text>' : '');
+      };
+      const lit = etat.deps.features.find(f => f.properties.departement === 'LITTORAL');
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif">'
+        + etat.deps.features.map(f => dessin(f, 0.75, 12.42, 112, 40, 10, f !== lit)).join('')
+        + '<path d="M222 692L620 330M222 692L620 560" stroke="#999" fill="none"/><rect x="620" y="330" width="470" height="230" fill="none" stroke="#333"/>'
+        + dessin(lit, 2.359, 6.397, 3500, 637, 340, false)
+        + '<text x="855" y="590" text-anchor="middle" font-size="20" font-weight="bold">LITTORAL (Cotonou) : ' + (n[cle('LITTORAL')] || 0) + '</text>'
+        + '<text x="561" y="775" text-anchor="middle" font-size="17" font-weight="bold"></text></svg>';
+      const bloc = U.h('div');
+      bloc.innerHTML = svg;
+      bloc.querySelector('text:last-of-type').textContent = evt + ' — Bénin, année ' + etat.annee + ' (' + total + ' cas localisés sur ' + cas.length + ')';
+      bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
+      return bloc;
+    }
     function dessiner() {
       corps.innerHTML = '';
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
@@ -198,7 +225,7 @@ const Bord = (function () {
       if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
       if (!etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', 'Fond de carte absent (dossier assets/geo).')); return; }
       const evts = evenements().filter(x => !etat.maladie || x.nom === etat.maladie);
-      const blocs = evts.map(x => uneCarte(x.nom, x.cas));
+      const blocs = evts.map(x => role() === 'ADMIN' && !etat.lieu && etat.deps ? carteNationale(x.nom, x.cas) : uneCarte(x.nom, x.cas));
       let choisi = Math.max(0, evts.findIndex(x => x.cas.length));
       const montrer = () => blocs.forEach((b, i) => { b.hidden = i !== choisi; });
       const sel = h('select', { 'aria-label': 'Carte affichée', onchange: e => { choisi = +e.target.value; montrer(); } }, evts.map((x, i) => h('option', { value: i }, x.nom + ' (' + x.cas.length + ')')));
@@ -212,8 +239,9 @@ const Bord = (function () {
       etat.maladie = ''; dessiner();
     }
     zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon l’arrondissement de résidence du patient.')),
-      h('div.barre', choix, h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
+      h('div.barre', choix, h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, role() === 'ADMIN' ? 'Tout le Bénin' : 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
     try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); const c = await fetch('assets/geo/communes.geojson'); if (c.ok) etat.communes = await c.json(); } catch (e) { /* fichier non fourni */ }
+    try { const r = await fetch('assets/geo/departements.geojson'); if (r.ok) etat.deps = await r.json(); } catch (e) { /* carte de zone */ }
     await charger();
   }
 

@@ -13,7 +13,7 @@
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const ICONES = {
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
@@ -38,7 +38,7 @@
   // ---------------------------------------------------------------- Connexion
   // Lien d'un service : #/inscription/S-<id> (un lien par service). Il ouvre TOUJOURS la page de connexion de ce service,
   // même si quelqu'un est déjà connecté dans ce navigateur ; de là, on se connecte ou on crée son compte.
-  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+|[ZD]-[\w.=-]+)/) || [])[1] || '';
+  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+|[ZDF]-[\w.=-]+)/) || [])[1] || '';
   const autreLien = () => !!lienService() && !(session && session.user.ServiceId === lienService());
   async function ecranInscription() {
     const invitation = lienService();
@@ -76,8 +76,8 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
-      const niveau = /^[ZD]-/.test(invitation);
-      if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^(Ma fonction|Cachet du centre)/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
+      const niveau = /^[ZDF]-/.test(invitation);
+      if (niveau) { [...racine.querySelectorAll('label')].filter(l => (invitation[0] === 'F' ? /^Ma fonction/ : /^(Ma fonction|Cachet du centre)/).test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : ['Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
       btn.disabled = false;
@@ -104,7 +104,7 @@
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez le point focal ou l’administrateur.' : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
     if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
-      lieu.textContent = ''; lieu.append(...(/^[ZD]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
+      lieu.textContent = ''; lieu.append(...(/^[ZDF]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
       .catch(x => { lieu.className = 'alerte rouge'; lieu.textContent = x.message; });
   }
 
@@ -112,6 +112,7 @@
   function structure() {
     if (session.user.Role === 'ECRAN') return;
     const nav = dep() ? NAV_DEP : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/liens')) NAV_FOCAL.push(['#/liens', 'Liens des structures']);
     if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/affichage')) NAV_FOCAL.push(['#/affichage', 'Photos à afficher']);
     if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/agregat/flambees')) NAV_FOCAL.push(['#/agregat/flambees', 'Flambées']);
     const contenu = h('main.contenu', { id: 'contenu' });
@@ -167,7 +168,15 @@
   let numRoute = 0;
   // doux = redessin silencieux (données plus récentes) : la page reste affichée jusqu'à ce que la nouvelle soit prête
   const dep = () => session.user.Role === 'FOCAL' && session.user.Portee === 'DEPARTEMENT';
-  const NAV_DEP = ['Département', ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/investigations', 'Investigations'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  const NAV_DEP = ['Département', ['#/liens', 'Liens des zones'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/investigations', 'Investigations'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  async function mesLiens(zone) {
+    const h = U.h, r = await U.appel('mesLiens', {});
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Liens d’inscription'), h('p', r.titre))), h('div.carte', r.liens.map(x => {
+      const url = location.href.split('#')[0] + '#/inscription/' + x.lien;
+      return h('p', h('b', x.nom), ' ', x.lien ? h('button.btn.sec.petit', { type: 'button', onclick: () => navigator.clipboard.writeText(url).then(() => U.toast('Lien copié.'), () => U.toast(url)) }, 'Copier le lien') : h('span.muet', 'Ajoutez d’abord une formation sanitaire'));
+    })));
+  }
   async function lienEcran(zone) {
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('h1', 'Lien pour écran')));
@@ -214,7 +223,8 @@
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
-        if (page === 'zones') await Admin.zonesSanitaires(zone);
+        if (page === 'liens') await mesLiens(zone);
+        else if (page === 'zones') await Admin.zonesSanitaires(zone);
         if (page === 'comptes') await Admin.comptes(zone);
         if (page === 'synthese') await Admin.synthese(zone);
         if (page === 'affichage') await Ecran.reglages(zone);
