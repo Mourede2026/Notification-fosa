@@ -1097,7 +1097,7 @@ function carte_(a, p) {
       for (let i = 0; i < n; i++) cas.push(Object.assign({ maladie: k, mort: i < m, confirme: i >= m && i < m + c }, lieu));
     });
   });
-  return { ok: true, cas: cas, style: style_(), zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
+  return { ok: true, cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -1475,7 +1475,7 @@ function courbe_(a, p) {
   });
   const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
   const communes = Array.from(new Set((fs ? [fs] : a.raw.Role === 'ADMIN' || a.terr ? lf.filter(x => String(x.Actif) === 'Oui') : [a.fs]).map(x => x.Commune).filter(Boolean))).sort();
-  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes };
+  const lieu = { zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes, departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '' };
   return { ok: true, lieu: lieu, deces: deces, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 

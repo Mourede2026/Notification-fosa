@@ -142,9 +142,13 @@ const Bord = (function () {
     if (c.deces !== 'autre' || c.age === undefined) return [];
     return age !== null && age < 1 ? ['infantile', 'infantoJuvenile'] : age !== null && age < 5 ? ['infantoJuvenile'] : ['plus5'];
   };
+  const cleDep = t => cleNom(t).replace('atakora', 'atacora').replace('kouffo', 'couffo');
+  const DEPS = { alibori: 'de l’Alibori', atacora: 'de l’Atacora', atlantique: 'de l’Atlantique', borgou: 'du Borgou', collines: 'des Collines', couffo: 'du Couffo', donga: 'de la Donga', littoral: 'du Littoral', mono: 'du Mono', oueme: 'de l’Ouémé', plateau: 'du Plateau', zou: 'du Zou' };
+  const nomDep = d => 'le département ' + (DEPS[cleDep(d)] || 'de ' + d);
+  const piedDep = d => 'Surveillance épidémiologique — Département ' + (DEPS[cleDep(d)] || d).replace(/^(du|des|de la|de l’|de) ?/, '');
   function titreCourbe(sr, nb, lieu, annee, courante) {
     const communes = lieu.communes || Object.keys(APP.ARRONDISSEMENTS), noms = communes.map(de);
-    const ou = lieu.centre ? 'dans la commune ' + de(lieu.commune) + ' (' + lieu.centre + ')'
+    const ou = lieu.departement ? 'dans ' + nomDep(lieu.departement) : lieu.centre ? 'dans la commune ' + de(lieu.commune) + ' (' + lieu.centre + ')'
       : !noms.length || noms.length > 6 ? 'dans la zone sanitaire ' + (lieu.zone || '')
       : noms.length === 1 ? 'dans la commune ' + noms[0] : 'dans les communes ' + noms.slice(0, -1).join(', ') + ' et ' + noms[noms.length - 1];
     return 'Répartition ' + (sr.phrase || 'des cas ' + de(sr.maladie)) + ' ' + ou + ', de la semaine 1 à la semaine ' + (courante || nb) + ' de l’année ' + annee;
@@ -152,6 +156,7 @@ const Bord = (function () {
 
   async function carte(zone) {
     const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '' };
+    let territoire = {};
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
     const liste = [].concat(...Object.keys(APP.ARRONDISSEMENTS).map(c => APP.ARRONDISSEMENTS[c].map(a => ({ commune: c, nom: a }))));
     const POLICE = "'Arial Narrow', 'Roboto Condensed', Arial, sans-serif";
@@ -297,14 +302,63 @@ const Bord = (function () {
       bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
       return bloc;
     }
+    // Compte département : une carte par commune ; elle s'étend aux communes extérieures d'où viennent des cas
+    function carteDepartement(evt, cas) {
+      const st = etat.style, dep = GEO_BENIN.find(d => cleDep(d.d) === cleDep(etat.dep));
+      const du = dep ? dep.c.map(cleNom) : [], par = {};
+      cas.forEach(c => { const k = cleNom(c.commune); if (k) (par[k] = par[k] || []).push(c); });
+      const tout = etat.benin.features.map(f => ({ f, nom: f.properties.shapeName || f.properties.commune, r: (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(p => p[0]) })).map(x => Object.assign(x, { k: cleNom(x.nom) }));
+      const utiles = tout.filter(x => du.indexOf(x.k) !== -1 || par[x.k]);
+      if (!utiles.length) return h('div.alerte.rouge', 'Communes du département introuvables dans le fond de carte.');
+      const pts = [].concat(...utiles.map(x => [].concat(...x.r))), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), k = Math.min(840 / (Math.max(...xs) - x0), 660 / (y1 - Math.min(...ys)));
+      const xy = p => [30 + (p[0] - x0) * k, 30 + (y1 - p[1]) * k];
+      const max = Math.max(1, ...utiles.map(x => (par[x.k] || []).length)), pas = Math.ceil(max / 4);
+      const classes = st.classes.length ? st.classes : TEINTES.map((t, i) => ({ couleur: t, min: i ? (i - 1) * pas + 1 : 0, max: i * pas }));
+      const mortel = FicheSchemas.REPORT.deces.some(d => d.l === evt && d.k !== 'nearMiss');
+      const txt = (x, y, t, o) => '<text x="' + x + '" y="' + y + '" ' + (o || 'font-size="13"') + '>' + String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text>';
+      let fond = '', noms = '';
+      tout.forEach(x => {
+        const n = (par[x.k] || []).length, ici = du.indexOf(x.k) !== -1, c = classes.find(c => n >= c.min && (c.max === '' || n <= c.max));
+        fond += '<path d="' + x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('') + '" fill="' + (ici || n ? (st.mode !== 'points' && c ? c.couleur : '#fff') : '#eee') + '" stroke="' + (ici ? '#000' : '#999') + '" stroke-width="' + (ici ? 1.6 : .8) + '"/>';
+        if (!ici && !n) return;
+        const r = x.r.slice().sort((a, b) => b.length - a.length)[0].map(xy), m = [0, 1].map(i => (Math.min(...r.map(p => p[i])) + Math.max(...r.map(p => p[i]))) / 2);
+        if (etat.nomsCom) noms += txt(m[0], m[1], x.nom + (n ? ' (' + n + ')' : ''), 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
+        const points = [];
+        ['deces', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
+        const col = Math.ceil(Math.sqrt(points.length));
+        points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 10) + '" cy="' + (m[1] + 13 + Math.floor(i / col) * 10) + '" r="4.5" fill="' + (mortel ? st.suspect : st[t]) + '" stroke="#000" stroke-width=".5"/>'; });
+      });
+      let y = 80, leg = txt(920, y, 'Nombre de cas', 'font-size="14" font-weight="bold"');
+      if (st.mode !== 'points') classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; leg += '<rect x="920" y="' + (y - 12) + '" width="20" height="14" fill="' + c.couleur + '" stroke="#555"/>' + txt(948, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? c.min : c.min + ' – ' + c.max); });
+      y += 30; leg += txt(920, y, '1 point = ' + st.valeurPoint + ' cas', 'font-size="13" font-weight="bold"');
+      (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + st[t] + '" stroke="#000"/>' + txt(948, y, lib); });
+      const connues = tout.map(x => x.k), perdus = cas.filter(c => connues.indexOf(cleNom(c.commune)) === -1).length;
+      const hors = utiles.some(x => du.indexOf(x.k) === -1);
+      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
+      const titres = couper('Répartition ' + (evt === 'Tous les événements' ? 'des cas' : '— ' + evt + ' —') + ' dans ' + nomDep(etat.dep) + (hors ? ' (y compris cas résidant hors du département)' : '') + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, 1060, 18);
+      const bloc = U.h('div');
+      bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + noms + '</svg>' + leg
+        + titres.map((t, i) => txt(561, 735 + i * 22, t, 'text-anchor="middle" font-size="18" font-weight="bold"')).join('')
+        + txt(1100, 788, piedDep(etat.dep) + (perdus ? ' · ' + perdus + ' cas sans commune reconnue' : ''), 'text-anchor="end" font-size="10"') + '</svg>';
+      bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
+      return bloc;
+    }
+    async function fondBenin() {
+      for (const url of ['assets/geo/communes-benin.geojson', 'https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/BEN/ADM2/geoBoundaries-BEN-ADM2_simplified.geojson']) {
+        try { const r = await fetch(url); if (r.ok) return await r.json(); } catch (e) { /* source suivante */ }
+      }
+      return null;
+    }
     function dessiner() {
       corps.innerHTML = '';
+      if (etat.dep) territoire.hidden = true;
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
-      corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom')));
+      corps.appendChild(h('div', etat.dep ? null : coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom')));
       if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
-      if (!etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', 'Fond de carte absent (dossier assets/geo).')); return; }
+      if (etat.dep ? !etat.benin : !etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', etat.dep ? 'Fond des communes indisponible : vérifiez la connexion ou placez communes-benin.geojson dans assets/geo.' : 'Fond de carte absent (dossier assets/geo).')); return; }
       const evts = evenements().filter(x => !etat.maladie || x.nom === etat.maladie);
-      const blocs = evts.map(x => role() === 'ADMIN' && !etat.lieu && etat.deps ? carteNationale(x.nom, x.cas) : uneCarte(x.nom, x.cas));
+      const blocs = evts.map(x => etat.dep ? carteDepartement(x.nom, x.cas) : role() === 'ADMIN' && !etat.lieu && etat.deps ? carteNationale(x.nom, x.cas) : uneCarte(x.nom, x.cas));
       let choisi = Math.max(0, evts.findIndex(x => x.cas.length));
       const montrer = () => blocs.forEach((b, i) => { b.hidden = i !== choisi; });
       const sel = h('select', { 'aria-label': 'Carte affichée', onchange: e => { choisi = +e.target.value; montrer(); } }, evts.map((x, i) => h('option', { value: i }, x.nom + ' (' + x.cas.length + ')')));
@@ -312,13 +366,13 @@ const Bord = (function () {
       corps.append(h('div.barre', sel, h('button.btn.sec.petit', { onclick: () => sortir(blocs.filter(b => b.source).map(b => b.source()), 'Cartes_' + etat.annee) }, 'Imprimer toutes (une par page)')), ...blocs);
     }
     async function charger() {
-      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.dep = rep.departement || ''; if (etat.dep && !etat.benin) etat.benin = await fondBenin(); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Tous les événements'));
       evenements().forEach(x => choix.appendChild(h('option', { value: x.nom }, x.nom)));
       etat.maladie = ''; dessiner();
     }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon l’arrondissement de résidence du patient.')),
-      h('div.barre', choix, h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, role() === 'ADMIN' ? 'Tout le Bénin' : 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
+    zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon le lieu de résidence du patient.')),
+      h('div.barre', choix, territoire = h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, role() === 'ADMIN' ? 'Tout le Bénin' : 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
     try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); const c = await fetch('assets/geo/communes.geojson'); if (c.ok) etat.communes = await c.json(); } catch (e) { /* fichier non fourni */ }
     try { const r = await fetch('assets/geo/departements.geojson'); if (r.ok) etat.deps = await r.json(); } catch (e) { /* carte de zone */ }
     await charger();
@@ -436,7 +490,7 @@ const Bord = (function () {
     const milieu = (bas + haut) / 2;
     return '<rect x="10" y="8" width="' + (W - 20) + '" height="' + 28 * k + '" fill="#d9d9d9" stroke="#000" stroke-width="2"/>' +
       '<text x="' + W / 2 + '" y="' + (8 + 20 * k) + '" font-size="' + 18 * k + '" font-weight="bold" text-anchor="middle">COURBE DE NOTIFICATION HEBDOMADAIRE DES MPE</text>' +
-      champ(12, 8 + 50 * k, 'ZONE SANITAIRE', lieu.zone, 13) + '<text x="' + W / 2 + '" y="' + (8 + 50 * k) + '" font-size="' + 13 * k + '" text-anchor="middle">(Histogramme)</text>' + champ(W - 12, 8 + 50 * k, 'ANNÉE', annee, 13, 'text-anchor="end"') +
+      champ(12, 8 + 50 * k, lieu.departement ? 'DÉPARTEMENT' : 'ZONE SANITAIRE', lieu.departement || lieu.zone, 13) + '<text x="' + W / 2 + '" y="' + (8 + 50 * k) + '" font-size="' + 13 * k + '" text-anchor="middle">(Histogramme)</text>' + champ(W - 12, 8 + 50 * k, 'ANNÉE', annee, 13, 'text-anchor="end"') +
       champ(12, 8 + 75 * k, 'Commune', commune, 13) + champ(W * .37, 8 + 75 * k, 'Formation sanitaire', lieu.centre || 'Toutes', 13) +
       champ(W - 12, 8 + 75 * k, FicheSchemas.REPORT.maladies.some(m => m.k === sr.maladie) ? 'Maladie' : 'Événement', sr.maladie, 16, 'text-anchor="end"') +
       '<text transform="translate(' + 16 * k + ' ' + milieu + ') rotate(-90)" font-size="' + 13 * k + '" text-anchor="middle">Nombre de cas</text>' +
@@ -464,7 +518,7 @@ const Bord = (function () {
     let x = 120; s += txt(30, bas + 58, 'Légende :', 13, gras);
     (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
     couper(titreCourbe(sr, nb, lieu, annee, courante), 1060, 19).forEach((t, i) => { s += txt(560, bas + 108 + i * 24, t, 19, milieu); });
-    return s + txt(1090, H - 8, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
+    return s + txt(1090, H - 8, lieu.departement ? piedDep(lieu.departement) : (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
   }
   // La même courbe, dessinée à la forme de l'écran avec de grands caractères (affichage en boucle)
   function histogrammeEcran(sr, nb, st, lieu, annee, courante, f) {
@@ -490,7 +544,7 @@ const Bord = (function () {
     let x = 20; (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 48) + '" width="22" height="22" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 30, bas + 66, t, 21, gras); x += 160; });
     const titres = couper(titreCourbe(sr, nb, lieu, annee, courante), W - 60, 27);
     titres.forEach((t, i) => { s += txt(W / 2, H - 40 - (titres.length - 1 - i) * 33, t, 27, milieu); });
-    return s + txt(W - 20, H - 8, (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 14, 'text-anchor="end"') + '</svg>';
+    return s + txt(W - 20, H - 8, lieu.departement ? piedDep(lieu.departement) : (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 14, 'text-anchor="end"') + '</svg>';
   }
   // Une seule courbe ou carte par feuille A4 paysage, en pleine page
   function imprimer(svgs) {
