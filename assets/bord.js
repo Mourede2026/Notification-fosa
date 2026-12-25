@@ -155,7 +155,7 @@ const Bord = (function () {
   }
 
   async function carte(zone) {
-    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '', routes1: false, routes2: false, eau: false, itineraire: true, siege: null, reseaux: {}, attente: {} };
+    const etat = { annee: U.semaineEpi(U.today()).annee, maladie: '', cas: [], geo: null, style: null, nomsArr: true, nomsCom: true, zone: '', lieu: '', routes1: false, routes2: false, eau: false, points: false, itineraire: true, siege: null, reseaux: {}, attente: {} };
     // Routes et cours d'eau (OpenStreetMap) : fichier local, sinon copie gardée sur l'appareil, sinon téléchargement
     const RESEAUX = { routes1: { lib: 'Routes principales', fichier: 'routes-principales', q: 'way["highway"~"^(motorway|trunk|primary)$"]', couleur: '#b35900', ep: 2.2 },
       routes2: { lib: 'Routes secondaires', fichier: 'routes-secondaires', q: 'way["highway"~"^(secondary|tertiary)$"]', couleur: '#7a7a7a', ep: 1.1 },
@@ -205,6 +205,13 @@ const Bord = (function () {
     }
     const legendeReseaux = (x, y) => actifs().map((k, i) => '<line x1="' + x + '" x2="' + (x + 22) + '" y1="' + (y + i * 18) + '" y2="' + (y + i * 18) + '" stroke="' + RESEAUX[k].couleur + '" stroke-width="' + RESEAUX[k].ep * 1.5 + '"/><text x="' + (x + 28) + '" y="' + (y + i * 18 + 4) + '" font-size="12">' + RESEAUX[k].lib + '</text>').join('') + (actifs().length ? '<text x="' + x + '" y="' + (y + actifs().length * 18 + 4) + '" font-size="9" fill="#555">© contributeurs OpenStreetMap</text>' : '');
     const siegeEcran = (arrs, xy) => { const s = etat.siege, o = s && arrs.find(o => o.com === cleNom(s.commune) && cleNom(o.nom) === cleNom(s.arrondissement)); return o ? xy(o.m) : null; };
+    const VOISINS = [['TOGO', 1.15, 8.3], ['TOGO', 1.45, 6.7], ['TOGO', .6, 10.4], ['NIGERIA', 3.35, 8.6], ['NIGERIA', 3.2, 6.8], ['NIGERIA', 4.15, 10.4], ['NIGER', 3.6, 12.2], ['BURKINA FASO', 1.25, 11.65], ['OCÉAN ATLANTIQUE', 2.15, 6.12]];
+    const texteSVG = (x, y, t, o) => '<text x="' + x + '" y="' + y + '" text-anchor="middle" stroke="#fff" stroke-width="2.5" paint-order="stroke" ' + o + '>' + String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text>';
+    const paysSVG = (xy, x0, y0, x1, y1) => VOISINS.map(([n, lon, lat]) => { const [x, y] = xy([lon, lat]), m = n.length * 5; return x > x0 + m && x < x1 - m && y > y0 + 12 && y < y1 - 4 ? texteSVG(x, y, n, 'font-size="14" font-weight="bold" letter-spacing="2" fill="' + (n[0] === 'O' ? '#1f6fd6' : '#555') + '"') : ''; }).join('');
+    // Nom d'une commune limitrophe, placé sur sa partie visible
+    const nomVoisin = (anneau, xy, x0, y0, x1, y1, nom) => { const dans = p => p[0] > x0 + 25 && p[0] < x1 - 25 && p[1] > y0 + 10 && p[1] < y1 - 5; let p = xy(milieuDe(anneau)); if (!dans(p)) { const v = anneau.map(xy).filter(dans); if (v.length < 3) return ''; p = [0, 1].map(i => v.reduce((s, q) => s + q[i], 0) / v.length); } return texteSVG(p[0], p[1], nom, 'font-size="10" fill="#666"'); };
+    const nordSVG = (x, y) => '<path d="M' + x + ' ' + y + 'l12 34l-12 -9l-12 9z" fill="#000"/>' + texteSVG(x, y + 52, 'N', 'font-size="16" font-weight="bold"');
+    const echelleSVG = (x, y, parKm, maxi) => { const km = [200, 100, 50, 20, 10, 5, 2, 1].find(v => v * parKm <= maxi) || 1, L = km * parKm; return [0, 1].map(i => '<rect x="' + (x + i * L / 2) + '" y="' + y + '" width="' + L / 2 + '" height="7" fill="' + (i ? '#fff' : '#000') + '" stroke="#000"/>').join('') + [0, km / 2, km].map((v, i) => texteSVG(x + i * L / 2, y - 5, v + (i === 2 ? ' km' : ''), 'font-size="11"')).join(''); };
     const ajouterSVG = (parent, texte) => { if (texte) new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + texte + '</svg>', 'image/svg+xml').documentElement.childNodes.forEach(n => parent.appendChild(document.importNode(n, true))); };
     let territoire = {};
     const corps = h('div'), choix = h('select', { 'aria-label': 'Affection', onchange: e => { etat.maladie = e.target.value; dessiner(); } });
@@ -227,7 +234,7 @@ const Bord = (function () {
       const fs = etat.geo.features.map(f => ({ f, z: noms[cleNom(f.properties.shapeName || f.properties.adm3_name || f.properties.ADM3_FR)] })).filter(x => { if (!x.z) return false; const p = points(x.f)[0][0][0]; return p[0] > 1.5 && p[0] < 2.4 && p[1] > 6.8 && p[1] < 7.8; });
       if (!fs.length) return h('div.alerte.rouge', 'Aucun arrondissement de la zone trouvé dans ce fichier.');
       const tous = [].concat(...fs.map(x => [].concat(...points(x.f).map(p => p[0])))), xs = tous.map(p => p[0]), ys = tous.map(p => p[1]);
-      const x0 = Math.min(...xs), y1 = Math.max(...ys), T = format ? 12 : 30, zoneL = format ? LARG - 320 : 870, zoneH = format ? HAUT - T - 108 : 670, k = Math.min(zoneL / (Math.max(...xs) - x0), zoneH / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k;
+      const x0 = Math.min(...xs), y1 = Math.max(...ys), T = format ? 12 : 30, zoneL = format ? LARG - 320 : 870, zoneH = format ? HAUT - T - 108 : 670, k = .84 * Math.min(zoneL / (Math.max(...xs) - x0), zoneH / (y1 - Math.min(...ys))), H = (y1 - Math.min(...ys)) * k;
       const W = (Math.max(...xs) - x0) * k;
       const svg = document.createElementNS(NS, 'svg');
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
@@ -242,6 +249,13 @@ const Bord = (function () {
       const g = creer('g', { transform: 'translate(' + ((format ? 10 : 30) + (zoneL - W) / 2) + ',' + (T + (zoneH - H) / 2) + ')' });
       const pos = p => ((p[0] - x0) * k).toFixed(1) + ' ' + ((y1 - p[1]) * k).toFixed(1);
       const chemin = f => points(f).map(poly => poly.map(r => 'M' + r.map(pos).join('L') + 'Z').join('')).join('');
+      if (etat.benin) {
+        const xy = p => [(p[0] - x0) * k, (y1 - p[1]) * k], gx = -(zoneL - W) / 2, gy = -(zoneH - H) / 2, gx1 = gx + zoneL, gy1 = gy + zoneH, ici = choisis.map(z => cleNom(z.commune));
+        let fondV = '', nomsV = '';
+        etat.benin.features.forEach(f => { const nom = f.properties.shapeName || f.properties.commune; fondV += '<path d="' + chemin(f) + '" fill="#f1f1f1" stroke="#999" stroke-width=".8"/>'; if (ici.indexOf(cleNom(nom)) === -1) nomsV += nomVoisin(points(f).map(p => p[0]).sort((a, b) => b.length - a.length)[0], xy, gx, gy, gx1, gy1, nom); });
+        const id = 'cadre' + (++numDecoupe) + '_' + Date.now();
+        ajouterSVG(g, '<clipPath id="' + id + '"><rect x="' + gx + '" y="' + gy + '" width="' + zoneL + '" height="' + zoneH + '"/></clipPath><g clip-path="url(#' + id + ')">' + fondV + nomsV + paysSVG(xy, gx, gy, gx1, gy1) + '</g>');
+      }
       fs.forEach(x => creer('path', { d: chemin(x.f), fill: x.z.couleur, stroke: '#555', 'stroke-width': .7, 'fill-rule': 'evenodd' }, undefined, g));
       if (!niveau) etat.communes.features.forEach(f => creer('path', { d: chemin(f), fill: 'none', stroke: '#000', 'stroke-width': 3, 'stroke-linejoin': 'round' }, undefined, g));
       const ecran = p => [(p[0] - x0) * k, (y1 - p[1]) * k];
@@ -267,7 +281,8 @@ const Bord = (function () {
       let places = fs.reduce((s, x) => s + x.z.n, 0);
       Object.keys(APP.ARRONDISSEMENTS).forEach(nc => { const l = cas.filter(k => !connus.has(k) && cleNom(k.commune) === cleNom(nc)), o = centres.filter(o => o.x.z.commune === nc);
         if (l.length && o.length) { places += l.length; aPlacer.push({ l, c: [0, 1].map(i => o.reduce((s, q) => s + q.c[i], 0) / o.length + (i ? 25 : 0)) }); } });
-      aPlacer.forEach(({ l: cs, c }) => {
+      const voirPoints = etat.points || st.mode === 'points';
+      if (voirPoints) aPlacer.forEach(({ l: cs, c }) => {
         const l = [];
         ['deces', 'confirme', 'suspect'].forEach(t => { for (let i = 0; i < Math.ceil(cs.filter(k => type(k) === t).length / st.valeurPoint); i++) l.push(t); });
         const n = Math.ceil(Math.sqrt(l.length));
@@ -288,12 +303,13 @@ const Bord = (function () {
         classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; ajoute('rect', { x: X, y: y - 12, width: 20, height: 14, fill: c.couleur, stroke: '#555' }); ecrire(X + 28, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? String(c.min) : c.min + ' – ' + c.max); });
         y += 30;
       }
-      {
+      if (voirPoints) {
         ecrire(X, y, '1 point = ' + st.valeurPoint + ' cas', { 'font-weight': 'bold' });
         (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; ajoute('circle', { cx: X + 8, cy: y - 4, r: 5, fill: st[t], stroke: '#000' }); ecrire(X + 28, y, lib); });
         y += 30;
       }
-      ecrire(X, y, places + ' cas placé(s) sur ' + cas.length, { 'font-size': 12 });
+      const sans = cas.length - zones.reduce((t, z) => t + z.n, 0);
+      if (sans && !voirPoints) ecrire(X, y, sans + ' cas sans arrondissement précisé', { 'font-size': 11 });
       ajouterSVG(cote, legendeReseaux(X, y + 24));
       // Échelle de distance
       const parKm = k / (111.32 * Math.cos(y1 * Math.PI / 180)), km = [50, 20, 10, 5, 2, 1].find(v => v * parKm <= (format ? 230 : 160)) || 1, L = km * parKm / (format ? 1.45 : 1), ye = format ? T + (HAUT - 130 - T) / 1.45 : 690;
@@ -332,6 +348,24 @@ const Bord = (function () {
     const evenements = () => FicheSchemas.REPORT.maladies.map(m => ({ nom: m.k, cas: etat.cas.filter(c => c.maladie === m.k) }))
       .concat(FicheSchemas.REPORT.deces.map(d => ({ nom: d.l, cas: etat.cas.filter(c => lignesDeces(c).indexOf(d.k) !== -1).map(c => Object.assign({}, c, { mort: true })) })))
       ;
+    // Encadré d'agrandissement du Littoral, relié à son emplacement sur la carte du pays
+    function zoomLittoral(P, lit, total, teinte) {
+      const anneaux = f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(p => p[0]);
+      const pts = [].concat(...anneaux(lit)), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const o = Math.min(...xs), e = Math.max(...xs), bas = Math.min(...ys), ht = Math.max(...ys), k = Math.min(380 / (e - o), 190 / (ht - bas));
+      const Z = p => [845 + (p[0] - (o + e) / 2) * k, 440 - (p[1] - (bas + ht) / 2) * k];
+      const d = (f, xy) => anneaux(f).map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('');
+      const [rx0, ry0] = P([o, ht]), [rx1, ry1] = P([e, bas]), id = 'zoom' + (++numDecoupe) + '_' + Date.now();
+      let t = '<path d="M' + (rx1 + 3) + ' ' + (ry0 - 3) + 'L600 290M' + (rx1 + 3) + ' ' + (ry1 + 3) + 'L600 590" stroke="#333" stroke-width=".8" stroke-dasharray="5 3" fill="none"/>'
+        + '<rect x="' + (rx0 - 3) + '" y="' + (ry0 - 3) + '" width="' + (rx1 - rx0 + 6) + '" height="' + (ry1 - ry0 + 6) + '" fill="none" stroke="#000" stroke-width="1.5"/>'
+        + '<clipPath id="' + id + '"><rect x="600" y="290" width="490" height="300"/></clipPath><g clip-path="url(#' + id + ')"><rect x="600" y="290" width="490" height="300" fill="#d6ebf8"/>';
+      etat.deps.features.filter(f => f !== lit).forEach(f => { t += '<path d="' + d(f, Z) + '" fill="#efefef" stroke="#777"/>'; });
+      t += '<path d="' + d(lit, Z) + '" fill="' + teinte(total) + '" stroke="#000" stroke-width="1.6"/>';
+      etat.deps.features.forEach(f => { const nom = f.properties.departement; if (nom === 'ATLANTIQUE' || nom === 'OUEME') t += texteSVG(nom === 'OUEME' ? 1040 : 660, 335, nom, 'font-size="12" fill="#555"'); });
+      return t + texteSVG(845, 445, 'COTONOU', 'font-size="16" font-weight="bold"') + texteSVG(845, 575, 'OCÉAN ATLANTIQUE', 'font-size="12" letter-spacing="2" fill="#1f6fd6"')
+        + echelleSVG(615, 575, k / (111.32 * Math.cos(6.4 * Math.PI / 180)), 100) + '</g><rect x="600" y="290" width="490" height="300" fill="none" stroke="#000" stroke-width="1.5"/>'
+        + texteSVG(845, 280, 'Zoom sur le département du Littoral', 'font-size="15" font-weight="bold"');
+    }
     // Niveau national : les 12 départements, avec un agrandissement du Littoral
     function carteNationale(evt, cas) {
       const cle = t => cleNom(String(t).toUpperCase().replace('ATAKORA', 'ATACORA').replace('KOUFFO', 'COUFFO'));
@@ -344,19 +378,20 @@ const Bord = (function () {
         const xy = p => [ox + (p[0] - x0) * k, oy + (y1 - p[1]) * k];
         const c = [0, 1].map(i => { const l = pts[0].map(p => xy(p)[i]); return (Math.min(...l) + Math.max(...l)) / 2; });
         return '<path d="' + pts.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('') + '" fill="' + teinte(v) + '" stroke="#333"/>'
-          + (nom ? '<text x="' + c[0] + '" y="' + c[1] + '" text-anchor="middle" font-size="12" stroke="#fff" stroke-width="3" paint-order="stroke">' + f.properties.departement + ' : ' + v + '</text>' : '');
+          + (nom ? '<text x="' + c[0] + '" y="' + c[1] + '" text-anchor="middle" font-size="12" stroke="#fff" stroke-width="3" paint-order="stroke">' + f.properties.departement + '</text>' : '');
       };
       const lit = etat.deps.features.find(f => f.properties.departement === 'LITTORAL');
+      const P = p => [40 + (p[0] - .75) * 112, 10 + (12.42 - p[1]) * 112];
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif">'
         + etat.deps.features.map(f => dessin(f, 0.75, 12.42, 112, 40, 10, f !== lit)).join('')
         + reseauxSVG(p => [40 + (p[0] - .75) * 112, 10 + (12.42 - p[1]) * 112], etat.deps.features.map(f => anneaux(f).map(r => 'M' + r.map(p => (40 + (p[0] - .75) * 112) + ' ' + (10 + (12.42 - p[1]) * 112)).join('L') + 'Z').join('')).join(''), etat.deps.features.filter(f => n[cle(f.properties.departement)]).map(f => { const r = anneaux(f).sort((a, b) => b.length - a.length)[0]; return [40 + (milieuDe(r)[0] - .75) * 112, 10 + (12.42 - milieuDe(r)[1]) * 112]; }), null) + legendeReseaux(620, 80)
-        + '<path d="M222 692L620 330M222 692L620 560" stroke="#999" fill="none"/><rect x="620" y="330" width="470" height="230" fill="none" stroke="#333"/>'
-        + dessin(lit, 2.359, 6.397, 3500, 637, 340, false)
-        + '<text x="855" y="590" text-anchor="middle" font-size="20" font-weight="bold">LITTORAL (Cotonou) : ' + (n[cle('LITTORAL')] || 0) + '</text>'
-        + '<text x="561" y="775" text-anchor="middle" font-size="17" font-weight="bold"></text></svg>';
+        + paysSVG(P, 0, 0, 600, 760) + nordSVG(1060, 30) + echelleSVG(430, 735, 112 / (111.32 * Math.cos(9 * Math.PI / 180)), 130)
+        + '<text x="430" y="600" font-size="13" font-weight="bold">Nombre de cas</text>' + [0, 1, 2, 3, 4].map(i => { const de0 = Math.floor((i - 1) * max / 4) + 1, a0 = Math.floor(i * max / 4); return i && a0 < de0 ? '' : '<rect x="' + (430 + i * 75) + '" y="610" width="20" height="14" fill="' + teinte(i ? a0 : 0) + '" stroke="#555"/><text x="' + (454 + i * 75) + '" y="622" font-size="12">' + (!i ? '0' : de0 === a0 ? a0 : de0 + '–' + a0) + '</text>'; }).join('')
+        + zoomLittoral(P, lit, n[cle('LITTORAL')] || 0, teinte)
+        + '<text data-titre="1" x="561" y="775" text-anchor="middle" font-size="17" font-weight="bold"></text></svg>';
       const bloc = U.h('div');
       bloc.innerHTML = svg;
-      bloc.querySelector('text:last-of-type').textContent = 'Répartition ' + quoiDe(evt) + ' enregistrés au Bénin, année ' + etat.annee + ' (' + total + ' cas localisés sur ' + cas.length + ')';
+      bloc.querySelector('[data-titre]').textContent = 'Répartition ' + quoiDe(evt) + ' enregistrés au Bénin, année ' + etat.annee + ' (' + total + ' cas localisés sur ' + cas.length + ')';
       bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
       return bloc;
     }
@@ -381,7 +416,7 @@ const Bord = (function () {
       const mortel = FicheSchemas.REPORT.deces.some(d => d.l === evt && d.k !== 'nearMiss');
       const txt = (x, y, t, o) => '<text x="' + x + '" y="' + y + '" ' + (o || 'font-size="13"') + '>' + String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</text>';
       let fond = '', noms = '', contours = '', titresCom = '';
-      const lieux = [];
+      const lieux = []; let sansArr = 0;
       tout.forEach(x => {
         const n = (par[x.k] || []).length, ici = du.indexOf(x.k) !== -1, c = classes.find(c => n >= c.min && (c.max === '' || n <= c.max));
         const siens = arrs.filter(o => o.com === x.k);
@@ -389,6 +424,7 @@ const Bord = (function () {
         const teinte = v => { const c = classes.find(c => v >= c.min && (c.max === '' || v <= c.max)); return st.mode !== 'points' && c ? c.couleur : '#fff'; };
         const semer = (liste, m) => {
           if (liste.length) lieux.push(m);
+          if (!(etat.points || st.mode === 'points')) return;
           const points = [];
           ['deces', 'confirme', 'suspect'].forEach(t => { const q = liste.filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
           const col = Math.ceil(Math.sqrt(points.length));
@@ -404,30 +440,33 @@ const Bord = (function () {
           contours += '<path d="' + trace(x.r) + '" fill="none" stroke="#000" stroke-width="' + (ici ? 2.6 : 1.8) + '" stroke-linejoin="round"/>';
           if (!ici && !n) return;
           const g = x.r.slice().sort((a, b) => b.length - a.length)[0].map(xy), h2 = Math.min(...g.map(p => p[1])), c0 = (Math.min(...g.map(p => p[0])) + Math.max(...g.map(p => p[0]))) / 2;
-          if (etat.nomsCom) titresCom += txt(c0, h2 + 14, x.nom.toUpperCase() + (n ? ' (' + n + ')' : ''), 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
+          if (etat.nomsCom) titresCom += txt(c0, h2 + 14, x.nom.toUpperCase(), 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
           const reste = (par[x.k] || []).filter(c => !siens.some(o => o.nom && norme(o.nom) === norme(c.arrondissement)));
+          sansArr += reste.length;
           semer(reste, [c0, (h2 + Math.max(...g.map(p => p[1]))) / 2]);
           return;
         }
         fond += '<path d="' + x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('') + '" fill="' + (ici || n ? (st.mode !== 'points' && c ? c.couleur : '#fff') : '#eee') + '" stroke="' + (ici ? '#000' : '#999') + '" stroke-width="' + (ici ? 1.6 : .8) + '"/>';
-        if (!ici && !n) return;
+        if (!ici && !n) { titresCom += nomVoisin(x.r.slice().sort((a, b) => b.length - a.length)[0], xy, 0, 0, 900, 715, x.nom); return; }
         const r = x.r.slice().sort((a, b) => b.length - a.length)[0].map(xy), m = [0, 1].map(i => (Math.min(...r.map(p => p[i])) + Math.max(...r.map(p => p[i]))) / 2);
         if (n) lieux.push(m);
-        if (etat.nomsCom) noms += txt(m[0], m[1], x.nom + (n ? ' (' + n + ')' : ''), 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
+        if (etat.nomsCom) noms += txt(m[0], m[1], x.nom, 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
         const points = [];
-        ['deces', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
+        if (etat.points || st.mode === 'points') ['deces', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
         const col = Math.ceil(Math.sqrt(points.length));
         points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 10) + '" cy="' + (m[1] + 13 + Math.floor(i / col) * 10) + '" r="4.5" fill="' + (mortel ? st.suspect : st[t]) + '" stroke="#000" stroke-width=".5"/>'; });
       });
       let y = 80, leg = txt(920, y, 'Nombre de cas', 'font-size="14" font-weight="bold"');
       if (st.mode !== 'points') classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; leg += '<rect x="920" y="' + (y - 12) + '" width="20" height="14" fill="' + c.couleur + '" stroke="#555"/>' + txt(948, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? c.min : c.min + ' – ' + c.max); });
-      y += 30; leg += txt(920, y, '1 point = ' + st.valeurPoint + ' cas', 'font-size="13" font-weight="bold"');
-      (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + st[t] + '" stroke="#000"/>' + txt(948, y, lib); });
+      y += 30;
+      if (etat.points || st.mode === 'points') { leg += txt(920, y, '1 point = ' + st.valeurPoint + ' cas', 'font-size="13" font-weight="bold"');
+      (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + st[t] + '" stroke="#000"/>' + txt(948, y, lib); }); }
+      else if (sansArr) leg += txt(920, y, sansArr + ' cas sans arrondissement', 'font-size="11"');
       const connues = tout.map(x => x.k), perdus = cas.filter(c => connues.indexOf(cleNom(c.commune)) === -1).length;
       const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
       const titres = couper('Répartition ' + quoiDe(evt) + ' enregistrés ' + (etat.dep ? 'dans ' + nomDep(etat.dep) : etat.structure || 'dans la zone sanitaire ' + etat.zone) + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, 1060, 18);
       const bloc = U.h('div');
-      bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + contours + reseauxSVG(xy, utiles.map(x => x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('')).join(''), lieux, siegeEcran(arrs, xy)) + noms + titresCom + '</svg>' + leg + legendeReseaux(920, y + 30)
+      bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + contours + reseauxSVG(xy, utiles.map(x => x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('')).join(''), lieux, siegeEcran(arrs, xy)) + noms + titresCom + paysSVG(xy, 0, 0, 900, 715) + '</svg>' + nordSVG(875, 30) + echelleSVG(920, 690, k / (111.32 * Math.cos(y1 * Math.PI / 180)), 160) + leg + legendeReseaux(920, y + 30)
         + titres.map((t, i) => txt(561, 735 + i * 22, t, 'text-anchor="middle" font-size="18" font-weight="bold"')).join('')
         + txt(1100, 788, (etat.dep ? piedDep(etat.dep) : (st.pied || '') + ' ' + etat.zone) + (perdus ? ' · ' + perdus + ' cas sans commune reconnue' : ''), 'text-anchor="end" font-size="10"') + '</svg>';
       bloc.source = () => new XMLSerializer().serializeToString(bloc.firstChild);
@@ -475,7 +514,7 @@ const Bord = (function () {
       corps.innerHTML = '';
       if (etat.dep) territoire.hidden = true;
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
-      corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom'), Object.keys(RESEAUX).map(k => coche(RESEAUX[k].lib, k)), coche('Seulement entre les lieux des cas', 'itineraire')));
+      corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom'), Object.keys(RESEAUX).map(k => coche(RESEAUX[k].lib, k)), coche('Points des cas', 'points'), coche('Seulement entre les lieux des cas', 'itineraire')));
       Object.keys(RESEAUX).forEach(k => { if (etat[k]) chargerReseau(k); });
       if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
       if (!etat.formes && etat.benin) corps.appendChild(h('div.alerte', 'Découpage national des arrondissements indisponible : la carte élargie reste par commune. Vérifiez la connexion ou ajoutez arrondissements-benin.geojson dans assets/geo.'));
@@ -489,7 +528,7 @@ const Bord = (function () {
       corps.append(h('div.barre', sel, h('button.btn.sec.petit', { onclick: () => sortir(blocs.filter(b => b.source).map(b => b.source()), 'Cartes_' + etat.annee) }, 'Imprimer toutes (une par page)')), ...blocs);
     }
     async function charger() {
-      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.dep = rep.departement || ''; etat.structure = rep.structure || ''; etat.siege = rep.siege || null; if ((etat.dep || (role() !== 'ADMIN' && horsZone(etat.cas))) && !etat.benin) etat.benin = await fondBenin(); if (etat.benin && !etat.formes) { const a = await fondArrondissements(); if (a) etat.formes = rattacher(a, etat.benin, etat.geo); } } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
+      try { const rep = await U.appel('carte', { annee: etat.annee }); etat.cas = rep.cas; etat.style = rep.style; etat.zone = rep.zone || ''; etat.dep = rep.departement || ''; etat.structure = rep.structure || ''; etat.siege = rep.siege || null; if (!etat.benin) etat.benin = await fondBenin(); if (etat.benin && !etat.formes) { const a = await fondArrondissements(); if (a) etat.formes = rattacher(a, etat.benin, etat.geo); } } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       choix.innerHTML = ''; choix.appendChild(h('option', { value: '' }, 'Tous les événements'));
       evenements().forEach(x => choix.appendChild(h('option', { value: x.nom }, x.nom)));
       etat.maladie = ''; dessiner();
