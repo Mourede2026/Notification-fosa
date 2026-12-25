@@ -532,3 +532,12 @@ table.xl .grand { font-size: 1rem; background: #d9e6f2; } table.xl .mois { backg
 table.xl tr.groupe td { background: #f1f1f1; font-weight: 700; } table.xl tr.total td { background: #eaf3ee; font-weight: 700; }
 table.xl td.x.P { background: #00b050; } table.xl td.x.T { background: #ffff00; } table.xl td.x.M { background: #ff0000; } table.xl td.x.E { background: #c9ced1; }
 table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+/* Écran en boucle : chaque graphique remplit la page */
+.ecran-barre { padding: 2px 8px; } .ecran-scene { padding: 0 6px 4px; min-height: 0; } .ecran-legende { padding: 6px; }
+.ecran-scene > .carte { margin: 0; padding: 4px; }
+.ecran-scene > .courbe, .ecran-scene > .carte.graphe { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; border: 0; }
+.ecran-scene > .courbe > div { flex: 1; min-height: 0; }
+.ecran-scene > .courbe svg, .ecran-scene > .carte.graphe > svg { width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; }
+.ecran-scene .jauge { flex: 1; min-width: 22vw !important; text-align: center; font-size: 1.6vw; } .ecran-scene .jauge .valeur { font-size: 6vw; }
+.ecran-scene table { font-size: max(16px, 1.1vw); } .ecran-scene .legende { font-size: 1.3vw; }

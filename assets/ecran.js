@@ -69,6 +69,9 @@ const Ecran = (function () {
       if (d.photo && !d.el) { try { const r = await (d.inv ? U.appel('getFichierInv', { id: d.inv, fichierId: d.photo }) : U.appel('photo', { id: d.photo })); d.el = h('img.ecran-photo', { src: 'data:' + (d.mime || 'image/jpeg') + ';base64,' + r.base64, alt: d.titre }); } catch (e) { d.el = h('p', 'Photo indisponible.'); } }
       if (diapos[i] !== d) return;
       scene.innerHTML = ''; scene.appendChild(d.el); scene.scrollTop = 0; legende.textContent = d.titre;
+      // Tableaux : agrandis pour occuper toute la largeur de l'écran
+      const t = d.el.querySelector && d.el.querySelector('table');
+      if (t) { d.el.style.zoom = 1; const k = (scene.clientWidth - 40) / t.scrollWidth; d.el.style.zoom = Math.max(1, Math.min(2.6, k)); }
     }
     async function actualiser() {
       const l = await charger();
