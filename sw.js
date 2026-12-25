@@ -1,34 +1,34 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v84';
+const VERSION = 'notif-v85';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=84',
-  './assets/installer.js?v=84',
-  './assets/config.js?v=84',
-  './assets/geo.js?v=84',
-  './assets/api.js?v=84',
-  './assets/schemas.js?v=84',
-  './assets/form-engine.js?v=84',
-  './assets/canevas.js?v=84',
-  './assets/rapport.js?v=84',
-  './assets/cim-data.js?v=84',
-  './assets/cim.js?v=84',
-  './assets/layouts.js?v=84',
-  './assets/fiche-papier.js?v=84',
-  './assets/impression.js?v=84',
-  './assets/labo.js?v=84',
-  './assets/bord.js?v=84',
-  './assets/ecran.js?v=84',
-  './assets/inv-textes.js?v=84',
-  './assets/inv-canevas.js?v=84',
-  './assets/investigation.js?v=84',
-  './assets/admin.js?v=84',
-  './assets/offline.js?v=84',
-  './assets/app.js?v=84',
+  './assets/style.css?v=85',
+  './assets/installer.js?v=85',
+  './assets/config.js?v=85',
+  './assets/geo.js?v=85',
+  './assets/api.js?v=85',
+  './assets/schemas.js?v=85',
+  './assets/form-engine.js?v=85',
+  './assets/canevas.js?v=85',
+  './assets/rapport.js?v=85',
+  './assets/cim-data.js?v=85',
+  './assets/cim.js?v=85',
+  './assets/layouts.js?v=85',
+  './assets/fiche-papier.js?v=85',
+  './assets/impression.js?v=85',
+  './assets/labo.js?v=85',
+  './assets/bord.js?v=85',
+  './assets/ecran.js?v=85',
+  './assets/inv-textes.js?v=85',
+  './assets/inv-canevas.js?v=85',
+  './assets/investigation.js?v=85',
+  './assets/admin.js?v=85',
+  './assets/offline.js?v=85',
+  './assets/app.js?v=85',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',
   './assets/icons/favicon-32.png',
@@ -54,7 +54,7 @@ const COQUILLE = [
 ];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => Promise.all(COQUILLE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== 'fonds-carto').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin) return;   // API externe : réseau uniquement
