@@ -399,7 +399,7 @@ const Admin = (function () {
     semaines();
     function rapportPdf(d) {
       const u = ses.user, fs = ses.fs || {};
-      let cachet = fs.Cachet || ''; if (admin) try { cachet = localStorage.getItem('notif_cachet_zone') || ''; } catch (e) { /* stockage indisponible */ }
+      const cachet = (admin ? u.Cachet : fs.Cachet) || '';
       let lieu = fs;
       if (admin) {
         const l = fsListe.filter(x => (!etat.departement || x.Departement === etat.departement) && (!etat.zoneSanitaire || x.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || x.Commune === etat.commune));
@@ -417,8 +417,7 @@ const Admin = (function () {
       corps.append(h('div.compteurs', h('div.compteur', h('b', r.rapports), h('span', 'rapports pris en compte')), h('div.compteur', h('b', r.fsActives), h('span', 'formations sanitaires actives'))),
         Rapport.vue(d, false).el,
         h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf(d) }, 'Télécharger le rapport (PDF)'),
-          admin ? h('label.petit', 'Cachet à apposer : ', h('input', { type: 'file', accept: 'image/png,image/jpeg', onchange: async e => { const fic = e.target.files[0]; if (!fic) return;
-            try { localStorage.setItem('notif_cachet_zone', await U.detourer(fic)); U.toast('Cachet détouré et enregistré sur cet appareil.'); } catch (x) { U.toast(x.message, true); } } })) : null,
+          admin && !(ses.user.Signature && ses.user.Cachet) ? h('a.petit', { href: '#/compte' }, 'Ajoutez votre signature et votre cachet dans « Mon compte »') : null,
           h('button.btn.sec', { onclick: async () => {
           try { const x = await U.appel('exportRapports', etat); const G = FicheSchemas.REPORT.groupes;
             const ent = ['Année', 'Semaine', 'Département', 'Zone sanitaire', 'Commune', 'Formation sanitaire', 'Maladie'];

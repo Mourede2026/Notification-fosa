@@ -188,3 +188,6 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## v70
 - Détourage des signatures et cachets refait (papier teinté, ombres, table autour de la feuille). Les images déjà enregistrées avec leur fond doivent être rechargées.
 - Courbes et liste des semaines limitées à 52.
+
+## v71
+- Signature et cachet : deux images enregistrées séparément dans « Mon compte » (y compris pour l’administrateur), reprises automatiquement sur le rapport hebdomadaire. Redéployer Code.gs.

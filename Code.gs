@@ -25,7 +25,7 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', ZONES: 'ZonesSanitaires' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid'],
@@ -155,7 +155,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v8')) return;
+  if (cache.get('migre_v9')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -169,7 +169,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v8', '1', 21600);
+  cache.put('migre_v9', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -311,12 +311,12 @@ function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ?
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 function publicUser_(u) {
-  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '' };
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.FSId ? '' : (u.Cachet || '') };
 }
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v8');
+  CacheService.getScriptCache().remove('migre_v9');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -415,10 +415,13 @@ function saveProfile_(a, p) {
   const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60);
   if (!nom) fail_('Le nom est obligatoire.');
   const signature = p.signature === undefined ? a.raw.Signature : imageValide_(p.signature);
+  // Compte sans formation sanitaire (administrateur) : son cachet est conservé sur le compte lui-même
+  const cachet = p.cachet === undefined || a.raw.FSId ? undefined : imageValide_(p.cachet);
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
-    ecrireLigne_(SH.USERS, Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }), u._row);
-    return { ok: true, user: publicUser_(Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature })) };
+    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, cachet === undefined ? {} : { Cachet: cachet });
+    ecrireLigne_(SH.USERS, maj, u._row);
+    return { ok: true, user: publicUser_(maj) };
   });
 }
 function saveCachet_(a, p) {
@@ -722,7 +725,7 @@ function listUsers_(a) {
   lire_(SH.SERVICES).forEach(x => { svMap[x.ID] = x; });
   let l = lire_(SH.USERS);
   if (a.role === 'FOCAL') l = l.filter(u => peutGererUser_(a, u));
-  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
+  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
 }
 
 function saveUser_(a, p) {

@@ -547,7 +547,7 @@
   function compte(zone) {
     const u = session.user, f = {};
     const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
-    let cachet = session.fs ? (session.fs.Cachet || '') : '';
+    let cachet = (session.fs ? session.fs.Cachet : u.Cachet) || '';
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; } }));
 
@@ -567,7 +567,8 @@
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
         try {
-          const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature });
+          const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: session.fs ? undefined : cachet });
+          if (!session.fs && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
           if (session.fs && cachet !== (session.fs.Cachet || '')) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; }
           U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
           U.toast('Profil enregistré.');
@@ -576,7 +577,7 @@
         h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 })),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
-          session.fs ? h('div.champ', h('label', 'Cachet de ' + session.fs.Nom), apercuCachet, choisir('cachet'), h('span.note', 'Partagé par tous les agents de la formation sanitaire. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer')) : null),
+          h('div.champ', h('label', session.fs ? 'Cachet de ' + session.fs.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', session.fs ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {
         e.preventDefault();
