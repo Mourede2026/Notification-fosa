@@ -34,7 +34,7 @@ const COLS = {
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
-  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees']
+  Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees', 'ZoneSanitaire']
 };
 
 const TYPES_FICHES = ['mapi', 'maladie', 'autres_deces', 'deces_maternel', 'deces_neonatal', 'fhv', 'tetanos_neonatal', 'mpox', 'rage', 'pfa', 'pfa_contact'];
@@ -108,12 +108,23 @@ function route_(action, payload, token) {
     const corps = Utilities.base64EncodeWebSafe(user.ID);
     return { ok: true, token: 'E.' + corps + '.' + signer_(corps + '|' + user.Hash) };
   }
-  // Compte département : liste fermée d'actions, aucune écriture hors de son propre profil
-  if (actor.role === 'FOCAL' && user.Portee === 'DEPARTEMENT') {
-    if (['mesLiens', 'me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+  // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
+  const portee = actor.role === 'FOCAL' ? user.Portee : '';
+  if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
+    const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
+    if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (action === 'synthese') return synthese_(actor, payload);
-    if (['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
-    fail_('Le compte département est en lecture seule.');
+    if (portee !== 'COMMUNE' && ['listUsers', 'setUserActif', 'deleteUser'].indexOf(action) !== -1) return ACTIONS_GESTION[action](actor, payload);
+    if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
+    if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
+    if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
+    if (portee === 'ZONE') {   // seule la zone écrit : flambées, investigations, envoi au laboratoire national, photos à afficher
+      if (INV_ZONE.indexOf(action) !== -1) return investigationsZone_(actor, action, payload);
+      if (action === 'listFiches') { actor.terr = perimetre_(user); return listFiches_(actor, payload); }
+      if (['saveAgregat', 'getAgregat'].indexOf(action) !== -1 && payload.type !== 'flambees') fail_('La zone sanitaire saisit uniquement les flambées.');
+      if (['saveAgregat', 'getAgregat', 'labListe', 'labEnvoi', 'addPhoto', 'deletePhoto'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+    }
+    fail_('Ce compte de coordination est en lecture seule.');
   }
   // Compte d'affichage : lecture seule de chiffres agrégés et de photos, rien d'autre
   if (actor.role === 'ECRAN') {
@@ -155,7 +166,7 @@ function feuille_(nom, entetes) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v9')) return;
+  if (cache.get('migre_v10')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -169,7 +180,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v9', '1', 21600);
+  cache.put('migre_v10', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -285,11 +296,22 @@ function compteEcran_(token) {
   if (!u || String(u.Actif) !== 'Oui' || signer_(p[1] + '|' + u.Hash) !== p[2]) fail_('Lien d\u2019écran invalide ou annulé.');
   return u;
 }
+const INV_ZONE = ['listInvestigations', 'getInvestigation', 'getFichierInv', 'saveInvestigation', 'deleteInvestigation', 'uploadFichierInv', 'deleteFichierInv'];
+// Investigations de la zone : la zone ne voit et ne modifie que les siennes (ou celles qui portent sur ses cas)
+function investigationsZone_(a, action, p) {
+  const zs = fsParId_(a.raw.FSId), ids = couvertes_(a.raw).map(f => f.ID), fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.FSId) !== -1).map(f => f.ID);
+  const visible = r => (cleDep_(r.Departement) === cleDep_(zs.Departement) && r.ZoneSanitaire === zs.ZoneSanitaire) || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1);
+  const toutes = lire_(SH.INVESTIGATIONS).filter(visible).sort((x, y) => String(y.DateCreation).localeCompare(String(x.DateCreation)));
+  if (action === 'listInvestigations') return { ok: true, investigations: toutes.map(resumeInv_) };
+  if (p.id && !toutes.some(r => r.ID === p.id)) fail_('Investigation hors de votre zone sanitaire.');
+  if (action === 'saveInvestigation') p = Object.assign({}, p, { departement: zs.Departement, zoneSanitaire: zs.ZoneSanitaire, ficheIds: (p.ficheIds || []).filter(x => fiches.indexOf(x) !== -1) });
+  return { getInvestigation: getInvestigation_, getFichierInv: getFichierInv_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_, uploadFichierInv: uploadFichierInv_, deleteFichierInv: deleteFichierInv_ }[action](a, p);
+}
 // Investigations du département : lecture seule
 function investigationsDep_(a, action, p) {
-  const base = lire_(SH.FS).find(f => f.ID === a.raw.FSId), dep = base ? String(base.Departement).toUpperCase() : '';
+  const dep = cleDep_(fsParId_(a.raw.FSId).Departement);
   const ids = couvertes_(a.raw).map(f => f.ID), fiches = lire_(SH.FICHES).filter(f => ids.indexOf(f.FSId) !== -1).map(f => f.ID);
-  const visible = r => String(r.Departement).toUpperCase() === dep || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1);
+  const visible = r => cleDep_(r.Departement) === dep || jsonSur_(r.FicheIds, []).some(x => fiches.indexOf(x) !== -1);
   const toutes = lire_(SH.INVESTIGATIONS).filter(visible);
   if (action === 'listInvestigations') return { ok: true, investigations: toutes.map(resumeInv_) };
   if (!toutes.some(r => r.ID === p.id)) fail_('Investigation hors de votre département.');
@@ -310,8 +332,9 @@ function verifierToken_(token) {
 function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
+const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
-  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.FSId ? '' : (u.Cachet || '') };
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.FSId && !estCoord_(u) ? '' : (u.Cachet || '') };
 }
 
 function installer() {
@@ -380,7 +403,7 @@ function login_(p) {
   const inv = String((p && p.invitation) || '');
   if (/^[ZDF]-/.test(inv)) {
     const v = niveau_(inv);
-    if (roleDe_(u) !== 'FOCAL' || (v.portee === 'CENTRE' ? !!u.Portee || u.FSId !== v.fs.ID : u.Portee !== v.portee) || !fs || fs.Departement !== v.dep || (v.portee === 'ZONE' && fs.ZoneSanitaire !== v.zs)) fail_('Ce lien est réservé aux comptes : ' + v.nom + '.');
+    if (roleDe_(u) !== 'FOCAL' || (v.portee === 'CENTRE' ? !!u.Portee || u.FSId !== v.fs.ID : u.Portee !== v.portee) || !fs || cleDep_(fs.Departement) !== cleDep_(v.dep) || (v.portee === 'ZONE' && fs.ZoneSanitaire !== v.zs)) fail_('Ce lien est réservé aux comptes : ' + v.nom + '.');
   } else if (inv) {
     const cible = inv.indexOf('S-') === 0 ? serviceParId_(inv.slice(2)) : null;
     if (!cible || String(cible.Actif) !== 'Oui') fail_('Ce lien de service n\u2019est plus valable.');
@@ -419,7 +442,7 @@ function saveProfile_(a, p) {
   if (!nom) fail_('Le nom est obligatoire.');
   const signature = p.signature === undefined ? a.raw.Signature : imageValide_(p.signature);
   // Compte sans formation sanitaire (administrateur) : son cachet est conservé sur le compte lui-même
-  const cachet = p.cachet === undefined || a.raw.FSId ? undefined : imageValide_(p.cachet);
+  const cachet = p.cachet === undefined || (a.raw.FSId && !estCoord_(a.raw)) ? undefined : imageValide_(p.cachet);
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
     const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, cachet === undefined ? {} : { Cachet: cachet });
@@ -443,7 +466,37 @@ function saveCachet_(a, p) {
 // FORMATIONS SANITAIRES (paramétrage par commune)
 // ============================================================
 function publicFS_(f) { return { ID: f.ID, Arrondissement: f.Arrondissement, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, ZoneSigle: siglesZones_()[cleZone_(f.Departement, f.ZoneSanitaire)] || '', Commune: f.Commune, Nom: f.Nom, Type: f.Type, Secteur: f.Secteur, Actif: f.Actif, Cachet: f.Cachet || '' }; }
-function fsParId_(id) { return lire_(SH.FS).find(f => f.ID === id) || null; }
+const DEPARTEMENTS = ['ALIBORI', 'ATACORA', 'ATLANTIQUE', 'BORGOU', 'COLLINES', 'COUFFO', 'DONGA', 'LITTORAL', 'MONO', 'OUEME', 'PLATEAU', 'ZOU'];
+const cleDep_ = t => String(t).trim().toUpperCase().replace(/[ÉÈ]/g, 'E').replace('ATAKORA', 'ATACORA').replace('KOUFFO', 'COUFFO');
+// Un compte département existe même avant l'enregistrement des formations sanitaires : rattachement virtuel « DEP:NOM »
+function fsDep_(dep) { return { ID: 'DEP:' + cleDep_(dep), Departement: cleDep_(dep), ZoneSanitaire: '', Commune: '', Arrondissement: '', Nom: 'Département ' + cleDep_(dep), Actif: 'Oui' }; }
+const cleZS_ = (dep, zs) => cleZone_(cleDep_(dep), zs);
+// Compte zone sanitaire : rattaché à la zone elle-même (« ZS:DEP|zone »), même sans formation sanitaire
+function fsZone_(dep, zs) { return { ID: 'ZS:' + dep + '|' + zs, Departement: dep, ZoneSanitaire: zs, Commune: '', Arrondissement: '', Nom: 'Zone sanitaire ' + zs, Actif: 'Oui' }; }
+function zonesDuDep_(dep) {
+  const z = {};
+  lire_(SH.ZONES).concat(lire_(SH.FS)).forEach(x => { if (x.ZoneSanitaire && cleDep_(x.Departement) === cleDep_(dep)) z[cleZS_(dep, x.ZoneSanitaire)] = String(x.ZoneSanitaire); });
+  return Object.keys(z).map(k => z[k]).sort();
+}
+function saveZoneDep_(a, p) {
+  const dep = fsParId_(a.raw.FSId).Departement, zs = txt_(p.zoneSanitaire, 80).replace(/\|/g, ' ');
+  if (!zs) fail_('Indiquez le nom de la zone sanitaire.');
+  return avecVerrou_(() => {
+    if (zonesDuDep_(dep).some(z => cleZS_(dep, z) === cleZS_(dep, zs))) fail_('Cette zone sanitaire existe déjà.');
+    ecrireLigne_(SH.ZONES, { ID: nouvelId_('ZS'), Departement: dep, ZoneSanitaire: zs, Sigle: '' });
+    return { ok: true };
+  });
+}
+// La zone crée et désactive ses seules formations sanitaires ; département et zone sont imposés par son compte
+function fsDeZone_(a, action, p) {
+  if (action === 'listFS') return { ok: true, fs: couvertes_(a.raw).map(publicFS_) };
+  if (p.id && !couvertes_(a.raw).some(f => f.ID === p.id)) fail_('Formation sanitaire hors de votre zone.');
+  if (action === 'setFSActif') return setFSActif_(a, p);
+  const z = fsParId_(a.raw.FSId);
+  return saveFS_(a, Object.assign({}, p, { departement: cleDep_(p.departement) === cleDep_(z.Departement) ? p.departement : z.Departement, zoneSanitaire: z.ZoneSanitaire }));
+}
+function fsParId_(id) { if (String(id).indexOf('ZS:') === 0) { const v = String(id).slice(3).split('|'); return fsZone_(v[0], v[1]); }
+  return String(id).indexOf('DEP:') === 0 ? fsDep_(String(id).slice(4)) : lire_(SH.FS).find(f => f.ID === id) || null; }
 
 // ============================================================
 // SIGLES DES ZONES SANITAIRES (paramétrage par l'administrateur)
@@ -678,12 +731,20 @@ function setServiceActif_(a, p) {
 // ============================================================
 // Formations couvertes par un point focal : son centre, sa commune ou sa zone sanitaire
 function couvertes_(focal) {
-  const toutes = lire_(SH.FS), base = toutes.find(f => f.ID === focal.FSId);
+  const toutes = lire_(SH.FS), base = fsParId_(focal.FSId);
   if (!base) return [];
-  return toutes.filter(f => focal.Portee === 'DEPARTEMENT' ? f.Departement === base.Departement : focal.Portee === 'COMMUNE' ? f.Departement === base.Departement && f.Commune === base.Commune
-    : focal.Portee === 'ZONE' ? f.Departement === base.Departement && f.ZoneSanitaire === base.ZoneSanitaire : f.ID === base.ID);
+  return toutes.filter(f => focal.Portee === 'DEPARTEMENT' ? cleDep_(f.Departement) === cleDep_(base.Departement) : focal.Portee === 'COMMUNE' ? f.Departement === base.Departement && f.Commune === base.Commune
+    : focal.Portee === 'ZONE' ? cleZS_(f.Departement, f.ZoneSanitaire) === cleZS_(base.Departement, base.ZoneSanitaire) : f.ID === base.ID);
 }
-function peutGererUser_(a, u) { return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId)); }
+function libelleNiveau_(u) {
+  const f = ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1 && fsParId_(u.FSId);
+  return !f ? '' : u.Portee === 'DEPARTEMENT' ? 'Département ' + f.Departement : u.Portee === 'ZONE' ? 'Zone sanitaire ' + f.ZoneSanitaire : 'Commune ' + f.Commune;
+}
+function peutGererUser_(a, u) {
+  if (a.role === 'FOCAL' && a.raw.Portee === 'DEPARTEMENT') return roleDe_(u) === 'FOCAL' && u.Portee === 'ZONE' && cleDep_((fsParId_(u.FSId) || {}).Departement) === cleDep_(fsParId_(a.raw.FSId).Departement);
+  if (estZone_(a)) return roleDe_(u) === 'FOCAL' && !u.Portee && couvertes_(a.raw).some(f => f.ID === u.FSId);
+  return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId));
+}
 
 // Inscription : UNIQUEMENT par le lien d'un service (envoyé par le point focal ou l'administrateur).
 // Un lien = un service d'une formation sanitaire ; il ne donne jamais le choix d'une autre structure ou d'un autre service.
@@ -730,11 +791,12 @@ function inscription_(p) {
 function listUsers_(a) {
   const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f; });
-  if (a.role === 'FOCAL') assurerCompteLabo_(a.raw.FSId);
+  const coord = a.role === 'FOCAL' && estCoord_(a.raw);
+  if (a.role === 'FOCAL' && !coord) assurerCompteLabo_(a.raw.FSId);
   lire_(SH.SERVICES).forEach(x => { svMap[x.ID] = x; });
   let l = lire_(SH.USERS);
   if (a.role === 'FOCAL') l = l.filter(u => peutGererUser_(a, u));
-  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : '', Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
+  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: coord ? '' : u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: libelleNiveau_(u) || (u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : ''), Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
 }
 
 function saveUser_(a, p) {
@@ -1358,7 +1420,7 @@ function dossierInv_() {
 }
 function jsonSur_(v, def) { try { const x = JSON.parse(v); return x === null ? def : x; } catch (e) { return def; } }
 function resumeInv_(r) {
-  return { ID: r.ID, Titre: r.Titre, Maladie: r.Maladie, Annee: r.Annee, Statut: r.Statut || 'En cours', Departement: r.Departement, Commune: r.Commune, Arrondissement: r.Arrondissement, Localite: r.Localite, DateDebut: r.DateDebut, DateFin: r.DateFin,
+  return { ID: r.ID, ZoneSanitaire: r.ZoneSanitaire || '', Titre: r.Titre, Maladie: r.Maladie, Annee: r.Annee, Statut: r.Statut || 'En cours', Departement: r.Departement, Commune: r.Commune, Arrondissement: r.Arrondissement, Localite: r.Localite, DateDebut: r.DateDebut, DateFin: r.DateFin,
     NbCas: jsonSur_(r.FicheIds, []).length, NbFichiers: jsonSur_(r.Fichiers, []).length, DateModification: r.DateModification || r.DateCreation };
 }
 function listInvestigations_() {
@@ -1390,7 +1452,8 @@ function saveInvestigation_(a, p) {
     const ligne = Object.assign({}, ex || { ID: nouvelId_('INV'), Fichiers: '[]', CreePar: (a.user.Prenom + ' ' + a.user.Nom).trim(), DateCreation: maintenant_() }, {
       Titre: titre, Maladie: txt_(p.maladie, 80), Annee: Number(p.annee) || semaineEpi_(aujourdhui_()).annee, Statut: p.statut === 'Clôturée' ? 'Clôturée' : 'En cours',
       Departement: txt_(p.departement, 60), Commune: txt_(p.commune, 80), Arrondissement: txt_(p.arrondissement, 80), Localite: txt_(p.localite, 120), DateDebut: txt_(p.dateDebut, 10), DateFin: txt_(p.dateFin, 10),
-      FicheIds: JSON.stringify(ids), Contexte: txt_(p.contexte, 20000), Constats: txt_(p.constats, 20000), Mesures: txt_(p.mesures, 20000), Conclusion: txt_(p.conclusion, 20000), Donnees: donnees || (ex ? ex.Donnees : ''), DateModification: ex ? maintenant_() : ''
+      FicheIds: JSON.stringify(ids), Contexte: txt_(p.contexte, 20000), Constats: txt_(p.constats, 20000), Mesures: txt_(p.mesures, 20000), Conclusion: txt_(p.conclusion, 20000), Donnees: donnees || (ex ? ex.Donnees : ''), DateModification: ex ? maintenant_() : '',
+      ZoneSanitaire: txt_(p.zoneSanitaire, 80) || (ex ? ex.ZoneSanitaire : '')
     });
     ecrireLigne_(SH.INVESTIGATIONS, ligne, ex ? ex._row : 0);
     return { ok: true, id: ligne.ID };
@@ -1453,16 +1516,12 @@ const estZone_ = a => a.role === 'FOCAL' && a.raw.Portee === 'ZONE';
 function mesLiens_(a) {
   const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui');
   const uniques = l => Array.from(new Set(l.filter(Boolean))).sort();
-  if (a.role === 'ADMIN') {
-    const deps = ['ALIBORI', 'ATACORA', 'ATLANTIQUE', 'BORGOU', 'COLLINES', 'COUFFO', 'DONGA', 'LITTORAL', 'MONO', 'OUEME', 'PLATEAU', 'ZOU'];
-    const cle = t => String(t).toUpperCase().replace('ATAKORA', 'ATACORA').replace('KOUFFO', 'COUFFO').replace('É', 'E');
-    return { ok: true, titre: 'Départements', liens: deps.map(d => { const f = actives.find(x => cle(x.Departement) === d); return { nom: d, lien: f ? lienNiveau_('D', f.Departement, '') : '' }; }) };
-  }
+  if (a.role === 'ADMIN') return { ok: true, titre: 'Départements', liens: DEPARTEMENTS.map(d => { const f = actives.find(x => cleDep_(x.Departement) === d); return { nom: d, lien: lienNiveau_('D', f ? f.Departement : d, '') }; }) };
   const base = a.fs, p = a.raw.Portee;
   if (a.role !== 'FOCAL' || !base || (p !== 'DEPARTEMENT' && p !== 'ZONE')) fail_('Aucun lien à distribuer pour ce compte.');
   const dep = actives.filter(f => f.Departement === base.Departement);
-  if (p === 'DEPARTEMENT') return { ok: true, titre: 'Zones sanitaires — ' + base.Departement, liens: uniques(dep.map(f => f.ZoneSanitaire)).map(z => ({ nom: z, lien: lienNiveau_('Z', base.Departement, z) })) };
-  return { ok: true, titre: 'Formations sanitaires — zone ' + base.ZoneSanitaire, liens: dep.filter(f => f.ZoneSanitaire === base.ZoneSanitaire).map(f => ({ nom: f.Nom + ' (' + f.Commune + ')', lien: lienNiveau_('F', f.Departement, f.ID) })) };
+  if (p === 'DEPARTEMENT') return { ok: true, titre: 'Zones sanitaires — ' + base.Departement, liens: zonesDuDep_(base.Departement).map(z => ({ nom: z, lien: lienNiveau_('Z', base.Departement, z) })) };
+  return { ok: true, titre: 'Formations sanitaires — zone ' + base.ZoneSanitaire, liens: actives.filter(f => cleZS_(f.Departement, f.ZoneSanitaire) === cleZS_(base.Departement, base.ZoneSanitaire)).map(f => ({ nom: f.Nom + ' (' + f.Commune + ')', lien: lienNiveau_('F', f.Departement, f.ID) })) };
 }
 function lienNiveau_(n, dep, zs) {
   const cle = n + '|' + dep + '|' + (zs || '');
@@ -1472,7 +1531,8 @@ function niveau_(inv) {
   let b = inv.slice(2).split('.')[0]; while (b.length % 4) b += '=';
   let t; try { t = Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString('UTF-8').split('|'); } catch (e) { t = []; }
   const n = t[0], dep = t[1], zs = t[2];
-  const fs = (n === 'Z' || n === 'D' || n === 'F') && lienNiveau_(n, dep, zs) === inv && lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && f.Departement === dep && (n === 'D' || (n === 'F' ? f.ID === zs : f.ZoneSanitaire === zs)));
+  const valide = (n === 'Z' || n === 'D' || n === 'F') && lienNiveau_(n, dep, zs) === inv;
+  const fs = valide && n === 'Z' ? (zonesDuDep_(dep).some(z => cleZS_(dep, z) === cleZS_(dep, zs)) ? fsZone_(dep, zs) : null) : valide && n === 'D' ? lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && cleDep_(f.Departement) === cleDep_(dep)) || fsDep_(dep) : valide && lire_(SH.FS).find(f => String(f.Actif) === 'Oui' && f.Departement === dep && (n === 'F' ? f.ID === zs : f.ZoneSanitaire === zs));
   if (!fs) fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
   if (n === 'F') return { portee: 'CENTRE', dep: dep, fs: fs, nom: fs.Nom + ' (point focal)' };
   return { portee: n === 'Z' ? 'ZONE' : 'DEPARTEMENT', dep: dep, zs: zs, fs: fs, nom: n === 'Z' ? 'Zone sanitaire ' + zs + ' (' + dep + ')' : 'Département ' + dep };
@@ -1631,7 +1691,7 @@ function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
 function fichesLabo_(a) {
   if (a.raw.Role !== 'ADMIN' && !estLabo_(a) && a.role !== 'FOCAL') fail_('Page réservée au laboratoire, au point focal et à l\u2019administrateur.');
   // Laboratoire : méningite et FHV seulement ; point focal et administrateur : en plus, les fiches avec échantillon
-  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || f.FSId === a.raw.FSId) && (ficheLabo_(f) || (!estLabo_(a) && echantillon_(f))));
+  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || (estZone_(a) ? couvertes_(a.raw).some(x => x.ID === f.FSId) : f.FSId === a.raw.FSId)) && (ficheLabo_(f) || (!estLabo_(a) && echantillon_(f))));
 }
 function labListe_(a, p) {
   const annee = Number(aujourdhui_().slice(0, 4)), syn = {};

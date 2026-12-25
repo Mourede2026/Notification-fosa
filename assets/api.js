@@ -12,7 +12,7 @@ const U = (function () {
 
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
   const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getFiche', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
-  const LECTURES = LISTES.concat(['me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'structures']);
+  const LECTURES = LISTES.concat(['me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
   const PREFIXE = 'notif_cache:';
   let generation = 0, direct = false; // direct : affichage sur écran, toujours les données du serveur
   const enDirect = () => { direct = true; };

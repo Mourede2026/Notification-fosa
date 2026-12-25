@@ -58,7 +58,7 @@
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
       if (!f.signature) { dire('Ajoutez votre signature : photo ou dessin.'); btn.disabled = false; return; }
-      try { await U.appel('inscription', f); U.toast('Demande envoyée. L’administrateur ou le point focal doit l’accepter avant votre première connexion.'); retour(); }
+      try { await U.appel('inscription', f); U.toast('Demande envoyée. ' + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
@@ -101,7 +101,7 @@
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), lieu, msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone ou identifiant'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
       invitation ? h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:12px', onclick: ecranInscription }, 'Je n’ai pas encore de compte : m’inscrire') : null,
-      h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez le point focal ou l’administrateur.' : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
+      h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez ' + (/^[ZD]-/.test(invitation) ? 'l’administrateur.' : 'le point focal ou l’administrateur.') : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
     tel.focus();
     if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
       lieu.textContent = ''; lieu.append(...(/^[ZDF]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
@@ -111,12 +111,9 @@
   // ---------------------------------------------------------------- Structure
   function structure() {
     if (session.user.Role === 'ECRAN') return;
-    const nav = dep() ? NAV_DEP : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
-    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/liens')) NAV_FOCAL.push(['#/liens', 'Liens des structures']);
-    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/affichage')) NAV_FOCAL.push(['#/affichage', 'Photos à afficher']);
-    if (session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE' && !NAV_FOCAL.some(x => x[0] === '#/agregat/flambees')) NAV_FOCAL.push(['#/agregat/flambees', 'Flambées']);
+    const nav = coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat(session.user.Signature ? [] : [['#/compte', 'Ma signature']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
-    const sousTitre = estAdmin() ? 'Administration' : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
+    const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle() : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
     try { document.body.classList.toggle('lat-reduit', localStorage.getItem('notif_lat_reduit') === '1'); } catch (e) { /* stockage indisponible */ }
     const basculer = () => { const r = document.body.classList.toggle('lat-reduit'); try { localStorage.setItem('notif_lat_reduit', r ? '1' : '0'); } catch (e) { /* ignoré */ } };
@@ -139,7 +136,7 @@
 
   // ---------------------------------------------------------------- Demandes de compte à valider (administrateur, point focal)
   async function alerteDemandes() {
-    if (!session || ['ADMIN', 'FOCAL'].indexOf(session.user.Role) === -1) return;
+    if (!session || ['ADMIN', 'FOCAL'].indexOf(session.user.Role) === -1 || (coord() && !dep() && !zs())) return;
     let users; try { users = (await U.appel('listUsers', {})).users; } catch (e) { return; }
     const contenu = document.getElementById('contenu'); if (!contenu) return;
     const ancien = document.getElementById('demandes'); if (ancien) ancien.remove();
@@ -168,7 +165,28 @@
   let numRoute = 0;
   // doux = redessin silencieux (données plus récentes) : la page reste affichée jusqu'à ce que la nouvelle soit prête
   const dep = () => session.user.Role === 'FOCAL' && session.user.Portee === 'DEPARTEMENT';
-  const NAV_DEP = ['Département', ['#/liens', 'Liens des zones'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/investigations', 'Investigations'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
+  const zs = () => coord() && session.user.Portee === 'ZONE';
+  const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
+  const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/liens', 'Formations sanitaires et liens']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte']],
+    zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']]);
+  // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
+  async function alerteInvestigations() {
+    if (!session || !coord() || !dep()) return;
+    const cle = 'notif_inv_vues:' + session.user.ID;
+    let l, vues = [];
+    try { l = (await U.appel('listInvestigations', {})).investigations; } catch (e) { return; }
+    try { vues = JSON.parse(localStorage.getItem(cle)) || []; } catch (e) { /* première fois */ }
+    const contenu = document.getElementById('contenu'); if (!contenu) return;
+    const ancien = document.getElementById('avis-inv'); if (ancien) ancien.remove();
+    const neuves = l.filter(i => vues.indexOf(i.ID) === -1); if (!neuves.length) return;
+    const h = U.h, marquer = () => { try { localStorage.setItem(cle, JSON.stringify(l.map(i => i.ID))); } catch (e) { /* ignoré */ } document.getElementById('avis-inv').remove(); };
+    contenu.prepend(h('div.alerte', { id: 'avis-inv', role: 'alert' }, h('b', neuves.length + ' nouvelle(s) investigation(s)'),
+      neuves.slice(0, 5).map(i => h('p', (i.ZoneSanitaire ? 'La zone sanitaire ' + i.ZoneSanitaire + ' a enregistré : ' : 'Investigation enregistrée : ') + i.Titre)),
+      h('a.btn.petit', { href: '#/investigations' }, 'Voir les rapports'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: marquer }, 'Marquer comme vu')));
+  }
+  setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
+  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/investigations', 'Investigations'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
   async function mesLiens(zone) {
     const h = U.h, r = await U.appel('mesLiens', {});
     zone.innerHTML = '';
@@ -176,6 +194,29 @@
       const url = location.href.split('#')[0] + '#/inscription/' + x.lien;
       return h('p', h('b', x.nom), ' ', x.lien ? h('button.btn.sec.petit', { type: 'button', onclick: () => navigator.clipboard.writeText(url).then(() => U.toast('Lien copié.'), () => U.toast(url)) }, 'Copier le lien') : h('span.muet', 'Ajoutez d’abord une formation sanitaire'));
     })));
+    if (dep() || zs()) await gererStructures(zone);
+  }
+  // Sous les liens : le département ajoute ses zones, la zone ajoute et désactive ses formations sanitaires
+  async function gererStructures(zone) {
+    const h = U.h, refaire = () => mesLiens(zone);
+    const envoyer = async (action, donnees, message) => { try { await U.appel(action, donnees); U.toast(message); refaire(); } catch (e) { U.toast(e.message, true); } };
+    const champ = (lib, el) => h('div.champ', h('label', lib), el);
+    if (dep()) {
+      const nom = h('input', { type: 'text' });
+      zone.append(h('div.carte', h('h2', 'Ajouter une zone sanitaire'), champ('Nom de la zone sanitaire *', nom),
+        h('button.btn', { type: 'button', onclick: () => envoyer('saveZoneDep', { zoneSanitaire: nom.value }, 'Zone sanitaire ajoutée.') }, 'Ajouter')));
+      return;
+    }
+    const cle = t => U.norm(String(t)).replace('atakora', 'atacora').replace('kouffo', 'couffo');
+    const d = GEO_BENIN.find(x => cle(x.d) === cle(session.fs.Departement)) || { d: session.fs.Departement, c: [] };
+    const com = h('select', { onchange: () => { arr.value = ''; liste.innerHTML = ''; ((DECOUPAGE[com.value] || {}).a || []).forEach(a => liste.appendChild(h('option', { value: a }))); } }, h('option', { value: '' }, '— Choisir —'), d.c.map(c => h('option', { value: c }, c)));
+    const liste = h('datalist', { id: 'arr-zone' }), arr = h('input', { type: 'text', list: 'arr-zone' }), nom = h('input', { type: 'text' });
+    const type = h('select', APP.TYPES_FS.map(t => h('option', { value: t }, t)));
+    const fs = (await U.appel('listFS', {})).fs;
+    zone.append(h('div.carte', h('h2', 'Ajouter une formation sanitaire'), h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Commune *', com), champ('Arrondissement *', arr), champ('Nom *', nom), champ('Type *', type)), liste,
+      h('button.btn', { type: 'button', style: 'margin-top:10px', onclick: () => envoyer('saveFS', { departement: d.d, commune: com.value, arrondissement: arr.value, nom: nom.value, type: type.value }, 'Formation sanitaire ajoutée.') }, 'Ajouter')),
+      fs.length ? h('div.carte', h('h2', 'Mes formations sanitaires'), fs.map(f => h('p', h('b', f.Nom), ' · ' + f.Type + ' · ' + f.Commune + ' ',
+        h('button.btn.sec.petit', { type: 'button', onclick: () => envoyer('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }, 'Enregistré.') }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))) : '');
   }
   async function lienEcran(zone) {
     zone.innerHTML = '';
@@ -215,11 +256,15 @@
       const admin = estAdmin();
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (dep() && ['bord', 'courbes', 'carte', 'compte', 'synthese', 'investigations'].indexOf(page) === -1) location.hash = '#/synthese';
-      else if (dep() && page === 'synthese') { pret(); await Admin.synthese(zone); }
+      else if (coord() && !['bord', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
+      else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
+      else if (zs() && page === 'investigation') { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
+      else if (zs() && page === 'agregat') { pret(); await agregatEcran(zone, ['agregat', 'flambees', p[2], p[3]]); }
+      else if (coord() && page === 'synthese') { pret(); await Admin.synthese(zone); }
       else if (dep() && page === 'investigations') { pret(); await Investigation.consultation(zone); }
       else if (page === 'affichage' && session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE') { pret(); await Ecran.reglages(zone); }
-      else if (admin && ['suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
+      else if (admin && ['liens', 'suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
         if (page === 'fs') await Admin.formationsSanitaires(zone);
@@ -247,7 +292,7 @@
       else if (page === 'compte') { pret(); compte(zone); }
       else { redirige = true; location.hash = '#/' + defaut; }
       if (!redirige) montrer();
-      alerteDemandes();
+      alerteDemandes(); alerteInvestigations();
     } catch (e) { if (moi !== numRoute) return; affichee = true; contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
   }
 
@@ -565,9 +610,9 @@
   }
 
   function compte(zone) {
-    const u = session.user, f = {};
+    const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
     const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
-    let cachet = (session.fs ? session.fs.Cachet : u.Cachet) || '';
+    let cachet = (centre ? centre.Cachet : u.Cachet) || '';
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; } }));
 
@@ -583,13 +628,13 @@
 
     zone.append(h('div.titre-page', h('h1', 'Mon compte')),
       h('div.carte.profil-tete', h('div.avatar', { html: AVATAR }), h('div', h('h2', (u.Prenom + ' ' + u.Nom).trim() || 'Mon profil'),
-        h('p.muet', 'Identifiant : ' + u.Telephone + (session.fs ? ' · ' + session.fs.Nom + ' (' + session.fs.Commune + ')' : ' · Administrateur')))),
+        h('p.muet', 'Identifiant : ' + u.Telephone + (coord() ? ' · ' + libelle() : centre ? ' · ' + centre.Nom + ' (' + centre.Commune + ')' : ' · Administrateur')))),
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
         try {
-          const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: session.fs ? undefined : cachet });
-          if (!session.fs && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
-          if (session.fs && cachet !== (session.fs.Cachet || '')) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; }
+          const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet });
+          if (!centre && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
+          if (centre && cachet !== (centre.Cachet || '')) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; }
           U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
@@ -597,7 +642,7 @@
         h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 })),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
-          h('div.champ', h('label', session.fs ? 'Cachet de ' + session.fs.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', session.fs ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
+          h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {
         e.preventDefault();
