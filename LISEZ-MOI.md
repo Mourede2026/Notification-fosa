@@ -184,3 +184,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## Signature et cachet (v69)
 - Rapport hebdomadaire : signature, cachet, puis nom et prénom dessous.
 - Fiches : jamais de nom sous le visa. Signature seule : maladie, décès maternel, FHV, mpox, rage, contact PFA. Signature et cachet : autres décès, décès néonatal, MAPI. Rien : tétanos néonatal, PFA.
+
+## v70
+- Détourage des signatures et cachets refait (papier teinté, ombres, table autour de la feuille). Les images déjà enregistrées avec leur fond doivent être rechargées.
+- Courbes et liste des semaines limitées à 52.

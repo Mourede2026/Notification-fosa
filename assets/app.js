@@ -456,7 +456,7 @@
       } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); }
     }
     const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les années'), [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: String(etat.annee) === String(a) }, a)));
-    const sem = h('select', { 'aria-label': 'Semaine', onchange: e => { etat.semaine = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les semaines'), Array.from({ length: 53 }, (_, i) => i + 1).map(s => h('option', { value: s, selected: String(etat.semaine) === String(s) }, 'S' + s)));
+    const sem = h('select', { 'aria-label': 'Semaine', onchange: e => { etat.semaine = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les semaines'), Array.from({ length: 52 }, (_, i) => i + 1).map(s => h('option', { value: s, selected: String(etat.semaine) === String(s) }, 'S' + s)));
     const typ = h('select', { 'aria-label': 'Type de fiche', onchange: e => { etat.type = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les fiches'), FS.types().map(s => h('option', { value: s.id, selected: etat.type === s.id }, s.court)));
     const q = h('input', { type: 'search', placeholder: 'Patient, maladie, n° de fiche…', value: etat.q, style: 'max-width:240px', oninput: e => { clearTimeout(q._t); q._t = setTimeout(() => { etat.q = e.target.value; charger(); }, 350); } });
     const exp = h('button.btn.sec', { onclick: () => U.telecharger('notifications.csv', U.csv([['Fiche', 'Type', 'Maladie', 'Année', 'Semaine', 'Date notification', 'Formation sanitaire', 'Commune', 'Zone sanitaire', 'Département', 'Patient', 'Sexe', 'Âge (ans)', 'Statut', 'Décès']].concat(derniere.map(f => [f.ID, f.Type, f.Maladie, f.Annee, f.Semaine, f.DateNotification, f.FSNom, f.Commune, f.ZoneSanitaire, f.Departement, f.Patient, f.Sexe, f.AgeAns, f.Statut, f.Deces])))) }, 'Exporter (CSV)');
@@ -532,12 +532,7 @@
     }
     throw new Error('Image trop complexe.');
   }
-  const signaturePhoto = fic => new Promise((res, rej) => {
-    const img = new Image(), url = URL.createObjectURL(fic);
-    img.onload = () => { URL.revokeObjectURL(url); try { res(encreSeule(img)); } catch (e) { rej(e); } };
-    img.onerror = () => rej(new Error('Ce fichier n’est pas une image valide.'));
-    img.src = url;
-  });
+  const signaturePhoto = fic => U.detourer(fic);
   function padSignature(surSignature) {
     const c = h('canvas', { width: 600, height: 220, style: 'width:100%;max-width:420px;background:#fff;border:1px dashed #888;border-radius:6px;touch-action:none' });
     const x = c.getContext('2d'); let trace = false;

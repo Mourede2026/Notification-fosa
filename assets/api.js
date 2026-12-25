@@ -195,32 +195,67 @@ const U = (function () {
   const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
   const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
 
-  // Cachet : retire le papier (clair et sans couleur), garde l'encre, recadre ; PNG transparent < 45 000 caractères
+  // Détourage d'une photo de signature ou de cachet : le papier est estimé zone par zone (teinte bleutée, ombres, plis),
+  // seule l'encre reste ; la table ou le cuir autour de la feuille est écarté. Modifie p (RGBA) et rend le cadre de l'encre.
+  function isolerEncre(p, W, H) {
+    const N = W * H, lum = i => .3 * p[4 * i] + .59 * p[4 * i + 1] + .11 * p[4 * i + 2];
+    const cadre = () => { let x1 = W, y1 = H, x2 = -1, y2 = -1; for (let i = 0; i < N; i++) if (p[4 * i + 3] > 80) { const x = i % W, y = (i - x) / W; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; } return x2 < 0 ? null : { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 }; };
+    let vides = 0; for (let i = 0; i < N; i++) if (p[4 * i + 3] < 20) vides++;
+    if (vides > N * .3) return cadre(); // image déjà sans fond
+    const tri = []; for (let i = 0; i < N; i += 7) tri.push(lum(i)); tri.sort((a, b) => a - b);
+    const clair = tri[Math.floor(tri.length * .7)];
+    const bs = Math.max(12, Math.round(Math.max(W, H) / 28)), nx = Math.ceil(W / bs), ny = Math.ceil(H / bs), fond = new Array(nx * ny).fill(null);
+    for (let by = 0; by < ny; by++) for (let bx = 0; bx < nx; bx++) {
+      const px = []; let total = 0;
+      for (let y = by * bs; y < Math.min(H, (by + 1) * bs); y++) for (let x = bx * bs; x < Math.min(W, (bx + 1) * bs); x++) { total++; const i = y * W + x; if (lum(i) > clair * .68) px.push(i); }
+      if (px.length < total * .4) continue; // pas du papier
+      fond[by * nx + bx] = [0, 1, 2].map(k => { const v = px.map(i => p[4 * i + k]).sort((a, b) => a - b); return Math.max(1, v[Math.floor(v.length * .8)]); });
+    }
+    const connus = fond.filter(Boolean); if (!connus.length) return null;
+    const moyen = [0, 1, 2].map(k => connus.reduce((s, f) => s + f[k], 0) / connus.length);
+    const f = (bx, by) => fond[Math.max(0, Math.min(ny - 1, by)) * nx + Math.max(0, Math.min(nx - 1, bx))] || moyen;
+    const a = new Float32Array(N), hors = new Uint8Array(N), net = new Uint8ClampedArray(N * 3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, gx = x / bs - .5, gy = y / bs - .5, x0 = Math.floor(gx), y0 = Math.floor(gy), tx = gx - x0, ty = gy - y0;
+      hors[i] = fond[Math.floor(y / bs) * nx + Math.floor(x / bs)] ? 0 : 1;
+      const r = [0, 1, 2].map(k => { const fd = (f(x0, y0)[k] * (1 - tx) + f(x0 + 1, y0)[k] * tx) * (1 - ty) + (f(x0, y0 + 1)[k] * (1 - tx) + f(x0 + 1, y0 + 1)[k] * tx) * ty; return Math.min(1, p[4 * i + k] / fd); });
+      a[i] = hors[i] ? 0 : Math.max(0, Math.min(1, (1 - Math.min(r[0], r[1], r[2]) - .13) / .2));
+      for (let k = 0; k < 3; k++) net[3 * i + k] = 255 * Math.pow(r[k], 1.25);
+    }
+    // On ne garde que les vrais traits : ni les poussières, ni ce qui touche le bord de la feuille
+    const vu = new Uint8Array(N), garde = new Uint8Array(N), mini = Math.max(8, N / 40000);
+    for (let d = 0; d < N; d++) {
+      if (vu[d] || a[d] < .5) continue;
+      const pile = [d], trait = []; let bord = false; vu[d] = 1;
+      while (pile.length) {
+        const i = pile.pop(), x = i % W, y = (i - x) / W; trait.push(i);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const u = x + dx, v = y + dy; if (u < 0 || v < 0 || u >= W || v >= H) continue;
+          const j = v * W + u; if (hors[j]) bord = true; else if (!vu[j] && a[j] >= .5) { vu[j] = 1; pile.push(j); }
+        }
+      }
+      if (!bord && trait.length >= mini) trait.forEach(i => { const x = i % W, y = (i - x) / W; for (let v = Math.max(0, y - 2); v <= Math.min(H - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(W - 1, x + 2); u++) garde[v * W + u] = 1; });
+    }
+    for (let i = 0; i < N; i++) { p[4 * i] = net[3 * i]; p[4 * i + 1] = net[3 * i + 1]; p[4 * i + 2] = net[3 * i + 2]; p[4 * i + 3] = garde[i] ? Math.round(a[i] * 255) : 0; }
+    return cadre();
+  }
+
+  // Signature ou cachet : PNG transparent, recadré, < 45 000 caractères
   const detourer = fichier => new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(fichier);
     img.onerror = () => rej(new Error('Ce fichier n’est pas une image valide.'));
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const c = document.createElement('canvas'), k = Math.min(1, 800 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(img.width, img.height));
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-      const im = x.getImageData(0, 0, c.width, c.height), p = im.data, lum = i => .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2];
-      const clartes = []; for (let i = 0; i < p.length; i += 64) if (p[i + 3] > 200) clartes.push(lum(i));
-      const papier = clartes.sort((a, b) => a - b)[Math.floor(clartes.length * .7)] || 255, borne = v => Math.max(0, Math.min(1, v));
-      let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
-      for (let i = 0; i < p.length; i += 4) {
-        const couleur = Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]);
-        const a = Math.max(borne((couleur - 28) / 22), borne((papier * .75 - lum(i)) / (papier * .15)));
-        p[i + 3] = Math.round(p[i + 3] * a);
-        if (p[i + 3] > 100) { const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width); x1 = Math.min(x1, px); x2 = Math.max(x2, px); y1 = Math.min(y1, py); y2 = Math.max(y2, py); }
-      }
-      if (x2 < 0) return rej(new Error('Cachet introuvable. Photographiez-le sur du papier blanc bien éclairé.'));
+      const im = x.getImageData(0, 0, c.width, c.height), b = isolerEncre(im.data, c.width, c.height);
+      if (!b) return rej(new Error('Aucune encre trouvée. Photographiez sur du papier blanc bien éclairé.'));
       x.putImageData(im, 0, 0);
-      const w = x2 - x1 + 1, ht = y2 - y1 + 1;
       for (const l of [360, 300, 240, 190, 150, 120]) {
-        const r = Math.min(1, l / Math.max(w, ht)), o = document.createElement('canvas');
-        o.width = Math.max(1, Math.round(w * r)); o.height = Math.max(1, Math.round(ht * r));
-        o.getContext('2d').drawImage(c, x1, y1, w, ht, 0, 0, o.width, o.height);
+        const r = Math.min(1, l / Math.max(b.w, b.h)), o = document.createElement('canvas');
+        o.width = Math.max(1, Math.round(b.w * r)); o.height = Math.max(1, Math.round(b.h * r));
+        o.getContext('2d').drawImage(c, b.x, b.y, b.w, b.h, 0, 0, o.width, o.height);
         const png = o.toDataURL('image/png'); if (png.length < 44000) return res(png);
       }
       rej(new Error('Image trop complexe.'));

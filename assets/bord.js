@@ -446,6 +446,10 @@ const Bord = (function () {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
       let r; try { r = await U.appel('courbe', { annee: etat.annee, fsId: etat.fsId || undefined, serviceId: etat.serviceId || undefined }); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       corps.innerHTML = '';
+      // Jamais de semaine 53, même si le serveur en renvoie une : ses cas sont comptés en semaine 52
+      const a52 = t => { if (t && t.length > 52) t.splice(51, t.length - 51, t.slice(51).reduce((s, v) => s + v, 0)); };
+      r.series.forEach(x => [x.cas, x.decesSem, x.confSem].forEach(a52)); Object.values(r.deces || {}).forEach(a52);
+      r.nbSemaines = Math.min(52, r.nbSemaines); r.semaineCourante = Math.min(52, r.semaineCourante);
       // Toutes les lignes du rapport hebdomadaire, même à 0 cas ; une seule courbe par page
       const zeros = () => new Array(r.nbSemaines).fill(0);
       const series = FicheSchemas.REPORT.maladies.map(m => r.series.find(x => x.maladie === m.k) || { maladie: m.k, total: 0, deces: 0, cas: zeros(), decesSem: zeros(), confSem: zeros() });
