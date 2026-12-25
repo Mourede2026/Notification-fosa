@@ -68,7 +68,7 @@
       champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
       champ('Ma signature (photo) *', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
       padSignature(signer), apercu,
-      champ('Cachet du centre (photo, facultatif)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await reduireImage(e.target.files[0]); U.toast('Cachet ajouté.'); } catch (x) { f.cachet = ''; dire(x.message); } } })),
+      champ('Cachet du centre (photo, facultatif)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await U.detourer(e.target.files[0]); U.toast('Cachet ajouté.'); } catch (x) { f.cachet = ''; dire(x.message); } } })),
       btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
@@ -561,7 +561,7 @@
     dessinerImg(apercuSig, profil.signature, 'Aucune signature'); dessinerImg(apercuCachet, cachet, 'Aucun cachet');
     const choisir = (cible) => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => {
       const fic = e.target.files[0]; if (!fic) return;
-      try { const img = await (cible === 'signature' ? signaturePhoto(fic) : reduireImage(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
+      try { const img = await (cible === 'signature' ? signaturePhoto(fic) : U.detourer(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
       catch (x) { U.toast(x.message, true); }
       e.target.value = '';
     } });

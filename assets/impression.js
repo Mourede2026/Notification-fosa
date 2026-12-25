@@ -51,8 +51,7 @@ const Impression = (function () {
       h('p.ligne-id', h('b', 'Formation sanitaire : '), fs.Nom || '………………………', '   ', h('b', 'Commune : '), fs.Commune || '………………………', '   ', h('b', 'Zone sanitaire : '), fs.ZoneSanitaire || '………………………', '   ', h('b', 'Département : '), fs.Departement || '………………………'),
       sections,
       FichePapier.resumeLabo(d) ? h('p.ligne-id', h('b', 'Laboratoire : '), FichePapier.resumeLabo(d)) : null,
-      h('div.signatures', h('div', h('p', h('b', 'Nom et prénom du notificateur : '), d.notifNom || nom || '………………………………'), h('p', h('b', 'Signature : '), u.Signature ? h('img.sceau', { src: u.Signature, alt: 'Signature' }) : '………………………………')),
-        h('div.cachet', h('p', h('b', 'Cachet du centre')), fs.Cachet ? h('img.sceau.grand', { src: fs.Cachet, alt: 'Cachet' }) : h('div.cachet-vide'))));
+      h('div.signatures', h('div', h('p', h('b', 'Notificateur : signature et cachet')), U.visa(u.Signature, fs.Cachet, false))));
   }
 
   function imprimer(schema, donnees, ctx) {

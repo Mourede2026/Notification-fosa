@@ -180,3 +180,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Une courbe pour chaque ligne du rapport hebdomadaire, même à 0 cas, dont les six lignes de décès ; plus de « Autre ».
 - Titre en bas : « Répartition des cas … dans les communes …, de la semaine 1 à la semaine … de l’année … ».
 - **Mettre à jour le serveur** : coller le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
+
+## Signature et cachet (v69)
+- Rapport hebdomadaire : signature, cachet, puis nom et prénom dessous.
+- Fiches : jamais de nom sous le visa. Signature seule : maladie, décès maternel, FHV, mpox, rage, contact PFA. Signature et cachet : autres décès, décès néonatal, MAPI. Rien : tétanos néonatal, PFA.

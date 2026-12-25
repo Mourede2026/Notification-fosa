@@ -88,11 +88,7 @@ const Rapport = (function () {
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
     return h('div.pied-rapport',
       valide ? null : h('p.brouillon', 'BROUILLON — rapport non validé'),
-      h('div.signatures',
-        h('div', h('p', h('b', 'Nom et signature du rapporteur')),
-          v && v.Signature ? h('img.sceau', { src: v.Signature, alt: 'Signature' }) : h('p', '………………………………'),
-          h('p', nom || '………………………………'), h('p', (v && v.Qualification) || '')),
-        h('div.cachet', h('p', h('b', 'Cachet du centre')), fs.Cachet ? h('img.sceau.grand', { src: fs.Cachet, alt: 'Cachet' }) : h('div.cachet-vide'))));
+      h('div.signatures', h('div', h('p', h('b', 'Nom et signature du rapporteur')), U.visa(v && v.Signature, fs.Cachet, nom), h('p', (v && v.Qualification) || ''))));
   }
 
   // Document complet en lecture seule (écran de lecture / impression)

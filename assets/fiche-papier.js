@@ -58,6 +58,9 @@ const FichePapier = (function () {
   // petit générateur pseudo-aléatoire stable (même fiche = même écriture)
   function alea(graine) { let h = 2166136261; for (let i = 0; i < graine.length; i++) { h ^= graine.charCodeAt(i); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
 
+  // Ce que chaque fiche demande à l'emplacement du visa : 's' signature seule, 'sc' signature et cachet, absent = rien.
+  // Jamais de nom sous le visa : les fiches ont leurs propres lignes « Nom et prénom ».
+  const VISA = { f01: 's', f02: 'sc', f03: 's', f04: 'sc', f05: 's', f07: 's', f08: 's', f10: 's', f11: 'sc' };
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
     d = d || {}; c = c || {};
@@ -71,12 +74,15 @@ const FichePapier = (function () {
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
     const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10 });
-    const EXTRA = { f02: [t('@notif', 57, 826, 500)], f03: [t('@notif', 200, 823, 360)], f04: [t('@notif', 40, 763, 250)], f06: [t('enqStructure', 92, 810, 100)], f10: [t('@notif', 290, 692, 290)] };
+    const EXTRA = { f02: [t('@nomVisa', 232, 807, 175)], f04: [t('@nomVisa', 242, 749, 170)], f06: [t('enqStructure', 92, 810, 100)] };
     lay.f.concat(EXTRA[FICHES[id]] || []).forEach(f => {
-      const v = f.k === '@notif' ? (c.vierge ? '' : [d.notifNom, d.notifQualif, d.notifTel].filter(Boolean).join(', ')) : val(f.k, d, c);
-      if (f.t === 'img') { // signature / cachet
-        const src = f.what === 'cachet' ? (c.fs || {}).Cachet : (c.info && c.info.ID ? c.info : c.user || {}).Signature;
-        if (src && !c.vierge) out.push({ p: f.p, a: 'img', href: src, x: f.x, y: f.y, w: f.w, h: f.h });
+      const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
+      if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
+        if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
+        const sig = (c.info && c.info.ID ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (c.fs || {}).Cachet : '', cx = f.x + f.w / 2, bas = f.y + f.h;
+        const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
+        if (sig) out.push({ p: f.p, a: 'img', href: sig, x: f.x, y: bas - f.h, w: f.w, h: f.h });
+        if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large / 2, y: bas + 2 - haut, w: large, h: haut });
         return;
       }
       if (vide(v)) return;
@@ -117,7 +123,8 @@ const FichePapier = (function () {
           t.textContent = o.txt; g.appendChild(t);
         } else if (o.a === 'x') {
           o.segs.forEach(s => g.appendChild(el('line', { x1: s[0].toFixed(1), y1: s[1].toFixed(1), x2: s[2].toFixed(1), y2: s[3].toFixed(1), 'stroke-width': '1.25', 'stroke-linecap': 'round', fill: 'none' })));
-        } else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'xMidYMid meet' }));
+        } else if (o.a === 'nom') g.appendChild(Object.assign(el('text', { x: o.x, y: o.y, 'text-anchor': 'middle', style: "font-family:'Arial Narrow','Roboto Condensed','Liberation Sans Narrow',sans-serif-condensed,Arial;font-size:9px;fill:#111;stroke:none" }), { textContent: o.txt }));
+        else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'xMidYMid meet' }));
       });
       svg.appendChild(g);
       const page = document.createElement('div'); page.className = 'fp-page'; page.appendChild(svg); return page;

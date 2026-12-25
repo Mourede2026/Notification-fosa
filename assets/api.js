@@ -14,7 +14,8 @@ const U = (function () {
   const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getFiche', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
   const LECTURES = LISTES.concat(['me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'structures']);
   const PREFIXE = 'notif_cache:';
-  let generation = 0;
+  let generation = 0, direct = false; // direct : affichage sur écran, toujours les données du serveur
+  const enDirect = () => { direct = true; };
   function vider() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
   // Après une écriture : les anciennes réponses en cours sont écartées et les fiches ouvertes en modification sont relues,
   // mais les listes restent affichables tout de suite (elles se mettent à jour en arrière-plan).
@@ -28,7 +29,7 @@ const U = (function () {
       catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, payload); throw e; }
       finally { perimer(); }
     }
-    if (LISTES.indexOf(action) === -1) {   // réseau d'abord, dernière réponse connue en secours
+    if (direct || LISTES.indexOf(action) === -1) {   // réseau d'abord, dernière réponse connue en secours
       const k = cleCache(action, payload);
       try { const d = await reseau(action, payload); try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} return d; }
       catch (e) { const c = (e.reseau || e.session) && localStorage.getItem(k); if (c) return JSON.parse(c); throw e; }
@@ -194,5 +195,41 @@ const U = (function () {
   const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
   const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
 
-  return { Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
+  // Cachet : retire le papier (clair et sans couleur), garde l'encre, recadre ; PNG transparent < 45 000 caractères
+  const detourer = fichier => new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(fichier);
+    img.onerror = () => rej(new Error('Ce fichier n’est pas une image valide.'));
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const c = document.createElement('canvas'), k = Math.min(1, 800 / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+      const im = x.getImageData(0, 0, c.width, c.height), p = im.data, lum = i => .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2];
+      const clartes = []; for (let i = 0; i < p.length; i += 64) if (p[i + 3] > 200) clartes.push(lum(i));
+      const papier = clartes.sort((a, b) => a - b)[Math.floor(clartes.length * .7)] || 255, borne = v => Math.max(0, Math.min(1, v));
+      let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
+      for (let i = 0; i < p.length; i += 4) {
+        const couleur = Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]);
+        const a = Math.max(borne((couleur - 28) / 22), borne((papier * .75 - lum(i)) / (papier * .15)));
+        p[i + 3] = Math.round(p[i + 3] * a);
+        if (p[i + 3] > 100) { const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width); x1 = Math.min(x1, px); x2 = Math.max(x2, px); y1 = Math.min(y1, py); y2 = Math.max(y2, py); }
+      }
+      if (x2 < 0) return rej(new Error('Cachet introuvable. Photographiez-le sur du papier blanc bien éclairé.'));
+      x.putImageData(im, 0, 0);
+      const w = x2 - x1 + 1, ht = y2 - y1 + 1;
+      for (const l of [360, 300, 240, 190, 150, 120]) {
+        const r = Math.min(1, l / Math.max(w, ht)), o = document.createElement('canvas');
+        o.width = Math.max(1, Math.round(w * r)); o.height = Math.max(1, Math.round(ht * r));
+        o.getContext('2d').drawImage(c, x1, y1, w, ht, 0, 0, o.width, o.height);
+        const png = o.toDataURL('image/png'); if (png.length < 44000) return res(png);
+      }
+      rej(new Error('Image trop complexe.'));
+    };
+    img.src = url;
+  });
+
+  // Visa d'un document : signature dessous, cachet par-dessus, nom et prénom sous les deux
+  const visa = (signature, cachet, nom) => h('div.visa', h('div.visa-images', signature ? h('img.visa-sig', { src: signature, alt: 'Signature' }) : null, cachet ? h('img.visa-cachet', { src: cachet, alt: 'Cachet' }) : null), nom === false ? null : h('div.visa-nom', nom || '………………………………'));
+
+  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
 })();

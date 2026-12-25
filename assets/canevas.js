@@ -143,8 +143,8 @@ const Canevas = (function () {
     if (v && v.Signature) pied.appendChild(at('img-sig', 407.2, 24, [el('img', null, { src: v.Signature, alt: 'Signature' })], 'width:170pt'));
     if (fs.Cachet) pied.appendChild(at('img-cachet', 407.2, 11, [el('img', null, { src: fs.Cachet, alt: 'Cachet' })], 'width:170pt'));
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
-    if (nom) pied.appendChild(at('petit', 407.2, 68, [nom], 'width:170pt;text-align:center'));
-    if (v && v.Qualification) pied.appendChild(at('petit', 407.2, 78, [v.Qualification], 'width:170pt;text-align:center'));
+    if (nom) pied.appendChild(at('petit visa-nom', 407.2, 68, [nom], 'width:170pt;text-align:center'));
+    if (v && v.Qualification) pied.appendChild(at('petit visa-nom', 407.2, 78, [v.Qualification], 'width:170pt;text-align:center'));
     racine.appendChild(pied);
     return racine;
   }

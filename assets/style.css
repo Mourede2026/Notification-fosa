@@ -544,3 +544,11 @@ table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 
 /* Valeurs calculées ou estimées automatiquement : grisées */
 .champ input[readonly], .champ.estime input { background: #dde1e4; color: #4b555c; }
+
+/* Visa : cachet posé sur la signature, nom et prénom en Arial Narrow sous les deux */
+.visa { display: inline-block; min-width: 190px; text-align: center; }
+.visa-images { position: relative; height: 84px; }
+.visa-images img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 100%; }
+.visa-images .visa-sig { max-height: 52px; }
+.visa-images .visa-cachet { max-height: 84px; mix-blend-mode: multiply; }
+.visa-nom, .cv .petit.visa-nom { font-family: 'Arial Narrow', 'Roboto Condensed', 'Liberation Sans Narrow', sans-serif-condensed, Arial !important; font-stretch: condensed; color: #111; font-size: 10pt; }

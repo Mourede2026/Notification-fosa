@@ -45,6 +45,7 @@ const Ecran = (function () {
 
   async function demarrer() {
     if (lance) return; lance = true;
+    U.enDirect();
     const compteEcran = (U.Session.get() || {}).user.Role === 'ECRAN';
     // Lancé depuis un compte ordinaire : « Précédent » recharge l'application
     if (!compteEcran) window.addEventListener('hashchange', () => location.reload());
@@ -108,9 +109,19 @@ const Ecran = (function () {
       if (diapos[i] !== d) return;
       scene.innerHTML = ''; scene.appendChild(d.el); legende.textContent = d.titre; legende.hidden = !d.photo; if (d.el.ajuster) d.el.ajuster();
     }
+    // Les chiffres sont relus chaque minute, sans attendre la fin du défilement ; la page affichée reste la même
+    let enCours = false;
     async function actualiser() {
-      const l = await charger();
-      if (l.length) { diapos = l; pages.replaceChildren(); reserve.innerHTML = ''; montrer(0); } else { legende.hidden = false; legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; setTimeout(actualiser, 30000); }
+      if (enCours) return;
+      enCours = true;
+      try {
+        const l = await charger();
+        if (l.length) {
+          l.forEach(d => { const a = d.photo && diapos.find(x => x.photo === d.photo); if (a) d.el = a.el; });
+          const titre = diapos[i] && diapos[i].titre, reste = ecoule, k = l[i] && l[i].titre === titre ? i : Math.max(0, l.findIndex(x => x.titre === titre));
+          diapos = l; pages.replaceChildren(); await montrer(k); ecoule = reste;
+        } else if (!diapos.length) { legende.hidden = false; legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; }
+      } finally { reserve.innerHTML = ''; enCours = false; }
     }
     // Plein écran ou fenêtre redimensionnée : la page affichée est recalculée
     let attente;
@@ -120,13 +131,14 @@ const Ecran = (function () {
     const montrerBarre = () => { const barre = document.querySelector('.ecran-barre'); if (!barre) return; barre.classList.add('visible'); clearTimeout(cache); cache = setTimeout(() => barre.classList.remove('visible'), 4000); };
     ['mousemove', 'touchstart', 'keydown'].forEach(t => document.addEventListener(t, montrerBarre, { passive: true }));
     montrerBarre();
-    let enCours = false;
-    setInterval(async () => {
-      if (pause || !diapos.length || enCours) return;
+    setInterval(() => {
+      if (pause || !diapos.length) return;
       ecoule += 100;
       if (ecoule < DUREE) return;
-      if (i === diapos.length - 1) { enCours = true; await actualiser(); enCours = false; } else montrer(i + 1);
+      montrer(i + 1);
     }, 100);
+    setInterval(actualiser, 60000);
+    window.addEventListener('online', actualiser);
     actualiser();
   }
 
