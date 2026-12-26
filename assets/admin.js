@@ -138,7 +138,7 @@ const Admin = (function () {
       }
       function poser(c, j, v) {
         v = v.trim();
-        if (j === 5) v = TYPES.find(t => U.norm(t) === U.norm(v)) || ALIAS[U.norm(v)] || '';
+        if (j === 5) v = TYPES.find(t => U.norm(t) === U.norm(v)) || ALIAS[U.norm(v).toLowerCase()] || '';
         c.value = v;
       }
       // Collage d'un bloc copié depuis Excel, à partir de la cellule choisie
@@ -224,7 +224,7 @@ const Admin = (function () {
     let zones, departements = [];
     try { const rz = await U.appel('listZones', {}); zones = rz.zones; departements = rz.departements || []; } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
     // Toutes les zones sanitaires du pays, complétées par celles déjà enregistrées sur la plateforme
-    const net = t => U.norm(t).replace(/[^a-z0-9]/g, '');
+    const net = t => U.norm(t).toLowerCase().replace(/[^a-z0-9]/g, '');
     const cle = z => net(z.Departement) + '|' + net(z.ZoneSanitaire);
     const connues = new Set(zones.map(cle));
     GEO_BENIN.forEach(d => d.c.forEach(c => { const nomZ = (DECOUPAGE[c] || {}).z; if (!nomZ) return;
