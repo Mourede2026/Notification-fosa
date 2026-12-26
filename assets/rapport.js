@@ -68,7 +68,7 @@ const Rapport = (function () {
         if (p.cols.indexOf(c) === -1) { tr.appendChild(h('td.na' + (i ? '.sep' : '.sep'), { colspan: 5 })); return; }
         const tab = data.pal[p.k][c]; let tot;
         for (let j = 0; j < 4; j++) {
-          tr.appendChild(!editable ? h('td.auto' + (j === 0 ? '.sep' : ''), String(tab[j] || 0)) : h('td.cel' + (j === 0 ? '.sep' : ''), champNb(tab[j], p.l + ' ' + c + ' ' + R.groupes[j], v => { tab[j] = v; tot.textContent = String(U.sommeTab(tab)); onChange && onChange(); })));
+          tr.appendChild(!editable ? h('td.auto' + (j === 0 ? '.sep' : ''), String(tab[j] || 0)) : h('td.cel' + (j === 0 ? '.sep' : ''), champNb(tab[j], p.l + ' — ' + (c === 'D' ? 'Décès' : 'Cas') + ' ' + R.groupes[j], v => { tab[j] = v; tot.textContent = String(U.sommeTab(tab)); onChange && onChange(); })));
         }
         tot = h('td.tot', String(U.sommeTab(tab))); tr.appendChild(tot);
       });
@@ -77,7 +77,7 @@ const Rapport = (function () {
     R.palu.filter(p => p.enceinte).forEach(p => {
       const s = data.pal[p.k];
       lignes.push(h('tr', h('th.lib', p.l), h('td.na', { colspan: 5 }),
-        ['D', 'C'].map(c => !editable ? h('td.auto.sep.simple', { colspan: 5 }, String(s[c] || 0)) : h('td.cel.sep.simple', { colspan: 5 }, champNb(s[c], p.l + (c === 'D' ? ' — décès' : ' — confirmés'), v => { s[c] = v; onChange && onChange(); })))));
+        ['D', 'C'].map(c => !editable ? h('td.auto.sep.simple', { colspan: 5 }, String(s[c] || 0)) : h('td.cel.sep.simple', { colspan: 5 }, champNb(s[c], p.l + (c === 'D' ? ' — Décès' : ' — Cas'), v => { s[c] = v; onChange && onChange(); })))));
     });
     }
     return h('div.defil.bloc-rapport', h('table.rapport.bloc', thead, h('tbody', lignes)));

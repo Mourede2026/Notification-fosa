@@ -111,6 +111,18 @@ const FormEngine = (function () {
         else if (el && etat.classification === ecarte) etat.classification = el.value = '';
       }
       rafraichir();
+      alerteNeonatal();
+    }
+    // Plus de 28 jours : ce n'est pas un décès néonatal
+    function alerteNeonatal() {
+      if (schema.id !== 'deces_neonatal') return;
+      const l = lignes.find(x => x.f.k === 'ageJours'); if (!l) return;
+      l.el.querySelectorAll('.alerte-neo').forEach(e => e.remove());
+      if (!(Number(etat.ageJours) > 28)) return;
+      const b = document.createElement('div'); b.className = 'alerte rouge alerte-neo'; b.setAttribute('role', 'alert');
+      b.textContent = 'Ce cas n’est pas un décès néonatal. Corrigez l’âge ou utilisez la fiche des autres décès. ';
+      const a = document.createElement('a'); a.href = '#/fiche/new/autres_deces'; a.textContent = 'Ouvrir la fiche des autres décès';
+      b.appendChild(a); l.el.appendChild(b);
     }
     const estDeces = schema.id.indexOf('deces') !== -1;
     const referenceAge = () => estDeces ? etat.dateDeces : etat.dateNotification || (nouveau ? U.today() : '');
@@ -303,6 +315,7 @@ const FormEngine = (function () {
         });
       });
       if (etat.dateEstimee && out.dateNaissance) out.dateEstimee = 'Oui';
+      if (schema.completer) schema.completer(out);
       return out;
     }
 

@@ -405,7 +405,7 @@ const Admin = (function () {
     semaines();
     function rapportPdf(d) {
       const u = ses.user, fs = ses.fs || {};
-      const cachet = (admin ? u.Cachet : fs.Cachet) || '';
+      const cachet = (admin || ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1 ? u.Cachet : fs.Cachet) || '';
       let lieu = fs;
       if (admin) {
         const l = fsListe.filter(x => (!etat.departement || x.Departement === etat.departement) && (!etat.zoneSanitaire || x.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || x.Commune === etat.commune));

@@ -573,3 +573,10 @@ table.xl td.pc.bas, .bp.bas { background: #ff0000; color: #000; } table.xl td.pc
 td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c00000) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sans-agent th:nth-child(10), .sans-agent td:nth-child(10) { display: none; }
 .format-canevas td.num.val, .format-canevas td.num.val * { font-weight: 900 !important; color: var(--coul-val, #c00000) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* Listes placées dans le bandeau coloré : texte foncé, sinon le choix reste invisible */
+.titre-page select { color: #14212b; background-color: #fff; }
+.choix-annee { display: flex; align-items: center; gap: 6px; }
+.choix-annee select { width: auto; min-width: 190px; font-weight: 700; color: #14212b; border: 2px solid #e8a100; cursor: pointer; }
+.choix-annee .fleche { min-width: 42px; min-height: 42px; border: 0; border-radius: 6px; background: #e8a100; color: #14212b; font-size: 1.5rem; font-weight: 700; cursor: pointer; }
+.choix-annee .fleche:disabled { opacity: .35; cursor: default; }

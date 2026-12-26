@@ -188,7 +188,8 @@ const U = (function () {
   }
 
   function csv(lignes) {
-    const e = v => { v = String(v === undefined || v === null ? '' : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const e = v => { v = String(v === undefined || v === null ? '' : v); if (/^0\d{7,}$/.test(v)) return '="' + v + '"';
+      return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     return '\ufeff' + lignes.map(l => l.map(e).join(';')).join('\r\n');
   }
   function telecharger(nom, texte) {

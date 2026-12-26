@@ -72,6 +72,7 @@ const FichePapier = (function () {
   // La signature se pose sur la ligne « Signature », juste après le libellé : [début, milieu de la ligne] en points.
   // Les fiches sans libellé « Signature » gardent leur emplacement.
   const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f07: [426, 172], f08: [389, 576], f10: [173, 661], f11: [224, 745] };
+  const EXPOSANT = { dx: 36, dy: -2.5 };   // place du type d'hépatite par rapport à la case
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
     d = d || {}; c = c || {};
@@ -83,7 +84,7 @@ const FichePapier = (function () {
       out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s, txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start', cadran }); };
     // 2e emplacement du notificateur, non prévu dans le calage d'origine
     const a = c.info && c.info.ID ? (c.info.Auteur || { nom: c.info.CreePar, Signature: c.info.Signature }) : { nom: (((c.user || {}).Prenom || '') + ' ' + ((c.user || {}).Nom || '')).trim(), tel: (c.user || {}).Telephone, qualif: (c.user || {}).Qualification };
-    const defauts = { notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
+    const defauts = { auditStructure: id === 'deces_neonatal' ? (c.fs || {}).Nom : '', notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
     d = Object.assign({}, avecLabo(d));
     if (d.aspectLcr === 'Autre' && d.aspectLcrAutre) d.aspectLcr = d.aspectLcrAutre;
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
@@ -102,6 +103,13 @@ const FichePapier = (function () {
         return;
       }
       if (vide(v)) return;
+      // 3_BJ : nom trop long pour sa case = nom de famille au-dessus, prénoms en dessous
+      if (id === 'deces_maternel' && f.k === 'nom' && String(v || '').trim().length > 12 && /\s/.test(String(v).trim())) {
+        const mots = U.nomPropre(String(v).trim()).split(/\s+/);
+        let n = 1; while (n < mots.length - 1 && mots[n] === mots[n].toUpperCase()) n++;
+        [[mots.slice(0, n), -6.5], [mots.slice(n), 1.5]].forEach(l => out.push({ p: f.p, a: 'text', x: f.x + f.w / 2, y: f.y + l[1], w: f.w, s: 7.5, txt: l[0].join(' '), rot: 0, ancre: 'middle' }));
+        return;
+      }
       if (f.t === 't') { const centre = f.a !== 'start' && (f.w > 20 || f.c); texte(f.p, centre ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), centre ? 'middle' : 'start', f.k); }
       else if (f.t === 'd' || f.t === 'h' || f.t === 'e') {
         let parts;
@@ -118,6 +126,10 @@ const FichePapier = (function () {
       } else if (f.t === 'x') {
         const nm = x => (f.map && f.map[x] !== undefined) ? f.map[x] : x, ok = Array.isArray(v) ? v.map(nm).indexOf(f.v) !== -1 : String(nm(v)) === String(f.v);
         if (!ok) return;
+        if (f.k === 'maladie' && f.v === 'Hépatites' && d.typeHepatite) {   // type en exposant, en couleur, après le mot
+          const type = d.typeHepatite === 'Autre' ? d.typeHepatiteAutre || '' : d.typeHepatite === 'Indéterminé' ? '?' : d.typeHepatite === 'Cirrhose hépatique' ? 'Cirrhose' : d.typeHepatite;
+          out.push({ p: f.p, a: 'exposant', x: f.x + EXPOSANT.dx, y: f.y + EXPOSANT.dy, txt: type });
+        }
         const j = () => (R() - .5) * .4, s = f.s / 12 * 3.3;
         out.push({ p: f.p, a: 'x', segs: [[f.x - s + j(), f.y - s + j(), f.x + s + j(), f.y + s + j()], [f.x + s + j(), f.y - s + j(), f.x - s + j(), f.y + s + j()]] });
       }
@@ -137,6 +149,8 @@ const FichePapier = (function () {
         if (o.a === 'text') {
           const t = el('text', { class: o.cadran ? 'fp-cadran' : 'fp-texte', x: o.x, y: o.y, 'font-size': o.s.toFixed(1), 'text-anchor': o.ancre, 'data-w': o.w, transform: 'rotate(' + o.rot.toFixed(2) + ' ' + o.x + ' ' + o.y + ')', 'stroke-width': '.25' });
           t.textContent = o.txt; g.appendChild(t);
+        } else if (o.a === 'exposant') {
+          g.appendChild(Object.assign(el('text', { class: 'fp-exposant', x: o.x, y: o.y, style: 'font-family:Arial,sans-serif;font-size:7px;font-weight:bold;fill:#d6001c;stroke:none' }), { textContent: o.txt }));
         } else if (o.a === 'x') {
           o.segs.forEach(s => g.appendChild(el('line', { x1: s[0].toFixed(1), y1: s[1].toFixed(1), x2: s[2].toFixed(1), y2: s[3].toFixed(1), 'stroke-width': '1.25', 'stroke-linecap': 'round', fill: 'none' })));
         } else if (o.a === 'nom') g.appendChild(Object.assign(el('text', { x: o.x, y: o.y, 'text-anchor': 'middle', style: "font-family:'Arial Narrow','Roboto Condensed','Liberation Sans Narrow',sans-serif-condensed,Arial;font-size:9px;fill:#111;stroke:none" }), { textContent: o.txt }));

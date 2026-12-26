@@ -23,7 +23,7 @@ const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se 
 // CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires' };
+const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References' };
 const COLS = {
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
@@ -36,6 +36,8 @@ const COLS = {
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
   Transmissions: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'TransmisPar', 'DateTransmission'],
+  References: ['ID', 'Fichiers', 'Auteur', 'DateMaj'],
+  Audits: ['ID', 'DateAudit', 'Fichiers', 'Auteur', 'DateMaj'],
   Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees', 'ZoneSanitaire', 'DateTransmission', 'TransmisPar']
 };
 
@@ -106,13 +108,14 @@ function route_(action, payload, token) {
   const user = verifierToken_(token);
   definirPortee_(user, action, payload);
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
-  if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports'].indexOf(action) !== -1) actor.terr = perimetre_(user);
+  if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports', 'archivesZones'].indexOf(action) !== -1) actor.terr = perimetre_(user);
   if (action === 'lienEcran') {
     if (actor.role === 'ECRAN') fail_('Ce compte sert uniquement à l\u2019affichage.');
     const corps = Utilities.base64EncodeWebSafe(user.ID);
     return { ok: true, token: 'E.' + corps + '.' + signer_(corps + '|' + user.Hash) };
   }
   if (action === 'exportBase') return exportBase_(actor, payload || {});
+  if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
   // SPSMEH : consultation des seules fiches de décès maternels et néonatals de son département
   if (actor.role === 'SPSMEH') {
     if (action === 'me') return ACTIONS_CONNECTE.me(actor, payload);
@@ -134,6 +137,7 @@ function route_(action, payload, token) {
     if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (action === 'synthese') return synthese_(actor, payload);
     if (action === 'exportRapports') return exportRapports_(actor, payload);
+    if (action === 'archivesZones') return archivesZones_(actor, payload);
     if (portee !== 'COMMUNE' && ['listUsers', 'setUserActif', 'deleteUser'].indexOf(action) !== -1) return ACTIONS_GESTION[action](actor, payload);
     if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
     if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
@@ -226,6 +230,7 @@ function lireDans_(nom, fichier) {
   for (let i = 1; i < vals.length; i++) {
     const o = { _row: fichier ? fichier + '!' + (i + 1) : i + 1 };
     for (let j = 0; j < h.length; j++) o[h[j]] = vals[i][j] === undefined ? '' : vals[i][j];
+    if (nom === SH.USERS && o.Telephone !== '') o.Telephone = normTel_(o.Telephone);
     out.push(o);
   }
   if (MEMO) MEMO[nom] = out.map(o => Object.assign({}, o));
@@ -245,8 +250,37 @@ function ecrireLigne_(nom, obj, ligne) {
   const h = COLS[nom];
   if (fichier && sh.getLastColumn() < h.length) sh.getRange(1, 1, 1, h.length).setValues([h]);   // colonnes ajoutées par une nouvelle version
   const vals = h.map(c => (obj[c] === undefined || obj[c] === null) ? '' : obj[c]);
+  if (nom === SH.USERS) {   // la cellule est mise en texte avant l'écriture : le 0 reste
+    if (!ligne) { ligne = sh.getLastRow() + 1; if (ligne > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 1); }
+    sh.getRange(ligne, h.indexOf('Telephone') + 1).setNumberFormat('@');
+  }
   if (ligne) sh.getRange(ligne, 1, 1, h.length).setValues([vals]);
   else sh.appendRow(vals);
+}
+
+// Met la colonne Telephone en texte et remet tous les numéros à 10 chiffres
+function corrigerTelephones() {
+  const sh = feuille_(SH.USERS), col = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].indexOf('Telephone') + 1;
+  if (!col) return;
+  sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const plage = sh.getRange(2, col, n, 1);
+  plage.setValues(plage.getValues().map(l => [l[0] === '' ? '' : normTel_(l[0])]));
+}
+
+// Numéro tapé à la main dans le Sheet : le 0 est rétabli aussitôt
+function onEdit(e) {
+  const r = e && e.range;
+  if (!r) return;
+  const sh = r.getSheet();
+  if (sh.getName() !== 'Utilisateurs') return;
+  const col = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].indexOf('Telephone') + 1;
+  if (!col || col < r.getColumn() || col > r.getLastColumn()) return;
+  for (let i = Math.max(2, r.getRow()); i <= r.getLastRow(); i++) {
+    const c = sh.getRange(i, col), v = c.getValue();
+    if (v !== '') c.setNumberFormat('@').setValue(normTel_(v));
+  }
 }
 
 function supprimerLigne_(nom, ligne) { const r = reperer_(ligne); feuille_(nom, null, r.fichier).deleteRow(r.ligne); }
@@ -358,7 +392,10 @@ function hex_(bytes) { return bytes.map(b => ('0' + ((b < 0 ? b + 256 : b)).toSt
 function hash_(sel, mdp) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sel + '|' + mdp, Utilities.Charset.UTF_8)); }
 function normTel_(t) {
   let d = String(t || '').replace(/\D/g, '');
+  d = d.replace(/^00229/, '');
   if (d.length > 8 && d.indexOf('229') === 0) d = d.slice(3);
+  if (d.length === 9 && d.charAt(0) === '1') d = '0' + d;   // 0 de tête effacé par le tableur
+  if (d.length === 8) d = '01' + d;                          // ancien numéro à 8 chiffres
   return d;
 }
 function signer_(msg) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(msg, secret_())); }
@@ -423,6 +460,7 @@ function installer() {
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
+  corrigerTelephones();
   TYPES_FICHES.forEach(t => feuille_('F_' + t, ['ID']));
   return 'Installation terminée. Compte administrateur : ' + ADMIN_INITIAL.telephone;
 }
@@ -847,7 +885,7 @@ function inscription_(p) {
   const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone);
   const fonction = p.fonction === 'RESP' ? 'RESP' : p.fonction === 'AGENT' ? 'AGENT' : '';
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
-  if (tel.length < 8) fail_('Numéro de téléphone invalide.');
+  if (!/^0\d{9}$/.test(tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 0.');
   const lien = structures_(p), portee = lien.niveau || '';
   const labo = !portee && estNomLabo_(lien.structures[0].services[0].nom);
   if (!fonction && !labo && !portee) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
@@ -891,7 +929,7 @@ function saveUser_(a, p) {
   const ancien = p.id ? lire_(SH.USERS).find(u => u.ID === p.id) : null;
   if (a.role === 'ADMIN' && (p.role === 'ECRAN' || (ancien && ancien.Role === 'ECRAN'))) role = 'ECRAN';
   if (!nom) fail_('Le nom est obligatoire.');
-  if (tel.length < 8) fail_('Numéro de téléphone invalide (8 chiffres minimum).');
+  if (!/^0\d{9}$/.test(tel) && !(ancien && normTel_(ancien.Telephone) === tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 0.');
   if (role === 'ADMIN' || role === 'ECRAN') { fsId = ''; serviceId = ''; }
   else if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
   if (role !== 'ACTEUR') serviceId = '';
@@ -1847,6 +1885,19 @@ function synthese_(a, p) {
 }
 
 // Lignes à plat (un rapport × une maladie), uniquement les maladies avec au moins un cas : prêtes pour Excel / tableau croisé.
+function archivesZones_(a, p) {
+  if (!a.terr) fail_('Archives réservées aux comptes département, zone et commune.');
+  const fs = lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1), zoneDe = {};
+  fs.forEach(x => { zoneDe[x.ID] = x.ZoneSanitaire; });
+  if (p.zone && p.semaine) return synthese_(Object.assign({}, a, { terr: fs.filter(x => x.ZoneSanitaire === p.zone).map(x => x.ID) }), { annee: p.annee, semaine: p.semaine });
+  const zones = {};
+  rapportsPeriode_(a, { annee: p.annee, semaine: 1, semaineFin: 53 }).forEach(r => {
+    const z = zones[zoneDe[r.FSId]] || (zones[zoneDe[r.FSId]] = {});
+    z[r.Semaine] = (z[r.Semaine] || 0) + 1;
+  });
+  return { ok: true, zones: Object.keys(zones).sort().map(nom => ({ nom: nom, semaines: Object.keys(zones[nom]).map(Number).sort((x, y) => y - x).map(s => ({ semaine: s, rapports: zones[nom][s] })) })) };
+}
+
 function exportRapports_(a, p) {
   const lignes = [];
   rapportsPeriode_(a, p).forEach(r => {
@@ -2056,7 +2107,7 @@ function spsmehListe_(a, p) {
 function spsmehCompte_(a, p) {
   if (!motDePasseOk_(a.raw, String(p.ancien || ''))) fail_('Mot de passe actuel incorrect.');
   const ident = normTel_(p.identifiant);
-  if (ident.length < 8) fail_('L\u2019identifiant doit comporter au moins 8 chiffres.');
+  if (ident.length !== 10) fail_('L\u2019identifiant doit comporter 10 chiffres.');
   if (p.nouveau) motDePasseValide_(p.nouveau);
   return avecVerrou_(() => {
     if (lire_(SH.USERS).some(x => x.ID !== a.raw.ID && normTel_(x.Telephone) === ident)) fail_('Cet identifiant est déjà utilisé.');
@@ -2096,4 +2147,80 @@ function exportBase_(a, p) {
     });
   });
   return { ok: true, fiches: fiches, rapports: rapports };
+}
+
+// ============================================================
+// AUDITS DES DÉCÈS MATERNELS : le service dépose, la hiérarchie consulte
+// ============================================================
+function audits_(a, action, p) {
+  if (a.role === 'ECRAN') fail_('Accès non autorisé.');
+  const portee = a.role === 'FOCAL' ? String(a.raw.Portee || '') : '';
+  const coord = ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(portee) !== -1;
+  const depose = a.role === 'ACTEUR' || (a.role === 'FOCAL' && !coord);
+  if (coord) a.terr = perimetre_(a.raw);
+  const dep = a.role === 'SPSMEH' ? cleDep_(a.fs.Departement) : '';
+  const fiches = lire_(SH.FICHES).filter(f => TYPES_DECES.indexOf(f.Type) !== -1 && (dep ? cleDep_(f.Departement) === dep : filtrerFS_(a, {}, f)));
+  // Fiche de référence : pièce jointe facultative, jamais imprimée avec la notification
+  if (/^ref/.test(action)) return references_(a, action, p, fiches.find(f => f.ID === p.id), depose);
+  feuille_(SH.AUDITS, COLS[SH.AUDITS]);
+  const audits = lire_(SH.AUDITS);
+  const vue = f => {
+    const r = audits.find(x => x.ID === f.ID), res = resumeFiche_(f);
+    return { id: f.ID, type: f.Type, patient: f.Patient, semaine: f.Semaine, annee: f.Annee, fs: (fsParId_(f.FSId) || {}).Nom || '', dateNotification: res.DateNotification || f.DateNotification,
+      dateAudit: r ? String(r.DateAudit).slice(0, 10) : '', fichiers: r ? jsonSur_(r.Fichiers, []) : [] };
+  };
+  if (action === 'auditListe') return { ok: true, depose: depose, audits: fiches.map(vue) };
+  const f = fiches.find(x => x.ID === p.id);
+  if (!f) fail_('Fiche non accessible.');
+  if (action === 'auditFichier') {
+    const x = vue(f).fichiers.find(y => y.id === p.fichierId);
+    if (!x) fail_('Fichier introuvable.');
+    return { ok: true, nom: x.nom, mime: x.mime, base64: Utilities.base64Encode(DriveApp.getFileById(x.id).getBlob().getBytes()) };
+  }
+  if (!depose) fail_('Ce compte est en consultation seule.');
+  return avecVerrou_(() => {
+    const ancien = lire_(SH.AUDITS).find(x => x.ID === f.ID);
+    const r = ancien || { ID: f.ID, DateAudit: '', Fichiers: '[]' };
+    const liste = jsonSur_(r.Fichiers, []);
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.dateAudit || '')) fail_('Indiquez la date de l\u2019audit.');
+    r.DateAudit = p.dateAudit;
+    (p.fichiers || []).forEach(x => {
+      if (!TYPES_FICHIERS[x.mime] || !x.base64 || x.base64.length > 9000000) fail_('Fichier refusé (PDF, Word, Excel ou photo, 6 Mo maximum).');
+      const genre = x.genre === 'presence' ? 'presence' : 'rapport';
+      const nom = txt_(x.nom, 120).replace(/[\\/:*?"<>|]/g, '_') || 'fichier';
+      const fic = dossierInv_().createFile(Utilities.newBlob(Utilities.base64Decode(x.base64), x.mime, 'audit_' + f.ID + '_' + nom));
+      liste.push({ id: fic.getId(), nom: nom, mime: x.mime, genre: genre });
+    });
+    r.Fichiers = JSON.stringify(liste);
+    r.Auteur = (a.user.Prenom || '') + ' ' + (a.user.Nom || '');
+    r.DateMaj = maintenant_();
+    ecrireLigne_(SH.AUDITS, r, r._row);
+    return { ok: true };
+  });
+}
+
+function references_(a, action, p, f, depose) {
+  if (!f) fail_('Fiche non accessible.');
+  feuille_(SH.REFERENCES, COLS[SH.REFERENCES]);
+  const lire = () => lire_(SH.REFERENCES).find(x => x.ID === f.ID);
+  const fichiers = r => r ? jsonSur_(r.Fichiers, []) : [];
+  if (action === 'refListe') return { ok: true, depose: depose, fichiers: fichiers(lire()) };
+  if (action === 'refFichier') {
+    const x = fichiers(lire())[0];
+    if (!x) fail_('Fichier introuvable.');
+    return { ok: true, nom: x.nom, mime: x.mime, base64: Utilities.base64Encode(DriveApp.getFileById(x.id).getBlob().getBytes()) };
+  }
+  if (!depose) fail_('Ce compte est en consultation seule.');
+  if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(p.mime || '') || !p.base64 || p.base64.length > 9000000) fail_('Joignez une photo ou un PDF de 6 Mo maximum.');
+  return avecVerrou_(() => {
+    const r = lire() || { ID: f.ID, Fichiers: '[]' };
+    const nom = txt_(p.nom, 120).replace(/[\\/:*?"<>|]/g, '_') || 'fiche_de_reference';
+    const fic = dossierInv_().createFile(Utilities.newBlob(Utilities.base64Decode(p.base64), p.mime, 'reference_' + f.ID + '_' + nom));
+    fichiers(r).forEach(x => { try { DriveApp.getFileById(x.id).setTrashed(true); } catch (e) { /* déjà supprimé */ } });
+    r.Fichiers = JSON.stringify([{ id: fic.getId(), nom: nom, mime: p.mime }]);
+    r.Auteur = (a.user.Prenom || '') + ' ' + (a.user.Nom || '');
+    r.DateMaj = maintenant_();
+    ecrireLigne_(SH.REFERENCES, r, r._row);
+    return { ok: true };
+  });
 }

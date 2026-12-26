@@ -1,36 +1,37 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v108';
+const VERSION = 'notif-v117';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=108',
-  './assets/installer.js?v=108',
-  './assets/config.js?v=108',
-  './assets/geo.js?v=108',
-  './assets/api.js?v=108',
-  './assets/schemas.js?v=108',
-  './assets/form-engine.js?v=108',
-  './assets/canevas.js?v=108',
-  './assets/rapport.js?v=108',
-  './assets/cim-data.js?v=108',
-  './assets/cim.js?v=108',
-  './assets/layouts.js?v=108',
-  './assets/fiche-papier.js?v=108',
-  './assets/impression.js?v=108',
-  './assets/labo.js?v=108',
-  './assets/bord.js?v=108',
-  './assets/ecran.js?v=108',
-  './assets/inv-textes.js?v=108',
-  './assets/inv-canevas.js?v=108',
-  './assets/investigation.js?v=108',
-  './assets/admin.js?v=108',
-  './assets/offline.js?v=108',
-  './assets/spsmeh.js?v=108',
-  './assets/export.js?v=108',
-  './assets/app.js?v=108',
+  './assets/style.css?v=117',
+  './assets/installer.js?v=117',
+  './assets/config.js?v=117',
+  './assets/geo.js?v=117',
+  './assets/api.js?v=117',
+  './assets/schemas.js?v=117',
+  './assets/form-engine.js?v=117',
+  './assets/canevas.js?v=117',
+  './assets/rapport.js?v=117',
+  './assets/cim-data.js?v=117',
+  './assets/cim.js?v=117',
+  './assets/layouts.js?v=117',
+  './assets/fiche-papier.js?v=117',
+  './assets/impression.js?v=117',
+  './assets/labo.js?v=117',
+  './assets/bord.js?v=117',
+  './assets/ecran.js?v=117',
+  './assets/inv-textes.js?v=117',
+  './assets/inv-canevas.js?v=117',
+  './assets/investigation.js?v=117',
+  './assets/admin.js?v=117',
+  './assets/offline.js?v=117',
+  './assets/spsmeh.js?v=117',
+  './assets/export.js?v=117',
+  './assets/audit.js?v=117',
+  './assets/app.js?v=117',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',
   './assets/icons/favicon-32.png',
@@ -69,6 +70,15 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin) return;   // API externe : réseau uniquement
+  // La page d'accueil vient d'abord du réseau (4 s au plus) : une nouvelle version s'applique dès l'ouverture
+  if (r.mode === 'navigate') {
+    e.respondWith(caches.open(VERSION).then(c => {
+      const secours = () => c.match(r).then(x => x || c.match('./index.html'));
+      const frais = fetch(r.url, { cache: 'no-cache' }).then(rep => { if (rep.ok) { c.put(r, rep.clone()); return rep; } return secours().then(x => x || rep); }).catch(secours);
+      return Promise.race([frais, new Promise(ok => setTimeout(ok, 4000)).then(() => secours().then(x => x || frais))]);
+    }));
+    return;
+  }
   // Affichage immédiat depuis le cache, mise à jour en arrière-plan pour l'ouverture suivante
   e.respondWith(caches.open(VERSION).then(c => c.match(r).then(connu => {
     const frais = fetch(r, { cache: 'no-cache' }).then(rep => { if (rep.ok) c.put(r, rep.clone()); return rep; });
