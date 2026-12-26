@@ -69,6 +69,9 @@ const FichePapier = (function () {
     if (l.le) ['labReceptionZS', 'labResultatsZS', 'labEnvoiClinicien'].forEach(k => { x[k] = String(l.le).slice(0, 10); });
     return x;
   }
+  // La signature se pose sur la ligne « Signature », juste après le libellé : [début, milieu de la ligne] en points.
+  // Les fiches sans libellé « Signature » gardent leur emplacement.
+  const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f07: [426, 172], f08: [389, 576], f10: [173, 661], f11: [224, 745] };
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
     d = d || {}; c = c || {};
@@ -86,14 +89,15 @@ const FichePapier = (function () {
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
     const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10 });
-    const EXTRA = { f02: [t('@nomVisa', 232, 807, 175)], f04: [t('@nomVisa', 242, 749, 170)], f06: [t('enqStructure', 92, 810, 100)] };
+    const EXTRA = { f02: [t('@nomVisa', 340, 807, 175)], f04: [t('@nomVisa', 345, 749, 170)], f06: [t('enqStructure', 92, 810, 100)] };
     lay.f.concat(EXTRA[FICHES[id]] || []).forEach(f => {
       const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
       if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
-        const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', cx = f.x + f.w / 2, bas = f.y + f.h;
+        const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', ligne = LIGNE_SIG[FICHES[id]], cx = ligne ? Math.min(f.x + f.w / 2, ligne[0] + 70) : f.x + f.w / 2, bas = f.y + f.h;
         const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
-        if (sig) out.push({ p: f.p, a: 'img', href: sig, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
+        if (sig) out.push(ligne ? { p: f.p, a: 'img', href: sig, x: ligne[0], y: ligne[1] - 11, w: 75, h: 22, cale: 'xMinYMid meet' }
+          : { p: f.p, a: 'img', href: sig, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
         if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large * .4, y: bas - haut * .8, w: large * .8, h: haut * .8 });
         return;
       }
@@ -136,7 +140,7 @@ const FichePapier = (function () {
         } else if (o.a === 'x') {
           o.segs.forEach(s => g.appendChild(el('line', { x1: s[0].toFixed(1), y1: s[1].toFixed(1), x2: s[2].toFixed(1), y2: s[3].toFixed(1), 'stroke-width': '1.25', 'stroke-linecap': 'round', fill: 'none' })));
         } else if (o.a === 'nom') g.appendChild(Object.assign(el('text', { x: o.x, y: o.y, 'text-anchor': 'middle', style: "font-family:'Arial Narrow','Roboto Condensed','Liberation Sans Narrow',sans-serif-condensed,Arial;font-size:9px;fill:#111;stroke:none" }), { textContent: o.txt }));
-        else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: 'xMidYMid meet' }));
+        else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: o.cale || 'xMidYMid meet' }));
       });
       svg.appendChild(g);
       const page = document.createElement('div'); page.className = 'fp-page'; page.appendChild(svg); return page;
