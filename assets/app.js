@@ -6,10 +6,10 @@
   let session = U.Session.get();
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
-  const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_AGENT = [['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Synthèse'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Synthèse']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
@@ -244,7 +244,8 @@
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo', 'boucle', 'lien'].indexOf(page) === -1) page = 'notifier';
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
+    if (session.user.Role === 'AGENT' && (page === 'boucle' || page === 'lien')) page = 'accueil';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
     if (!doux) { contenu.innerHTML = ''; contenu.appendChild(squelette()); window.scrollTo(0, 0); }
@@ -364,7 +365,7 @@
     const info = (lib, v) => h('div', h('div.petit.muet', lib), h('b', v || '—'));
     zone.append(h('div.titre-page', h('div', h('h1', f.maladie || 'Fièvre hémorragique virale'), h('p', 'Notifiée le ' + U.fmtDate(f.date))), h('a.btn.sec', { href: '#/labo' }, 'Retour')),
       h('div.carte', h('div.grille', { style: 'grid-template-columns:repeat(auto-fit,minmax(160px,1fr))' }, info('Nom et prénom', f.patient), info('Âge', age), info('Service notificateur', f.service))),
-      Labo.partie(f, r, () => route()), r.convoyage && (f.pourLabo || f.echantillon) ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : '');
+      Labo.partie(f, r, () => route()), '');
   }
 
   // Nouvelle fiche : envoyée tout de suite si le réseau répond, sinon gardée sur l'appareil puis envoyée automatiquement.
@@ -409,7 +410,7 @@
     if (info && session.user.Role === 'FOCAL') {
       try {
         const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
-        if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null, f.echantillon && r.convoyage ? h('div.carte', h('h2', 'Laboratoire national'), Labo.envoi(f, () => route())) : null);
+        if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null, null : null);
       } catch (e) { U.toast(e.message, true); }
     }
     const resumeLabo = FichePapier.resumeLabo(donnees);

@@ -32,7 +32,7 @@ const FicheSchemas = (function () {
   const gps = () => F('gps', 'gps', 'Coordonnées GPS', { w: 4 });
   const residence = (extra) => sec('Résidence du cas', [
     txt('pays', 'Pays', { v: 'Bénin' }), F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }),
-    txt('arrondissement', 'Arrondissement'), txt('village', 'Ville / village / quartier'), txt('adresse', 'Adresse', { w: 2 }), rad('milieu', 'Milieu', LOCALITE)
+    txt('arrondissement', 'Arrondissement'), txt('village', 'Ville / village / quartier'), txt('adresse', 'Adresse', { w: 2 }), rad('milieu', 'Milieu', LOCALITE, { r: true })
   ].concat(extra || [], [gps()]));
   // Fiche générique : hors du Bénin, le découpage devient celui du pays de résidence, saisi librement
   // Âge inconnu : traité comme mineur
@@ -92,8 +92,8 @@ const FicheSchemas = (function () {
   SCHEMAS.maladie = {
     id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, COVID-19, varicelle, diphtérie, gale, bilharziose urinaire… et toute autre maladie non couverte par une fiche spécifique.',
     sections: [
-      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie (Dengue et Chikungunya : fiche fièvres hémorragiques)', { r: true, si: on('maladie', 'Autre') })]),
-      sec('Identification du patient', identite().reduce((l, c) => l.concat(c.k === 'parent' ? [Object.assign(c, { l: 'Père / mère / tuteur (obligatoire avant 18 ans)', r: mineur })] : c.k === 'telephone' ? [Object.assign(c, { r: true })] : c.k === 'ageMois' ? [c, num('ageJours', 'Âge (jours, si < 1 mois)', { min: 0, max: 31 })] : [c]), []).concat([txt('adresseParents', 'Adresse des parents / tuteurs (obligatoire avant 18 ans)', { r: mineur, w: 4 })])),
+      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie', { r: true, si: on('maladie', 'Autre') })]),
+      sec('Identification du patient', identite().reduce((l, c) => l.concat(c.k === 'parent' ? [Object.assign(c, { l: 'Père / mère / tuteur (obligatoire avant 18 ans)', r: mineur })] : c.k === 'telephone' ? [Object.assign(c, { r: true })] : c.k === 'ageMois' ? [c, num('ageJours', 'Âge (jours, si < 1 mois)', { min: 0, max: 31 })] : [c]), []).concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
       residenceGen(), socio(),
       sec('Histoire de la maladie', [
         dat('dateDebut', 'Date de début des symptômes', { r: true }), dat('dateConsultation', 'Date de consultation', { v: '@today' }),
@@ -472,6 +472,14 @@ const FicheSchemas = (function () {
     }));
     // l'âge est obligatoire pour les fiches qui comptent dans le rapport (date de naissance OU âge)
     if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
+    const faux = (k, l) => m.push({ k, l });
+    [['dateDebut', 'dateConsultation', 'La date de début des symptômes ne peut pas être après la date de consultation'],
+     ['dateConsultation', 'datePrelevement', 'La date de prélèvement ne peut pas être avant la date de consultation'],
+     ['dateConsultation', 'dateNotification', 'La date de notification ne peut pas être avant la date de consultation'],
+     ['datePrelevement', 'dateEnvoi', 'La date d\u2019envoi ne peut pas être avant la date de prélèvement'],
+     ['dateEnvoi', 'labReception', 'La réception au laboratoire ne peut pas être avant l\u2019envoi']].concat(['dateDebut', 'dateConsultation', 'datePrelevement'].map(k => ['dateNaissance', k, 'La date de naissance ne peut pas être après les autres dates']))
+      .forEach(([a, b, msg]) => { if (d[a] && d[b] && d[a] > d[b]) faux(b, msg); });
+    S.sections.forEach(sec => sec.champs.forEach(f => { if (f.t === 'tel' && d[f.k] && !/^01\d{8}$/.test(d[f.k]) && visible(S, sec, f, d)) faux(f.k, f.l + ' : 10 chiffres commençant par 01'); }));
     return m;
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);

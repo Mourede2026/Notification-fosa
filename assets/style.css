@@ -556,3 +556,15 @@ table.xl td.x { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 /* Tableau du département : taux par zone sanitaire */
 table.xl td.pc.ok, .bp.ok { background: #00b050; color: #000; } table.xl td.pc.moyen, .bp.moyen { background: #ffff00; color: #000; }
 table.xl td.pc.bas, .bp.bas { background: #ff0000; color: #000; } table.xl td.pc.vide, .bp.vide { background: #c9ced1; }
+
+/* Questions en gras, réponses normales */
+.formulaire label, .formulaire legend { font-weight: 700; }
+.formulaire label:has(input[type=radio]), .formulaire label:has(input[type=checkbox]), .formulaire input, .formulaire select, .formulaire textarea { font-weight: 400; }
+
+.bascule { display:inline-flex; align-items:center; gap:6px; cursor:pointer; position:relative; }
+.bascule input { position:absolute; opacity:0; width:1px; height:1px; }
+.bascule i { width:46px; height:24px; border-radius:12px; background:#aaa; position:relative; }
+.bascule i::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#fff; transition:left .2s; }
+.bascule input:checked + i { background:#1a7f37; }
+.bascule input:checked + i::after { left:24px; }
+.bascule input:focus-visible + i { outline:2px solid #1f6fd6; }

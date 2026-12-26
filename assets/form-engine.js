@@ -87,10 +87,19 @@ const FormEngine = (function () {
     const racine = h('form.formulaire', { novalidate: true, onsubmit: e => e.preventDefault() });
     const lignes = []; // { f, sec, el }
 
+    // Noms : première lettre de chaque mot en majuscule ; une saisie tout en majuscules est conservée
+    racine.addEventListener('focusout', e => {
+      const c = e.target, l = lignes.find(x => x.el.contains(c));
+      if (!l || l.f.t !== 'text' || !/^(nom|prenoms|parent|mere|pere|nomMere|nomProche|notifNom|enqNom)$/.test(l.f.k) || c.value === c.value.toUpperCase()) return;
+      const v = c.value.replace(/(^|[\s\-\/'’])(\p{Ll})/gu, (t, a, b) => a + b.toUpperCase());
+      if (v !== c.value) { c.value = v; maj(l.f.k, v); }
+    });
     function maj(k, v) {
       etat[k] = v;
       if (k === 'dateNaissance') delete etat.dateEstimee; // date saisie : elle fait foi
       const age = ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].indexOf(k) !== -1;
+      // Âge retapé alors qu'une date exacte existe : l'âge saisi remplace la date
+      if (age && etat.dateNaissance && !etat.dateEstimee) { etat.dateEstimee = 'Oui'; calcules.forEach(x => { if (x !== k) { etat[x] = ''; const i = lignes.find(y => y.f.k === x); if (i) i.el.querySelector('input,select').value = ''; } }); calcules.clear(); }
       const sansDate = !etat.dateNaissance && ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].some(x => etat[x] !== undefined && etat[x] !== '');
       if (age || ((etat.dateEstimee || sansDate) && ['dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1)) estimer();
       else if (['dateNaissance', 'dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1) ages();
@@ -139,7 +148,7 @@ const FormEngine = (function () {
       const poser = (k, v) => {
         const l = champs[k], el = l && l.el.querySelector('input,select'); if (!el) return;
         if (v === null) { if (calcules.delete(k)) { etat[k] = ''; el.value = ''; el.readOnly = false; l.el.querySelector('label').textContent = l.f.l + (l.f.r ? ' *' : ''); } return; }
-        calcules.add(k); etat[k] = v; el.value = v; el.readOnly = true;
+        calcules.add(k); etat[k] = v; el.value = v;
         l.el.querySelector('label').textContent = l.f.l + ' (calculé)' + (l.f.r ? ' *' : '');
         l.el.classList.remove('invalide'); const e = l.el.querySelector('.erreur'); if (e) e.remove();
       };
@@ -169,7 +178,14 @@ const FormEngine = (function () {
       let ctrl;
       if (nouveau && f.v !== undefined && f.k && etat[f.k] === undefined) etat[f.k] = valeurDefaut(f.v, ctx);
       switch (f.k === 'arrondissement' ? 'text_arr' : f.t) {
-        case 'text': case 'tel': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
+        case 'tel': {
+          const net = v => { let n = v.replace(/\D/g, ''); if (n.startsWith('0101') && n.length > 10) n = n.slice(2); return n.slice(0, 10); };
+          ctrl = h('input', { id, type: 'tel', inputmode: 'numeric', value: etat[f.k] || '', oninput: e => { e.target.value = net(e.target.value); maj(f.k, e.target.value); },
+            onfocus: e => { if (!e.target.value) e.target.value = '01'; },
+            onblur: e => { let n = e.target.value; if (n.length === 8 && !n.startsWith('01')) n = '01' + n; if (n === '01') n = ''; e.target.value = n; maj(f.k, n); } });
+          break;
+        }
+        case 'text': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
         case 'cim': {
         ctrl = saisieCim(id, etat[f.k] || '', v => maj(f.k, v));
         break;

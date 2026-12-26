@@ -11,13 +11,16 @@ const Labo = (function () {
 
   // Formulaire « Partie laboratoire », placé sous la fiche de notification
   function partie(f, r, apres) {
-    const champs = f.men ? SECTION.concat(LCR) : DENGUE, saisies = {};
+    const brut = f.men ? SECTION.concat(LCR) : DENGUE, champs = brut.filter(c => c[0] !== 'labAutres').concat(brut.filter(c => c[0] === 'labAutres')), saisies = {};
     const entrees = champs.map(c => { const fixe = c[0] === 'labReception' && f.saisi && !!f.valeurs.labReception;
       const v = String(c[0] === 'labReception' && !f.valeurs.labReception ? f.prel || U.today() : f.valeurs[c[0]] === undefined ? '' : f.valeurs[c[0]]);
       const e = Array.isArray(c[2]) ? h('select', (v && c[2].indexOf(v) === -1 ? c[2].concat([v]) : c[2]).map(o => h('option', { value: o, selected: o === v }, o || '—'))) : h('input', { type: c[2] || (NOMBRES.indexOf(c[0]) !== -1 ? 'number' : 'text'), min: 0, step: c[2] === 'time' ? 60 : 'any', value: v });
       e.disabled = !r.saisie || fixe; saisies[c[0]] = e; return h('div.champ', h('label', c[1]), e); });
     const btn = h('button.btn', { type: 'button', onclick: async () => {
       const valeurs = {}; Object.keys(saisies).forEach(k => valeurs[k] = saisies[k].value);
+      // Tout est obligatoire sauf « Autres résultats » ; une précision « autre » seulement si « Autre » est choisi
+      const manque = champs.filter(c => { const k = c[0], base = saisies[k.replace(/Autre$/, '')]; return k !== 'labAutres' && !valeurs[k] && (!/Autre$/.test(k) || (base && /autre/i.test(base.value))); });
+      if (manque.length) return U.toast('À renseigner : ' + manque.map(c => c[1]).join(', '), true);
       btn.disabled = true;
       try { await U.appel('labSave', { id: f.id, valeurs }); U.toast('Résultats soumis.'); apres(); }
       catch (e) { U.toast(e.message, true); btn.disabled = false; }
@@ -67,11 +70,13 @@ const Labo = (function () {
     const corps = h('div'); let q = '';
     const bascule = f => {
       const on = !!f.convoye;
-      const b = h('button.btn.petit' + (on ? '' : '.sec'), { type: 'button', 'aria-pressed': String(on), disabled: !r.convoyage, title: on ? 'Envoyé le ' + U.fmtDate(f.convoye) : '', onclick: async () => {
-        b.disabled = true;
-        try { await U.appel('labEnvoi', { id: f.id, envoye: !on }); f.convoye = on ? '' : U.today(); dessiner(); }
-        catch (e) { U.toast(e.message, true); b.disabled = false; }
-      } }, on ? 'Oui' : 'Non');
+      // Bascule Non / Oui : Non par défaut, réversible
+      const c = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Envoyé au laboratoire national', checked: on, disabled: !r.convoyage, onchange: async () => {
+        c.disabled = true;
+        try { await U.appel('labEnvoi', { id: f.id, envoye: c.checked }); f.convoye = c.checked ? U.today() : ''; dessiner(); }
+        catch (e) { U.toast(e.message, true); c.checked = on; c.disabled = false; }
+      } });
+      const b = h('label.bascule', { title: on ? 'Envoyé le ' + U.fmtDate(f.convoye) : '' }, h('span', 'Non'), c, h('i'), h('span', 'Oui'));
       return b;
     };
     const point = (nom, l) => h('tr', h('td', h('b', nom)), [l.length, l.filter(f => f.probable).length, l.filter(f => f.convoye).length, l.filter(f => f.probable && f.convoye).length].map(n => h('td', String(n))));

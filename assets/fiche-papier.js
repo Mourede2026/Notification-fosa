@@ -81,12 +81,12 @@ const FichePapier = (function () {
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
         const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', cx = f.x + f.w / 2, bas = f.y + f.h;
         const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
-        if (sig) out.push({ p: f.p, a: 'img', href: sig, x: f.x, y: bas - f.h, w: f.w, h: f.h });
-        if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large / 2, y: bas + 2 - haut, w: large, h: haut });
+        if (sig) out.push({ p: f.p, a: 'img', href: sig, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
+        if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large * .4, y: bas - haut * .8, w: large * .8, h: haut * .8 });
         return;
       }
       if (vide(v)) return;
-      if (f.t === 't') texte(f.p, f.c ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), f.c ? 'middle' : 'start', f.k);
+      if (f.t === 't') texte(f.p, f.w > 20 || f.c ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), f.w > 20 || f.c ? 'middle' : 'start', f.k);
       else if (f.t === 'd' || f.t === 'h' || f.t === 'e') {
         let parts;
         if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
