@@ -15,6 +15,26 @@
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
   const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
   const ICONES = {
+    'audits': '<path d="M9 4H6v17h6M15 4h3v6M9 3h6v3H9z"/><circle cx="16" cy="16" r="3.5"/><path d="M19 19l2.500 2.500"/>',
+    'labo': '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.500 15h9"/>',
+    'export': '<path d="M12 3v12M7 10l5 5 5-5M4 19v2h16v-2"/>',
+    'carte': '<path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/>',
+    'boucle': '<path d="M17 3l4 4-4 4M3 11V9a2 2 0 0 1 2-2h16M7 21l-4-4 4-4M21 13v2a2 2 0 0 1-2 2H3"/>',
+    'lien': '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9 12l6-5M11 7h4v4"/>',
+    'liens': '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+    'affichage': '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M21 16l-5-5-9 9"/>',
+    'epidemies': '<path d="M12 3L2 20h20zM12 10v4M12 17v.5"/>',
+    'agregat/flambees': '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 2 3 4 2-2 2-5 1-8z"/>',
+    'spsmeh': '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+    'inv-id': '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="11" r="2"/><path d="M6 16c.5-3 4.500-3 5 0M14 10h4M14 14h4"/>',
+    'inv-cas': '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M17 8h5M17 12h5"/>',
+    'inv-constats': '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    'inv-mesures': '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5"/>',
+    'inv-res': '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>',
+    'inv-eval': '<path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/>',
+    'inv-textes': '<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>',
+    'inv-fichiers': '<path d="M20 11l-8.500 8.500a5 5 0 0 1-7-7L13 4a3.500 3.500 0 0 1 5 5l-8.500 8.500a2 2 0 0 1-3-3L14 7"/>',
+    'inv-apercu': '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>',
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     fiches: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
@@ -32,6 +52,7 @@
     comptes: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'
   };
   const icone = href => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[href.replace('#/', '')] || '') + '</svg>';
+  window.iconeOnglet = icone;
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
   const estAdmin = () => session && session.user.Role === 'ADMIN';
 
@@ -191,6 +212,12 @@
   }
   setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
   const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  function copierAccesZone(c) {
+    const lien = c.motDePasse ? location.href.split('#')[0] + '#/acces/' + btoa(c.identifiant + ':' + c.motDePasse) : '';
+    const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe : ' + c.motDePasse : '');
+    navigator.clipboard.writeText(message).then(() => U.toast('Accès copié.'), () => U.modale('Accès de la zone', U.h('textarea', { readonly: true, rows: 6, style: 'width:100%' }, message), f => [U.h('button.btn', { onclick: f }, 'Fermer')]));
+  }
+  window.copierAccesZone = copierAccesZone;
   async function mesLiens(zone) {
     const h = U.h, r = await U.appel('mesLiens', {});
     zone.innerHTML = '';
@@ -205,6 +232,10 @@
         h('button.btn.petit', { type: 'button', onclick: () => navigator.clipboard.writeText(message).then(() => U.toast('Message copié.'), () => U.toast('Copiez le texte à la main.', true)) }, 'Copier le message'), ' ',
         dep() ? h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('spsmehReinit', {}); mesLiens(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe') : ''));
     });
+    if (r.comptesZones) zone.append(h('div.carte', h('h2', 'Comptes des zones sanitaires'), h('p.note', 'Créés automatiquement. Transmettez à chaque zone son accès.'),
+      h('div.defil', h('table.liste', h('tbody', r.comptesZones.map(c => h('tr', h('td', h('b', c.zone)), h('td.petit', c.identifiant), h('td.droite',
+        h('button.btn.petit', { type: 'button', onclick: () => copierAccesZone(c) }, 'Copier l’accès'), ' ',
+        h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('zoneReinit', { zone: c.zone }); U.toast('Nouveau mot de passe créé.'); mesLiens(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe'))))))))); 
     if (dep() || zs()) await gererStructures(zone);
   }
   // Sous les liens : le département ajoute ses zones, la zone ajoute et désactive ses formations sanitaires
@@ -212,12 +243,7 @@
     const h = U.h, refaire = () => mesLiens(zone);
     const envoyer = async (action, donnees, message) => { try { await U.appel(action, donnees); U.toast(message); refaire(); } catch (e) { U.toast(e.message, true); } };
     const champ = (lib, el) => h('div.champ', h('label', lib), el);
-    if (dep()) {
-      const nom = h('input', { type: 'text' });
-      zone.append(h('div.carte', h('h2', 'Ajouter une zone sanitaire'), champ('Nom de la zone sanitaire *', nom),
-        h('button.btn', { type: 'button', onclick: () => envoyer('saveZoneDep', { zoneSanitaire: nom.value }, 'Zone sanitaire ajoutée.') }, 'Ajouter')));
-      return;
-    }
+    if (dep()) return;   // les zones sanitaires sont préétablies
     const cle = t => U.norm(String(t)).replace('atakora', 'atacora').replace('kouffo', 'couffo');
     const d = GEO_BENIN.find(x => cle(x.d) === cle(session.fs.Departement)) || { d: session.fs.Departement, c: [] };
     const com = h('select', { onchange: () => { arr.value = ''; liste.innerHTML = ''; ((DECOUPAGE[com.value] || {}).a || []).forEach(a => liste.appendChild(h('option', { value: a }))); } }, h('option', { value: '' }, '— Choisir —'), d.c.map(c => h('option', { value: c }, c)));
@@ -523,7 +549,7 @@
       const aller = (lib, vers, off) => h('button.btn.sec', { type: 'button', disabled: off, onclick: () => { const w = vers(e.annee, e.semaine); e.annee = w.annee; e.semaine = w.semaine; charger(); } }, lib);
       semaines.replaceChildren(aller('Semaine précédente', U.semainePrec, false), aller('Semaine suivante', U.semaineSuiv, enCours));
       onglets.replaceChildren(...(rcse ? [] : [[true, 'Mes cas'], [false, focal ? 'Par service' : session.user.ServiceId ? 'Tout mon service' : 'Toute ma formation sanitaire']].map(([v, lib]) =>
-        h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); } }, lib))));
+        h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); }, html: icone(v ? 'compte' : 'equipe') }, h('span', ' ' + lib)))));
       corps.replaceChildren(h('p.chargement', 'Chargement…'));
       try {
         const r = await U.appel('listFiches', { annee: e.annee, semaine: e.semaine });

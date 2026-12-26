@@ -83,7 +83,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, zoneReinit: zoneReinit_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_
@@ -133,6 +133,7 @@ function route_(action, payload, token) {
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
     const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
+    if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
     if (portee === 'DEPARTEMENT' && action === 'spsmehReinit') return creerSPSMEH_(actor.fs.Departement, true);
     if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (action === 'synthese') return synthese_(actor, payload);
@@ -597,6 +598,7 @@ function fsZone_(dep, zs) { return { ID: 'ZS:' + dep + '|' + zs, Departement: de
 function zonesDuDep_(dep) {
   const z = {};
   lire_(SH.ZONES).concat(lire_(SH.FS)).forEach(x => { if (x.ZoneSanitaire && cleDep_(x.Departement) === cleDep_(dep)) z[cleZS_(dep, x.ZoneSanitaire)] = String(x.ZoneSanitaire); });
+  (ZONES_PAYS[cleDep_(dep)] || []).forEach(n => { const k = cleZS_(dep, n); if (!z[k]) z[k] = n; });
   return Object.keys(z).map(k => z[k]).sort();
 }
 function saveZoneDep_(a, p) {
@@ -623,7 +625,52 @@ function fsParId_(id) { if (String(id).indexOf('ZS:') === 0) { const v = String(
 // SIGLES DES ZONES SANITAIRES (paramétrage par l'administrateur)
 // Le sigle remplace le nom complet de la zone dans le champ « Zone sanitaire » du rapport imprimé (canevas 12_BJ).
 // ============================================================
-const cleZone_ = (dep, zs) => (String(dep || '') + '|' + String(zs || '')).trim().toUpperCase();
+// Comparaison sans accents, tirets ni espaces : « Cové-Zagnanado » et « COVE ZAGNANADO » désignent la même zone
+const cleZone_ = (dep, zs) => [dep, zs].map(t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '')).join('|');
+
+// Les 34 zones sanitaires du pays, par département
+const ZONES_PAYS = {
+  ALIBORI: ['Banikoara', 'Kandi-Gogounou-Segbana', 'Malanville-Karimama'],
+  ATACORA: ['Kouande-Pehunco-Kerou', 'Natitingou-Boukoumbe-Toucountouna', 'Tanguieta-Materi-Cobly'],
+  ATLANTIQUE: ['Abomey-Calavi-So-Ava', 'Allada-Toffo-Ze', 'Ouidah-Kpomasse-Tori-Bossito'],
+  BORGOU: ['Bembereke-Sinende', 'Nikki-Kalale-Perere', "Parakou-N'Dali", 'Tchaourou'],
+  COLLINES: ['Dassa-Glazoue', 'Savalou-Bante', 'Save-Ouesse'],
+  COUFFO: ['Aplahoue-Djakotomey-Dogbo', 'Klouekanme-Toviklin-Lalo'],
+  DONGA: ['Bassila', 'Djougou-Copargo-Ouake'],
+  LITTORAL: ['Cotonou 1-4', 'Cotonou 2-3', 'Cotonou 5', 'Cotonou 6'],
+  MONO: ['Come-Bopa-Grand-Popo-Houeyogbe', 'Lokossa-Athieme'],
+  OUEME: ['Adjohoun-Bonou-Dangbo', 'Akpro-Misserete-Avrankou-Adjarra', 'Porto-Novo-Aguegues-Seme-Podji'],
+  PLATEAU: ['Pobe-Adja-Ouere-Ketou', 'Sakete-Ifangni'],
+  ZOU: ['Bohicon-Zakpota-Zogbodomey', 'Cove-Zagnanado-Ouinhi', 'Djidja-Abomey-Agbangnizoun']
+};
+const COMPTE_ZONE = 'Compte de la zone';
+
+// Crée en une fois les comptes manquants des zones des départements demandés ; rend leurs identifiants
+function comptesZones_(deps, zoneReinit) {
+  return avecVerrou_(() => {
+    const tous = lire_(SH.USERS), pris = tous.map(u => normTel_(u.Telephone)), r = [];
+    deps.map(cleDep_).forEach(dep => zonesDuDep_(dep).forEach(zs => {
+      const k = cleZS_(dep, zs);
+      let u = tous.find(x => x.Qualification === COMPTE_ZONE && x.Portee === 'ZONE' && String(x.FSId).indexOf('ZS:') === 0 && cleZone_.apply(null, String(x.FSId).slice(3).split('|')) === k);
+      const reinit = u && zoneReinit && cleZS_(dep, zoneReinit) === k;
+      if (!u || reinit) {
+        let ident = u && u.Telephone;
+        if (!ident) { do { ident = '97' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (pris.indexOf(ident) !== -1); pris.push(ident); }
+        const mdp = 'Zs-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
+        const o = Object.assign({ ID: nouvelId_('U'), Nom: 'Zone sanitaire', Prenom: zs, Role: 'FOCAL', Portee: 'ZONE', FSId: 'ZS:' + dep + '|' + zs, ServiceId: '', Qualification: COMPTE_ZONE, Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp });
+        ecrireLigne_(SH.USERS, o, u && u._row);
+        u = o;
+      }
+      r.push({ departement: dep, zone: zs, identifiant: String(u.Telephone), motDePasse: String(u.MotDePasse || ''), actif: u.Actif });
+    }));
+    return r;
+  });
+}
+function zoneReinit_(a, p) {
+  const dep = a.role === 'ADMIN' ? p.departement : a.fs.Departement;
+  comptesZones_([dep], txt_(p.zone, 80));
+  return { ok: true };
+}
 let SIGLES_ZONES_ = null; // lu une seule fois par exécution
 function siglesZones_() {
   if (!SIGLES_ZONES_) {
@@ -656,9 +703,13 @@ function listZones_() {
     if (!zones[k]) zones[k] = { Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, NbFS: 0, Sigle: sig[k] || '', FS: [] };
     zones[k].NbFS++; zones[k].FS.push(f.Nom);
   });
+  DEPARTEMENTS.forEach(d => ZONES_PAYS[d].forEach(n => { const k = cleZone_(d, n); if (!zones[k]) zones[k] = { Departement: d, ZoneSanitaire: n, NbFS: 0, Sigle: sig[k] || '', FS: [] }; }));
+  const comptes = {};
+  comptesZones_(DEPARTEMENTS).forEach(c => { comptes[cleZS_(c.departement, c.zone)] = c; });
+  Object.keys(zones).forEach(k => { const z = zones[k]; z.Compte = comptes[cleZS_(z.Departement, z.ZoneSanitaire)] || null; });
   const l = Object.keys(zones).map(k => zones[k]).sort((a, b) => String(a.Departement).localeCompare(String(b.Departement)) || String(a.ZoneSanitaire).localeCompare(String(b.ZoneSanitaire)));
   const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui');
-  l.forEach(z => { z.Lien = actives.some(f => f.Departement === z.Departement && f.ZoneSanitaire === z.ZoneSanitaire) ? lienNiveau_('Z', z.Departement, z.ZoneSanitaire) : ''; });
+  l.forEach(z => { z.Lien = lienNiveau_('Z', z.Departement, z.ZoneSanitaire); });
   const departements = Array.from(new Set(actives.map(f => f.Departement).filter(Boolean))).sort().map(d => ({ Departement: d, Lien: lienNiveau_('D', d, '') }));
   return { ok: true, zones: l, departements: departements };
 }
@@ -1766,6 +1817,7 @@ function mesLiens_(a) {
   const r = liensNiveaux_(a);
   const deps = a.role === 'ADMIN' ? DEPARTEMENTS : a.raw.Portee === 'DEPARTEMENT' ? [a.fs.Departement] : [];
   r.spsmeh = deps.map(d => creerSPSMEH_(d, false));
+  if (a.role !== 'ADMIN' && a.raw.Portee === 'DEPARTEMENT') r.comptesZones = comptesZones_(deps);
   return r;
 }
 function liensNiveaux_(a) {

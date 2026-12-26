@@ -1,6 +1,6 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v123';
+const VERSION = 'notif-v125';
 const COQUILLE = [
   './',
   './index.html',

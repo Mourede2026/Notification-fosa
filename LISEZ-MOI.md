@@ -211,3 +211,8 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Le même jour, les heures sont comparées (l'heure du décès ne précède jamais celle de l'accouchement ou de la référence).
 - Aucune date future sur les fiches de décès. Alerte sous les deux rubriques en cause ; enregistrement bloqué tant qu'elle reste.
 - Mise à jour : redéposer le site dans GitHub ; `Code.gs` ne change pas.
+
+## v124 — Zones sanitaires préétablies
+- Les 34 zones sanitaires sont enregistrées par département ; leurs comptes sont créés automatiquement (page « Zone sanitaire » de l’administrateur, page des liens du département).
+- L’administrateur renseigne seulement les sigles. La zone crée ses formations sanitaires.
+- Mise à jour : recopier Code.gs dans Apps Script puis déployer une nouvelle version.

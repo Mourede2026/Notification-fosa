@@ -249,7 +249,7 @@ const Investigation = (function () {
       panneau.innerHTML = '';
       panneau.append(({ id: pId, cas: pCas, constats: pConstats, mesures: pMesures, res: pRes, eval: pEval, textes: pTextes, fichiers: pFichiers, apercu: pApercu })[onglet]());
     }
-    ONGLETS.forEach(o => nav.appendChild(h('button', { type: 'button', role: 'tab', 'data-o': o[0], onclick: () => { onglet = o[0]; dessinerPanneau(); window.scrollTo(0, 0); } }, o[1])));
+    ONGLETS.forEach(o => nav.appendChild(h('button', { type: 'button', role: 'tab', 'data-o': o[0], onclick: () => { onglet = o[0]; dessinerPanneau(); window.scrollTo(0, 0); }, html: window.iconeOnglet('inv-' + o[0]) }, h('span', ' ' + o[1]))));
 
     // Version à enregistrer : les textes générés ne sont conservés que s'ils ont été modifiés
     function aEnregistrer() { const o = JSON.parse(JSON.stringify(d)); o.txt = {}; Object.keys(d.edite).forEach(k => { if (d.edite[k]) o.txt[k] = d.txt[k]; }); return o; }

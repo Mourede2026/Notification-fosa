@@ -584,3 +584,5 @@ td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c000
 /* Chronologie des dates et heures */
 .champ.chrono-ko input { border-color: var(--rouge); background: #fff8f7; }
 .alerte.alerte-chrono { font-size: .85rem; padding: 6px 10px; margin: 6px 0 0; }
+
+.onglets button svg, .barre .btn svg { vertical-align: middle; flex: none; }
