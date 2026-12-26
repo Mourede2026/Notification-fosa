@@ -24,8 +24,23 @@ window.CIM = (function () {
   ];
   const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const vus = new Set(L.map(x => x[0]));   // les libellés d'usage courant ci-dessus passent en premier
-  const complet = L.concat(String(window.CIM_DATA || '').split('\n').filter(Boolean).map(l => l.split('\t')).filter(x => !vus.has(x[0])));
-  const items = complet.map(x => ({ code: x[0], label: x[1], txt: x[0] + ' — ' + x[1], net: ' ' + norm(x[0] + ' ' + x[1]).replace(/['’(),\[\]-]/g, ' ') }));
+  const enItem = x => ({ code: x[0], label: x[1], txt: x[0] + ' — ' + x[1], net: ' ' + norm(x[0] + ' ' + x[1]).replace(/['’(),\[\]-]/g, ' ') });
+  const items = L.map(enItem);   // liste courante, disponible immédiatement
+  // Classification complète (≈ 1 Mo) : chargée après l'ouverture, sans la retarder
+  let complete = false;
+  function completer() {
+    if (complete || !window.CIM_DATA) return;
+    complete = true;
+    String(window.CIM_DATA).split('\n').forEach(l => { const x = l.split('\t'); if (x[0] && !vus.has(x[0])) items.push(enItem(x)); });
+  }
+  function charger() {
+    const s = document.createElement('script');
+    s.src = 'assets/cim-data.js?v=95';
+    s.onload = completer;
+    s.onerror = () => { s.remove(); window.addEventListener('online', charger, { once: true }); };
+    document.head.appendChild(s);
+  }
+  window.addEventListener('load', () => setTimeout(charger, 1500));
   return {
     items,
     // « B05 — Rougeole » → « B05 » ; texte libre → premier mot

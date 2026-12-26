@@ -1,34 +1,34 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v94';
+const VERSION = 'notif-v95';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=94',
-  './assets/installer.js?v=94',
-  './assets/config.js?v=94',
-  './assets/geo.js?v=94',
-  './assets/api.js?v=94',
-  './assets/schemas.js?v=94',
-  './assets/form-engine.js?v=94',
-  './assets/canevas.js?v=94',
-  './assets/rapport.js?v=94',
-  './assets/cim-data.js?v=94',
-  './assets/cim.js?v=94',
-  './assets/layouts.js?v=94',
-  './assets/fiche-papier.js?v=94',
-  './assets/impression.js?v=94',
-  './assets/labo.js?v=94',
-  './assets/bord.js?v=94',
-  './assets/ecran.js?v=94',
-  './assets/inv-textes.js?v=94',
-  './assets/inv-canevas.js?v=94',
-  './assets/investigation.js?v=94',
-  './assets/admin.js?v=94',
-  './assets/offline.js?v=94',
-  './assets/app.js?v=94',
+  './assets/style.css?v=95',
+  './assets/installer.js?v=95',
+  './assets/config.js?v=95',
+  './assets/geo.js?v=95',
+  './assets/api.js?v=95',
+  './assets/schemas.js?v=95',
+  './assets/form-engine.js?v=95',
+  './assets/canevas.js?v=95',
+  './assets/rapport.js?v=95',
+  './assets/cim-data.js?v=95',
+  './assets/cim.js?v=95',
+  './assets/layouts.js?v=95',
+  './assets/fiche-papier.js?v=95',
+  './assets/impression.js?v=95',
+  './assets/labo.js?v=95',
+  './assets/bord.js?v=95',
+  './assets/ecran.js?v=95',
+  './assets/inv-textes.js?v=95',
+  './assets/inv-canevas.js?v=95',
+  './assets/investigation.js?v=95',
+  './assets/admin.js?v=95',
+  './assets/offline.js?v=95',
+  './assets/app.js?v=95',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',
   './assets/icons/favicon-32.png',
@@ -53,7 +53,16 @@ const COQUILLE = [
   './assets/fiches/f12-1.png'
 ];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => Promise.all(COQUILLE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting())); });
+// Indispensables à l'ouverture : tous doivent être enregistrés, sinon l'ancienne version reste en place.
+// Le reste (liste CIM, fiches papier, cartes, polices) est enregistré ensuite, sans bloquer.
+const indispensable = u => u === './' || /index\.html|manifest|style\.css|logo\.png|icon-192|\.js\?/.test(u) && !/cim-data/.test(u);
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => {
+    const ajouter = u => c.add(new Request(u, { cache: 'no-cache' }));
+    return Promise.all(COQUILLE.filter(indispensable).map(ajouter))
+      .then(() => Promise.all(COQUILLE.filter(u => !indispensable(u)).map(u => ajouter(u).catch(() => {}))));
+  }).then(() => self.skipWaiting()));
+});
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== 'fonds-carto').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
@@ -62,6 +71,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.open(VERSION).then(c => c.match(r).then(connu => {
     const frais = fetch(r, { cache: 'no-cache' }).then(rep => { if (rep.ok) c.put(r, rep.clone()); return rep; });
     if (connu) { e.waitUntil(frais.catch(() => {})); return connu; }
-    return frais.catch(() => c.match('./index.html'));
+    // La page d'accueil ne remplace qu'une page : jamais un script (l'application resterait bloquée)
+    return frais.catch(() => r.mode === 'navigate' ? c.match('./index.html') : Response.error());
   })));
 });

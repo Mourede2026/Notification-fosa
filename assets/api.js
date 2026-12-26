@@ -92,12 +92,16 @@ const U = (function () {
     if (!url || url.indexOf('COLLER_ICI') === 0) throw new Error('L’adresse du serveur n’est pas configurée (assets/config.js).');
     const s = Session.get();
     const echec = (msg, drapeau) => { const e = new Error(msg); if (drapeau) e[drapeau] = true; return e; };
-    let rep;
+    // Aucune demande n'attend sans fin : 20 s pour une lecture, 60 s pour un enregistrement
+    const arret = new AbortController(), minuteur = setTimeout(() => arret.abort(), LECTURES.indexOf(action) === -1 ? 60000 : 20000);
+    const tropLong = () => echec('Le serveur met trop de temps à répondre. Réessayez.', 'reseau');
+    let rep, data;
     try {
-      rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token: s && s.token }) });
-    } catch (e) { throw echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
-    let data;
-    try { data = await rep.json(); } catch (e) { throw echec('Réponse du serveur invalide.', 'reseau'); }
+      try {
+        rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token: s && s.token }), signal: arret.signal });
+      } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
+      try { data = await rep.json(); } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Réponse du serveur invalide.', 'reseau'); }
+    } finally { clearTimeout(minuteur); }
     if (data && data.reglSemaines) try { localStorage.setItem('notif-semaines', JSON.stringify(data.reglSemaines)); } catch (e) {}
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';

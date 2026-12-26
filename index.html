@@ -13,32 +13,46 @@
 <link rel="icon" type="image/png" sizes="48x48" href="assets/icons/favicon-48.png">
 <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <title>Notification des cas — Bénin</title>
-<link rel="stylesheet" href="assets/style.css?v=94">
-<script src="assets/installer.js?v=94"></script>
+<link rel="stylesheet" href="assets/style.css?v=95">
+<script src="assets/installer.js?v=95"></script>
 </head>
 <body>
-<div id="racine"><div class="squelette" style="padding:24px 16px"><div class="sq titre"></div><div class="sq ligne" style="width:60%"></div><div class="carte"><div class="sq ligne"></div><div class="sq ligne" style="width:85%"></div></div></div></div>
-<script src="assets/config.js?v=94"></script>
-<script src="assets/geo.js?v=94"></script>
-<script src="assets/api.js?v=94"></script>
-<script src="assets/schemas.js?v=94"></script>
-<script src="assets/form-engine.js?v=94"></script>
-<script src="assets/canevas.js?v=94"></script>
-<script src="assets/rapport.js?v=94"></script>
-<script src="assets/cim-data.js?v=94"></script>
-<script src="assets/cim.js?v=94"></script>
-<script src="assets/layouts.js?v=94"></script>
-<script src="assets/fiche-papier.js?v=94"></script>
-<script src="assets/impression.js?v=94"></script>
-<script src="assets/labo.js?v=94"></script>
-<script src="assets/bord.js?v=94"></script>
-<script src="assets/ecran.js?v=94"></script>
-<script src="assets/inv-textes.js?v=94"></script>
-<script src="assets/inv-canevas.js?v=94"></script>
-<script src="assets/investigation.js?v=94"></script>
-<script src="assets/admin.js?v=94"></script>
-<script src="assets/offline.js?v=94"></script>
-<script src="assets/app.js?v=94"></script>
+<div id="racine"><div id="demarrage" style="min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,sans-serif">
+<img src="assets/icons/icon-192.png" alt="" width="96" height="96">
+<b>Notification des cas</b>
+<p id="demarrage-msg" role="status">Ouverture…</p>
+<button id="demarrage-btn" type="button" class="btn" hidden onclick="location.reload()">Réessayer</button>
+</div></div>
+<script>
+(function () {
+  function secours(msg) {
+    var m = document.getElementById('demarrage-msg'); if (!m) return;   // l'application est affichée
+    m.textContent = msg; document.getElementById('demarrage-btn').hidden = false;
+  }
+  setTimeout(function () { secours('La connexion est lente. Le chargement continue ; vous pouvez aussi réessayer.'); }, 5000);
+  window.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') secours('Le chargement a été interrompu. Vérifiez la connexion puis réessayez.'); }, true);
+})();
+</script>
+<script defer src="assets/config.js?v=95"></script>
+<script defer src="assets/geo.js?v=95"></script>
+<script defer src="assets/api.js?v=95"></script>
+<script defer src="assets/schemas.js?v=95"></script>
+<script defer src="assets/form-engine.js?v=95"></script>
+<script defer src="assets/canevas.js?v=95"></script>
+<script defer src="assets/rapport.js?v=95"></script>
+<script defer src="assets/cim.js?v=95"></script>
+<script defer src="assets/layouts.js?v=95"></script>
+<script defer src="assets/fiche-papier.js?v=95"></script>
+<script defer src="assets/impression.js?v=95"></script>
+<script defer src="assets/labo.js?v=95"></script>
+<script defer src="assets/bord.js?v=95"></script>
+<script defer src="assets/ecran.js?v=95"></script>
+<script defer src="assets/inv-textes.js?v=95"></script>
+<script defer src="assets/inv-canevas.js?v=95"></script>
+<script defer src="assets/investigation.js?v=95"></script>
+<script defer src="assets/admin.js?v=95"></script>
+<script defer src="assets/offline.js?v=95"></script>
+<script defer src="assets/app.js?v=95"></script>
 <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

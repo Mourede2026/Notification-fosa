@@ -250,6 +250,10 @@
     const moi = ++numRoute;
     if (!doux) { contenu.innerHTML = ''; contenu.appendChild(squelette()); window.scrollTo(0, 0); }
     document.body.classList.remove('lat-ouvert');
+    if (!doux) setTimeout(() => {
+      const attente = moi === numRoute && contenu.querySelector(':scope > .squelette');
+      if (attente) attente.prepend(h('div.alerte', { role: 'status' }, 'La connexion est lente, les données arrivent… ', h('button.btn.sec.petit', { type: 'button', onclick: () => route() }, 'Réessayer')));
+    }, 4000);
     // Le gabarit de chargement reste affiché jusqu'à ce que la page ait de quoi s'afficher (plus d'écran blanc) ;
     // une navigation plus récente annule l'affichage d'une page plus ancienne
     const zone = h('div'); let affichee = false, redirige = false;
@@ -304,17 +308,22 @@
   async function accueil(zone) {
     const cur = U.semaineEpi(U.today()), b = U.bornes(cur.annee, cur.semaine);
     let lf, lr;
+    // Les boutons principaux s'affichent tout de suite ; les chiffres arrivent ensuite
+    zone.append(h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', 'Consulter, valider et imprimer le rapport de la semaine'))),
+      h('p.muet', { role: 'status' }, 'Chargement des données de la semaine…'));
     try { [lf, lr] = await Promise.all([U.appel('listFiches', { annee: cur.annee, semaine: cur.semaine }), U.appel('listReports', { annee: cur.annee })]); }
     catch (e) {
       if (!e.reseau) throw e;
       const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);
 
-      zone.append(h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondante'))), att || '');
+      zone.lastChild.textContent = 'Les données ne sont pas disponibles pour le moment. Vous pouvez tout de même notifier un cas.';
+      zone.append(att || '');
       return;
     }
     const recus = {}; lr.rapports.forEach(r => { recus[r.Annee + '-' + r.Semaine] = r; });
     const attenteAccueil = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);
     const courant = recus[cur.annee + '-' + cur.semaine], courantValide = courant && courant.Statut === 'Validé';
+    zone.innerHTML = '';
     zone.append(
       h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
         h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
@@ -410,7 +419,7 @@
     if (info && session.user.Role === 'FOCAL') {
       try {
         const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
-        if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null, null : null);
+        if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null);
       } catch (e) { U.toast(e.message, true); }
     }
     const resumeLabo = FichePapier.resumeLabo(donnees);
@@ -674,7 +683,7 @@
     const cur = U.semaineEpi(U.today());
     const lancer = () => U.prechauffer([['listFiches', { annee: cur.annee, semaine: cur.semaine }], ['listReports', { annee: cur.annee }],
       ['listFiches', { annee: cur.annee, semaine: '', type: '', q: '', departement: '', zoneSanitaire: '', commune: '' }]]);
-    if (window.requestIdleCallback) requestIdleCallback(lancer, { timeout: 2500 }); else setTimeout(lancer, 800);
+    setTimeout(lancer, 4000);   // laisse d'abord passer les demandes de la page affichée
   }
   async function demarrer() {
     const lien = location.hash.match(/^#\/ecran\/(E\.[\w=.-]+)/);
