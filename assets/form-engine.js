@@ -157,10 +157,13 @@ const FormEngine = (function () {
         if (acc) { acc.readOnly = true; if (etat.dateNaissance || source) mettre('dateAccouchement', etat.dateNaissance || ''); }
       }
     }
-    // Chronologie : message sous la date ou l'heure mal placée
+    // Chronologie : alerte sous les deux rubriques qui se contredisent
     function chrono() {
-      lignes.forEach(l => l.el.querySelectorAll('.alerte-chrono').forEach(e => e.remove()));
-      FS.incoherences(schema.id, etat).forEach(x => { const l = lignes.find(y => y.f.k === x.k); if (l) l.el.appendChild(h('span.alerte-chrono', { style: 'color:var(--rouge);font-size:.85rem' }, x.l)); });
+      lignes.forEach(l => { l.el.classList.remove('chrono-ko'); l.el.querySelectorAll('.alerte-chrono').forEach(e => e.remove()); });
+      FS.incoherences(schema.id, etat).forEach(x => [x.k, x.autre].forEach(k => {
+        const l = k && lignes.find(y => y.f.k === k); if (!l) return;
+        l.el.classList.add('chrono-ko'); l.el.appendChild(h('div.alerte.rouge.alerte-chrono', { role: 'alert' }, x.l));
+      }));
     }
     const PAYS_HORS = p => !!p && p !== 'Bénin';
     const estDeces = schema.id.indexOf('deces') !== -1;
@@ -215,9 +218,7 @@ const FormEngine = (function () {
       const n = champs.dateNaissance;
       if (n) {
         const ancien = n.el.querySelector('.alerte-age'); if (ancien) ancien.remove();
-        const fin = estDeces ? etat.dateDeces : '';
-        const msg = etat.dateNaissance && fin && fin < etat.dateNaissance ? 'La date de décès précède la date de naissance.'
-          : schema.id === 'deces_neonatal' && r && r.ageJours > 28 ? 'Plus de 28 jours : vérifiez les dates (décès néonatal : 0 à 28 jours).' : '';
+        const msg = schema.id === 'deces_neonatal' && r && r.ageJours > 28 ? 'Plus de 28 jours : vérifiez les dates (décès néonatal : 0 à 28 jours).' : '';
         if (msg) n.el.appendChild(h('span.alerte-age', { style: 'color:var(--rouge);font-size:.85rem' }, msg));
       }
     }
@@ -342,6 +343,7 @@ const FormEngine = (function () {
       lignes.forEach(l => { l.el.hidden = !FS.cond(l.f.si, etat); const etoile = typeof l.f.r === 'function' && l.el.querySelector('.req'); if (etoile) etoile.hidden = !l.f.r(etat); });
     }
     rafraichir();
+    chrono(); // fiche rouverte : les incohérences déjà enregistrées s'affichent tout de suite
 
     function donneesVisibles() {
       const out = {};
@@ -368,9 +370,10 @@ const FormEngine = (function () {
       const manque = FS.manquantsDetail(schema.id, d);
       manque.forEach(m => {
         const l = lignes.find(x => x.f.k === m.k || (x.f.t === 'gps' && m.k === 'gpsLon'));
-        if (l) { l.el.classList.add('invalide'); l.el.appendChild(h('span.erreur', 'À renseigner')); }
+        if (l) { l.el.classList.add('invalide'); if (!m.chrono) l.el.appendChild(h('span.erreur', m.erreur ? m.l : 'À renseigner')); }
         if (m.k === 'ageAns') ['dateNaissance', 'ageAns'].forEach(k => { const x = lignes.find(y => y.f.k === k); if (x) x.el.classList.add('invalide'); });
       });
+      chrono();
       return { donnees: d, manque };
     }
 

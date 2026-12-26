@@ -204,3 +204,10 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Sauts conditionnels sur les fiches (liste en tête du bloc « SAUTS CONDITIONNELS » dans `assets/schemas.js`).
 - Questions ajoutées, prévues par le canevas : rage (autres symptômes), décès maternel (enfants 3 et 4), tétanos néonatal (adresse de l'investigateur).
 - Mise à jour depuis la v80 : redéposer le site ; `Code.gs` ne change pas.
+
+## v123 — Cohérence des dates et heures (fiches de décès)
+- Ordre contrôlé (décès maternel) : naissance → doses Td → référence → décès → notification/enquête → audit. L'accouchement précède ou égale le décès, avant ou après la référence.
+- Décès néonatal : naissance = accouchement → référence → décès → notification → audit.
+- Le même jour, les heures sont comparées (l'heure du décès ne précède jamais celle de l'accouchement ou de la référence).
+- Aucune date future sur les fiches de décès. Alerte sous les deux rubriques en cause ; enregistrement bloqué tant qu'elle reste.
+- Mise à jour : redéposer le site dans GitHub ; `Code.gs` ne change pas.

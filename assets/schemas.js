@@ -520,8 +520,9 @@ const FicheSchemas = (function () {
   const CHRONO = {
     maladie: [N + 'dateDerniereDose', N + 'dateDebut dateConsultation ' + LAB + 'labEnvoiResultats labReceptionZS labEnvoiClinicien', N + 'dateDebut dateNotification', 'dateConsultation dateNotification'],
     autres_deces: [N + 'dateDebutMaladie dateConsultation dateDeces@heureDeces dateNotification dateEnquete', 'dateDeces dateAudit'],
-    deces_maternel: [N + TD + ' dateDeces dateNotification', N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateAudit', 'dateRef@heureRef dateDeces@heureDeces', 'dateArrivee@heureArrivee dateDeces@heureDeces'],
-    deces_neonatal: [N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateNotification', 'dateDeces dateAudit', 'dateRef@heureRef dateDeces@heureDeces'],
+    // Naissance, doses Td, référence, décès, notification (= enquête), audit. L'accouchement peut précéder ou suivre la référence.
+    deces_maternel: [N + TD + ' dateRef@heureRef dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces', N + 'dateArrivee@heureArrivee dateDeces@heureDeces', 'dateAccouchement dateNotification'],
+    deces_neonatal: [N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateRef@heureRef dateDeces@heureDeces'],
     fhv: [N + 'vaccFhvDate', N + 'dateDebut dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi dateReceptionLabo@heureReceptionLabo dateResultatsClinicien', 'dateDebut dateHospit', 'dateDebut dateDeces@heureDeces', 'datePrelevement dateConfirmation', 'dateDebut dateNotification dateReceptionFiche'],
     tetanos_neonatal: [TD, N + 'dateDebut dateAdmission', 'dateDebut dateNotification dateEnquete', 'dateNotification dateReponse'],
     mpox: [N + 'dateConsultation datePrelevement dateEnvoi dateReceptionLabo dateResultat', N + 'fievreDate', N + 'eruptionDate', N + 'vaccDerniere', N + 'dateNotification'],
@@ -530,24 +531,33 @@ const FicheSchemas = (function () {
     pfa_contact: [N + 'vpoDerniere', N + 'datePrelevement dateEnvoi dateReceptionLabo dateResultats', N + 'dateNotification'],
     mapi: [N + 'datePrise dateApparition dateNotification']
   };
+  // Chaque date est comparée à TOUTES celles qui la précèdent dans la chaîne (pas seulement à la voisine),
+  // en ignorant les rubriques vides ou masquées. Renvoie [{ k, autre, l }] : la rubrique fautive, celle qu'elle contredit, le message.
   function incoherences(type, d) {
     const S = SCHEMAS[type], noms = {}, out = [];
-    S.sections.forEach(s => s.champs.forEach(f => { noms[f.k] = f.l; }));
+    S.sections.forEach(s => s.champs.forEach(f => { if (f.k && visible(S, s, f, d)) noms[f.k] = /^dTd\d$/.test(f.k) ? f.l + ' de Td' : f.l; }));
+    const fr = v => String(v).split('-').reverse().join('/');
+    const quand = x => fr(x.j) + (x.h ? ' à ' + x.h : '');
+    const ajouter = (k, autre, l) => { if (!out.some(o => o.k === k || (/^dTd/.test(autre) && o.autre === autre))) out.push({ k, autre, l }); };
+    // Fiches de décès : aucune date dans le futur
+    if (/deces/.test(type)) {
+      const auj = new Date(), deux = n => String(n).padStart(2, '0'), jour = auj.getFullYear() + '-' + deux(auj.getMonth() + 1) + '-' + deux(auj.getDate());
+      Object.keys(noms).forEach(k => { if (/^(date|dTd)/.test(k) && k !== 'dateEstimee' && d[k] > jour) ajouter(k, null, 'Attention : « ' + noms[k] + ' » (' + fr(d[k]) + ') ne peut pas être dans le futur'); });
+    }
     (CHRONO[type] || []).forEach(chaine => {
-      let avant = null, strict = false;
+      const vus = []; let bloc = 0; // l'ordre n'est strict qu'entre rubriques liées par « < » (même bloc)
       chaine.split(/(<| )/).forEach(x => {
-        if (x === '<') strict = true;
+        if (x === ' ') bloc++;
         if (x === '<' || x === ' ' || !x) return;
-        const [k, kh] = x.split('@'), j = d[k];
-        if (!noms[k] || !j) return;
-        const h = kh ? d[kh] || '' : '';
-        if (avant) {
-          let msg = '', cle = k;
-          if (j < avant.j || (strict && j === avant.j)) msg = '« ' + noms[k] + ' » doit être ' + (strict ? 'après' : 'à partir de') + ' « ' + noms[avant.k] + ' »';
-          else if (j === avant.j && h && avant.h && h < avant.h) { cle = kh; msg = '« ' + noms[kh] + ' » ne peut pas précéder « ' + noms[avant.kh] + ' » le même jour'; }
-          if (msg && !out.some(o => o.k === cle)) out.push({ k: cle, l: msg });
+        const [k, kh] = x.split('@');
+        if (!noms[k] || !d[k]) return;
+        const b = { k, kh, j: d[k], h: kh && noms[kh] ? d[kh] || '' : '', bloc };
+        for (let i = vus.length - 1; i >= 0; i--) {
+          const a = vus[i], strict = b.bloc === a.bloc;
+          if (b.j < a.j || (strict && b.j === a.j)) { ajouter(b.k, a.k, 'Attention : « ' + noms[b.k] + ' » (' + quand(b) + ') ' + (strict ? 'doit venir après' : 'ne peut pas venir avant') + ' « ' + noms[a.k] + ' » (' + quand(a) + ')'); break; }
+          if (b.j === a.j && b.h && a.h && b.h < a.h) { ajouter(b.kh, a.kh, 'Attention : le même jour (' + fr(b.j) + '), « ' + noms[b.kh] + ' » (' + b.h + ') ne peut pas venir avant « ' + noms[a.kh] + ' » (' + a.h + ')'); break; }
         }
-        avant = { k, kh, j, h }; strict = false;
+        vus.push(b);
       });
     });
     return out;
@@ -561,14 +571,15 @@ const FicheSchemas = (function () {
     }));
     // l'âge est obligatoire pour les fiches qui comptent dans le rapport (date de naissance OU âge)
     if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
-    const faux = (k, l) => m.push({ k, l });
+    const faux = (k, l, chrono) => m.push({ k, l, erreur: true, chrono });
+    const ordre = incoherences(type, d);
     [['dateDebut', 'dateConsultation', 'La date de début des symptômes ne peut pas être après la date de consultation'],
      ['dateConsultation', 'datePrelevement', 'La date de prélèvement ne peut pas être avant la date de consultation'],
      ['dateConsultation', 'dateNotification', 'La date de notification ne peut pas être avant la date de consultation'],
      ['datePrelevement', 'dateEnvoi', 'La date d\u2019envoi ne peut pas être avant la date de prélèvement'],
      ['dateEnvoi', 'labReception', 'La réception au laboratoire ne peut pas être avant l\u2019envoi']].concat(['dateDebut', 'dateConsultation', 'datePrelevement'].map(k => ['dateNaissance', k, 'La date de naissance ne peut pas être après les autres dates']))
-      .forEach(([a, b, msg]) => { if (d[a] && d[b] && d[a] > d[b]) faux(b, msg); });
-    incoherences(type, d).forEach(x => faux(x.k, x.l));
+      .forEach(([a, b, msg]) => { if (d[a] && d[b] && d[a] > d[b] && !ordre.some(x => x.k === b)) faux(b, msg); });
+    ordre.forEach(x => faux(x.k, x.l, true));
     if (type === 'deces_neonatal') {
       if (d.dateNaissance && d.dateAccouchement && d.dateNaissance !== d.dateAccouchement) faux('dateAccouchement', 'La date de l\u2019accouchement doit être la date de naissance');
     }

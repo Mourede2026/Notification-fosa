@@ -416,7 +416,7 @@
     const erreurs = h('div.erreurs-form', { hidden: true, role: 'alert' });
     const btn = h('button.btn', { onclick: async () => {
       const v = moteur.valider();
-      if (v.manque.length) { erreurs.hidden = false; erreurs.innerHTML = ''; erreurs.append(h('b', v.manque.length + ' information(s) obligatoire(s) à renseigner :'), h('ul', v.manque.map(m => h('li', m.l)))); moteur.allerAuPremierEnDefaut(); return; }
+      if (v.manque.length) { erreurs.hidden = false; erreurs.innerHTML = ''; erreurs.append(h('b', v.manque.length + ' point(s) à compléter ou à corriger avant d’enregistrer :'), h('ul', v.manque.map(m => h('li', m.l)))); moteur.allerAuPremierEnDefaut(); return; }
       erreurs.hidden = true; btn.disabled = true; btn.textContent = 'Enregistrement…';
       const m = FS.meta(schema.id, v.donnees);
       try { const r = await enregistrerFiche(schema, v.donnees, m, info, itemLocal);
