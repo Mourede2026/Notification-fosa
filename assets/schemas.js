@@ -49,6 +49,8 @@ const FicheSchemas = (function () {
     sel('matrimonial', 'Statut matrimonial', MATRI), sel('niveau', 'Niveau scolaire', opts && opts.niveau || NIVEAU),
     sel('nationalite', 'Nationalité', NATION), txt('nationaliteAutre', 'Autre nationalité (précisez)', { si: on('nationalite', 'Autre nationalité') })
   ]);
+  // Fiche générique : toute la situation socio-démographique est obligatoire (les « précisez » quand ils s'affichent)
+  const toutObligatoire = s => { s.champs.forEach(c => { c.r = true; }); return s; };
   const notificateur = (extra) => sec('Notification', [
     dat('dateNotification', 'Date de notification', { r: true, v: '@today' }),
     txt('notifNom', 'Nom et prénom du notificateur', { r: true, v: '@user.nom', w: 2 }), txt('notifQualif', 'Qualification', { v: '@user.qualif' }), tel('notifTel', 'Téléphone', { v: '@user.tel' })
@@ -94,7 +96,7 @@ const FicheSchemas = (function () {
     sections: [
       sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie', { r: true, si: on('maladie', 'Autre') })]),
       sec('Identification du patient', identite().reduce((l, c) => l.concat(c.k === 'parent' ? [Object.assign(c, { l: 'Père / mère / tuteur (obligatoire avant 18 ans)', r: mineur })] : c.k === 'telephone' ? [Object.assign(c, { r: true })] : c.k === 'ageMois' ? [c, num('ageJours', 'Âge (jours, si < 1 mois)', { min: 0, max: 31 })] : [c]), []).concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
-      residenceGen(), socio(),
+      residenceGen(), toutObligatoire(socio()),
       sec('Histoire de la maladie', [
         dat('dateDebut', 'Date de début des symptômes', { r: true }), dat('dateConsultation', 'Date de consultation', { v: '@today' }),
         mul('signes', 'Signes et symptômes', ['Fièvre', 'Éruption cutanée', 'Diarrhée aqueuse', 'Vomissement', 'Selles sanguinolentes', 'Céphalée', 'Hémorragie', 'Raideur de la nuque', 'Altération de la conscience', 'Bombement de la fontanelle', 'Photophobie', 'Hydrophobie', 'Convulsions', 'Ictère', 'Fatigue intense', 'Nausée', 'Maux de gorge', 'Toux', 'Douleurs abdominales', 'Anorexie', 'Gonflement des ganglions', 'Crachats teintés de sang', 'Lésions cutanées', 'Difficultés respiratoires', 'Autres'], { r: true }),
