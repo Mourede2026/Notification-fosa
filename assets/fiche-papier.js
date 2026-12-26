@@ -77,10 +77,10 @@ const FichePapier = (function () {
     d = d || {}; c = c || {};
     const lay = L()[FICHES[id]]; if (!lay) return null;
     const out = [], R = alea(id + (c.info && c.info.ID || ''));
-    const texte = (p, x, y, w, s, txt, ancre, nom) => { if (txt === '' || txt === undefined || txt === null) return; R();
+    const texte = (p, x, y, w, s, txt, ancre, nom, cadran) => { if (txt === '' || txt === undefined || txt === null) return; R();
       if (nom && U.CLES_NOM.concat('@user.nom', '@nomVisa').indexOf(nom) !== -1) txt = U.nomPropre(txt);
       if (s >= 8) s = TAILLE;   // seul le code après le n° EPID, sans cadran, reste petit
-      out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s, txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start' }); };
+      out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s, txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start', cadran }); };
     // 2e emplacement du notificateur, non prévu dans le calage d'origine
     const a = c.info && c.info.ID ? (c.info.Auteur || { nom: c.info.CreePar, Signature: c.info.Signature }) : { nom: (((c.user || {}).Prenom || '') + ' ' + ((c.user || {}).Nom || '')).trim(), tel: (c.user || {}).Telephone, qualif: (c.user || {}).Qualification };
     const defauts = { notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
@@ -94,10 +94,10 @@ const FichePapier = (function () {
       const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
       if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
-        const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', ligne = LIGNE_SIG[FICHES[id]], cx = ligne ? Math.min(f.x + f.w / 2, ligne[0] + 70) : f.x + f.w / 2, bas = f.y + f.h;
+        const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', ligne = LIGNE_SIG[FICHES[id]], cx = ligne ? ligne[0] + 34 : f.x + f.w / 2, bas = f.y + f.h;
         const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
-        if (sig) out.push(ligne ? { p: f.p, a: 'img', href: sig, x: ligne[0], y: ligne[1] - 11, w: 75, h: 22, cale: 'xMinYMid meet' }
-          : { p: f.p, a: 'img', href: sig, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
+        if (sig) out.push(ligne ? { p: f.p, a: 'img', href: sig, sig: true, x: ligne[0], y: ligne[1] - 11, w: 75, h: 22, cale: 'xMinYMid meet' }
+          : { p: f.p, a: 'img', href: sig, sig: true, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
         if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large * .4, y: bas - haut * .8, w: large * .8, h: haut * .8 });
         return;
       }
@@ -108,7 +108,7 @@ const FichePapier = (function () {
         if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
         else if (f.t === 'h') parts = String(v).split(':').slice(0, 2);
         else { parts = String(v).split(f.k === '@epid' ? /[\/-]/ : '/').map(x => x.trim()); if (parts[0].toUpperCase() === 'BEN') parts.shift(); }
-        f.segs.forEach((sg, i) => { if (parts[i] !== undefined && parts[i] !== '') texte(f.p, (sg[0] + sg[1]) / 2, f.y, sg[1] - sg[0] + 1, f.s, parts[i], 'middle', f.k); });
+        f.segs.forEach((sg, i) => { if (parts[i] !== undefined && parts[i] !== '') texte(f.p, (sg[0] + sg[1]) / 2, f.y, sg[1] - sg[0] + 1, f.s, parts[i], 'middle', f.k, true); });
         // Le code de la maladie n'a pas de cadran : serré juste après celui du numéro
         if (f.k === '@epid' && parts[4]) texte(f.p, f.segs[3][1] + 5, f.y, 24, 7.5, parts[4], 'start', f.k);
       } else if (f.t === 'c') { // code numérique (profession, statut matrimonial…)
@@ -135,21 +135,46 @@ const FichePapier = (function () {
       const g = el('g', { class: 'fp-encre', fill: ENCRE, stroke: ENCRE });
       r.ops.filter(o => o.p === i).forEach(o => {
         if (o.a === 'text') {
-          const t = el('text', { x: o.x, y: o.y, 'font-size': o.s.toFixed(1), 'text-anchor': o.ancre, 'data-w': o.w, transform: 'rotate(' + o.rot.toFixed(2) + ' ' + o.x + ' ' + o.y + ')', 'stroke-width': '.25' });
+          const t = el('text', { class: o.cadran ? 'fp-cadran' : 'fp-texte', x: o.x, y: o.y, 'font-size': o.s.toFixed(1), 'text-anchor': o.ancre, 'data-w': o.w, transform: 'rotate(' + o.rot.toFixed(2) + ' ' + o.x + ' ' + o.y + ')', 'stroke-width': '.25' });
           t.textContent = o.txt; g.appendChild(t);
         } else if (o.a === 'x') {
           o.segs.forEach(s => g.appendChild(el('line', { x1: s[0].toFixed(1), y1: s[1].toFixed(1), x2: s[2].toFixed(1), y2: s[3].toFixed(1), 'stroke-width': '1.25', 'stroke-linecap': 'round', fill: 'none' })));
         } else if (o.a === 'nom') g.appendChild(Object.assign(el('text', { x: o.x, y: o.y, 'text-anchor': 'middle', style: "font-family:'Arial Narrow','Roboto Condensed','Liberation Sans Narrow',sans-serif-condensed,Arial;font-size:9px;fill:#111;stroke:none" }), { textContent: o.txt }));
-        else if (o.a === 'img') g.appendChild(el('image', { href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: o.cale || 'xMidYMid meet' }));
+        else if (o.a === 'img') g.appendChild(el('image', { class: o.sig ? 'fp-sig' : 'fp-cachet', href: o.href, x: o.x, y: o.y, width: o.w, height: o.h, preserveAspectRatio: o.cale || 'xMidYMid meet' }));
       });
       svg.appendChild(g);
       const page = document.createElement('div'); page.className = 'fp-page'; page.appendChild(svg); return page;
     });
   }
+  // Épaissit le trait d'une signature jusqu'à celui de l'écriture (les signatures déjà assez épaisses ne changent pas)
+  const TRAIT = 1.4;   // points
+  function epaissir(noeud) {
+    const img = new Image();
+    img.onload = () => {
+      const K = 6, W = Math.round(+noeud.getAttribute('width') * K), H = Math.round(+noeud.getAttribute('height') * K);
+      const toile = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+      const k = Math.min(W / img.width, H / img.height), w = img.width * k, h = img.height * k;
+      const x = (noeud.getAttribute('preserveAspectRatio') || '').indexOf('xMin') === 0 ? 0 : (W - w) / 2, y = (H - h) / 2;
+      const base = toile(), b = base.getContext('2d'); b.drawImage(img, x, y, w, h);
+      const p = b.getImageData(0, 0, W, H).data, plein = (i, j) => i >= 0 && j >= 0 && i < W && j < H && p[4 * (j * W + i) + 3] > 60;
+      let aire = 0, bord = 0;
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (plein(i, j)) { aire++; if (!plein(i - 1, j) || !plein(i + 1, j) || !plein(i, j - 1) || !plein(i, j + 1)) bord++; }
+      if (!aire || aire > W * H * .4) return;   // vide, ou image avec un fond
+      const r = Math.max(0, (TRAIT * K - 2 * aire / bord) / 2);
+      const res = toile(), c = res.getContext('2d'); c.drawImage(base, 0, 0);
+      if (r > 0) for (let n = 0; n < 16; n++) c.drawImage(base, r * Math.cos(n * Math.PI / 8), r * Math.sin(n * Math.PI / 8));
+      const d = c.getImageData(0, 0, W, H); for (let i = 3; i < d.data.length; i += 4) d.data[i] = Math.min(255, d.data[i] * 1.6);   // encre franche
+      c.putImageData(d, 0, 0);
+      noeud.setAttribute('href', res.toDataURL('image/png'));
+    };
+    img.src = noeud.getAttribute('href');
+  }
   // Réduit les textes trop longs pour leur case (après insertion dans le document)
   function ajuster(racine) {
+    racine.querySelectorAll('image.fp-sig').forEach(epaissir);
     racine.querySelectorAll('text[data-w]').forEach(t => {
       const w = parseFloat(t.getAttribute('data-w')), L = t.getComputedTextLength ? t.getComputedTextLength() : 0;
+      if (t.classList.contains('fp-cadran')) { if (L > w + 4) { t.setAttribute('textLength', w + 4); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } return; }
       if (w > 0 && L > w) { let s = parseFloat(t.getAttribute('font-size')); const k = w / L; if (k > .72) t.setAttribute('font-size', (s * k).toFixed(2)); else { t.setAttribute('font-size', (s * .72).toFixed(2)); t.setAttribute('textLength', w); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); } }
     });
   }
