@@ -534,7 +534,7 @@ const Bord = (function () {
       if (etat.dep || etat.autreZone ? !etat.benin : !etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', etat.dep || etat.autreZone ? 'Fond des communes indisponible : vérifiez la connexion ou placez communes-benin.geojson dans assets/geo.' : 'Fond de carte absent (dossier assets/geo).')); return; }
       const evts = evenements().filter(x => !etat.maladie || x.nom === etat.maladie);
       const tracer = x => etat.dep || etat.autreZone ? carteDepartement(x.nom, x.cas) : role() === 'ADMIN' && !etat.lieu && etat.deps ? carteNationale(x.nom, x.cas) : !etat.lieu && etat.benin && horsZone(x.cas) ? carteDepartement(x.nom, x.cas) : uneCarte(x.nom, x.cas);
-      const blocs = evts.map(x => { try { return tracer(x); } catch (e) { console.error(e); return h('div.alerte.rouge', 'Carte « ' + x.nom + ' » : ' + e.message + ' (version 111)'); } });
+      const blocs = evts.map(x => { try { return tracer(x); } catch (e) { console.error(e); return h('div.alerte.rouge', 'Carte « ' + x.nom + ' » : ' + e.message + ''); } });
       let choisi = Math.max(0, evts.findIndex(x => x.cas.length));
       const montrer = () => blocs.forEach((b, i) => { b.hidden = i !== choisi; });
       const sel = h('select', { 'aria-label': 'Carte affichée', onchange: e => { choisi = +e.target.value; montrer(); } }, evts.map((x, i) => h('option', { value: i }, x.nom + ' (' + x.cas.length + ')')));
@@ -558,7 +558,7 @@ const Bord = (function () {
       evenements().forEach(x => choix.appendChild(h('option', { value: x.nom }, x.nom)));
       etat.maladie = ''; dessiner();
     }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon le lieu de résidence du patient. · version 111')),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Carte des cas'), h('p', 'Selon le lieu de résidence du patient.')),
       h('div.barre', choix, territoire = h('select', { 'aria-label': 'Territoire', onchange: e => { etat.lieu = e.target.value; dessiner(); } }, h('option', { value: '' }, role() === 'ADMIN' ? 'Tout le Bénin' : 'Toute la zone sanitaire'), Object.keys(APP.ARRONDISSEMENTS).map(c => h('optgroup', { label: c }, h('option', { value: 'c|' + c }, 'Commune de ' + c), APP.ARRONDISSEMENTS[c].map(a => h('option', { value: 'a|' + c + '|' + a }, a))))), h('select', { 'aria-label': 'Année de la carte', onchange: e => { etat.annee = +e.target.value; charger(); } }, [0, 1, 2].map(i => h('option', { value: etat.annee - i }, String(etat.annee - i)))))), corps);
     try { const r = await fetch('assets/geo/arrondissements.geojson'); if (r.ok) etat.geo = await r.json(); const c = await fetch('assets/geo/communes.geojson'); if (c.ok) etat.communes = await c.json(); } catch (e) { /* fichier non fourni */ }
     try { const r = await fetch('assets/geo/departements.geojson'); if (r.ok) etat.deps = await r.json(); } catch (e) { /* carte de zone */ }

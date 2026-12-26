@@ -22,7 +22,7 @@ Site statique (GitHub Pages) + serveur Google Apps Script qui enregistre tout da
 Déposez tout le dossier dans un dépôt GitHub → **Settings > Pages** → branche `main`, dossier `/ (root)`.
 
 ### 3. Premier usage
-1. Connectez-vous avec le compte administrateur (par défaut : `0100000000` / `Admin2026!`) et **changez le mot de passe** (Mon compte).
+1. Connectez-vous avec le compte administrateur (identifiant `0100000000`, mot de passe provisoire envoyé à anssp.gouv.bj@gmail.com) et **changez le mot de passe** (Mon compte).
 2. **Formations sanitaires** : ajoutez-les une à une ou importez une liste (Département ; Zone sanitaire ; Commune ; Nom ; Type ; Secteur).
 3. **Comptes** : créez un compte par agent (téléphone + mot de passe, bouton « Générer ») rattaché à sa formation sanitaire.
 
@@ -216,3 +216,20 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Les 34 zones sanitaires sont enregistrées par département ; leurs comptes sont créés automatiquement (page « Zone sanitaire » de l’administrateur, page des liens du département).
 - L’administrateur renseigne seulement les sigles. La zone crée ses formations sanitaires.
 - Mise à jour : recopier Code.gs dans Apps Script puis déployer une nouvelle version.
+
+## Accès par e-mail
+1. Déployer Apps Script depuis le compte Google de l'administrateur (les e-mails partent de cette adresse).
+2. Renseigner ADRESSE_PLATEFORME dans Code.gs, exécuter une fois `testerCourriel` et accepter l'autorisation, puis déployer une nouvelle version.
+
+## v129 — Première connexion et accès
+- Correction : les comptes département, zone sanitaire, commune et SPSMEH restaient bloqués sur la page « Changez votre mot de passe ».
+- Numéro de téléphone : les nouveaux comptes doivent commencer par 01 (les identifiants créés automatiquement pour zones, SPSMEH et laboratoires ne changent pas).
+- Aucun lien ne contient de mot de passe.
+- Les mots de passe choisis par les utilisateurs ne sont visibles de personne ; seuls les mots de passe provisoires le sont (ceci remplace les notes plus anciennes).
+- Envoi d'e-mails : 100 destinataires par jour avec un compte Gmail, 1 500 avec Google Workspace.
+- Mise à jour : redéposer le site dans GitHub ; coller le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
+
+## v130
+- CIM-10 (autres décès) : les propositions s'affichent de nouveau pendant la saisie, avec un message quand rien ne correspond ; liste complète disponible hors connexion.
+- E-mail obligatoire pour tout nouveau compte. Expéditeur : anssp.gouv.bj@gmail.com (déployer le script avec ce compte, qui doit pouvoir modifier le classeur).
+- Si l'onglet `Utilisateurs` est vidé (garder la ligne de titres), l'administrateur est recréé et reçoit son mot de passe provisoire par e-mail.

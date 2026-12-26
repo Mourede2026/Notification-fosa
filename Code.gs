@@ -20,12 +20,13 @@ const FUSEAU = 'Africa/Lagos'; // heure du Bénin (UTC+1)
 const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se déconnecter » (ou compte désactivé)
 
 // Compte administrateur créé automatiquement à la première installation.
-// CHANGEZ le mot de passe dès la première connexion (menu « Mon compte »).
-const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000', motDePasse: 'Admin2026!' };
+// Son mot de passe provisoire est envoyé à EMAIL_ADMIN (et visible dans l'onglet Utilisateurs jusqu'à son changement).
+const EMAIL_ADMIN = 'anssp.gouv.bj@gmail.com';   // tous les messages partent de ce compte
+const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000' };
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
@@ -70,12 +71,12 @@ function doPost(e) {
 function json_(obj) { obj.reglSemaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg) { throw new Error(msg); }
 
-const ACTIONS_PUBLIQUES = { login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
+const ACTIONS_PUBLIQUES = { oubli: oubli_, login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
   getDecoupage: getDecoupage_, mesLiens: mesLiens_,
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
-  changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
+  premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
@@ -107,12 +108,20 @@ function route_(action, payload, token) {
   }
   const user = verifierToken_(token);
   definirPortee_(user, action, payload);
+  // Mot de passe provisoire : rien n'est accessible avant de l'avoir remplacé
+  if (user.Provisoire === 'Oui' && ['me', 'premiereConnexion', 'getDecoupage'].indexOf(action) === -1) fail_('Changez d\u2019abord votre mot de passe provisoire.');
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
   if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports', 'archivesZones'].indexOf(action) !== -1) actor.terr = perimetre_(user);
   if (action === 'lienEcran') {
     if (actor.role === 'ECRAN') fail_('Ce compte sert uniquement à l\u2019affichage.');
     const corps = Utilities.base64EncodeWebSafe(user.ID);
     return { ok: true, token: 'E.' + corps + '.' + signer_(corps + '|' + user.Hash) };
+  }
+  // Première connexion : ouverte à tous les comptes (y compris coordination et SPSMEH, sinon en lecture seule),
+  // et seulement tant que le mot de passe est provisoire ou que l'e-mail manque
+  if (action === 'premiereConnexion') {
+    if (user.Provisoire !== 'Oui' && user.Email) fail_('Pour changer votre mot de passe, passez par « Mon compte ».');
+    return premiereConnexion_(actor, payload || {});
   }
   if (action === 'exportBase') return exportBase_(actor, payload || {});
   if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
@@ -195,7 +204,7 @@ function feuille_(nom, entetes, fichier) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v12')) return;
+  if (cache.get('migre_v13')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -209,7 +218,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v12', '1', 21600);
+  cache.put('migre_v13', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -452,12 +461,12 @@ function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === 
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
-  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '' };
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '' };
 }
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v12');
+  CacheService.getScriptCache().remove('migre_v13');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -468,10 +477,13 @@ function installer() {
 
 function creerAdminSiVide_() {
   if (lire_(SH.USERS).length) return;
-  const sel = Utilities.getUuid();
-  ecrireLigne_(SH.USERS, {
-    ID: nouvelId_('U'), Nom: ADMIN_INITIAL.nom, Prenom: ADMIN_INITIAL.prenom, Telephone: normTel_(ADMIN_INITIAL.telephone),
-    Role: 'ADMIN', FSId: '', Qualification: 'Administrateur', Actif: 'Oui', Sel: sel, Hash: hash_(sel, ADMIN_INITIAL.motDePasse), DateCreation: maintenant_(), MotDePasse: ADMIN_INITIAL.motDePasse, Signature: ''
+  avecVerrou_(() => {
+    if (lire_(SH.USERS).length) return;
+    const mdp = mdpProvisoire_();
+    const admin = Object.assign({ ID: nouvelId_('U'), Nom: ADMIN_INITIAL.nom, Prenom: ADMIN_INITIAL.prenom, Telephone: normTel_(ADMIN_INITIAL.telephone),
+      Role: 'ADMIN', FSId: '', Qualification: 'Administrateur', Actif: 'Oui', Email: EMAIL_ADMIN, DateCreation: maintenant_(), Signature: '' }, champsProvisoires_(mdp));
+    ecrireLigne_(SH.USERS, admin);
+    envoyerAcces_(admin, mdp);
   });
 }
 
@@ -485,7 +497,8 @@ function motDePasseOk_(u, mdp) {
 // Après une connexion réussie : complète une ligne créée à la main dans le Sheet (ID, actif) et aligne l'empreinte et le mot de passe visible.
 function synchroniserCompte_(u, mdp) {
   if (u.Role === 'SPSMEH' && u.ID) return u;   // son nouveau mot de passe reste secret
-  const besoin = !u.ID || u.Actif === '' || u.Actif === undefined || String(u.MotDePasse || '') !== mdp || !u.Sel || hash_(u.Sel, mdp) !== u.Hash;
+  const enClair = String(u.MotDePasse || '') !== '';   // vide : mot de passe personnel, jamais réécrit en clair
+  const besoin = !u.ID || u.Actif === '' || u.Actif === undefined || (enClair && (!u.Sel || hash_(u.Sel, mdp) !== u.Hash));
   if (!besoin) return u;
   return avecVerrou_(() => {
     const m = Object.assign({}, u);
@@ -506,6 +519,14 @@ function login_(p) {
   const cle = 'echecs_' + tel;
   if (Number(cache.get(cle) || 0) >= 8) fail_('Trop de tentatives. Réessayez dans 10 minutes.');
   let u = lire_(SH.USERS).find(x => normTel_(x.Telephone) === tel);
+  // Code de récupération reçu par e-mail : il ne remplace l'ancien mot de passe que s'il est utilisé
+  if (u && u.Secours && !motDePasseOk_(u, String(p.motDePasse || '')) && Number(u.SecoursFin) > Date.now()) {
+    const s = String(u.Secours).split(':');
+    if (hash_(s[0], String(p.motDePasse || '')) === s[1]) {
+      u = Object.assign({}, u, { Sel: s[0], Hash: s[1], MotDePasse: '', Provisoire: 'Oui', Secours: '', SecoursFin: '' });
+      ecrireLigne_(SH.USERS, u, u._row);
+    }
+  }
   if (!u || !motDePasseOk_(u, String(p.motDePasse || ''))) {
     cache.put(cle, String(Number(cache.get(cle) || 0) + 1), 600);
     fail_('Téléphone ou mot de passe incorrect.');
@@ -532,13 +553,77 @@ function login_(p) {
   return { ok: true, token: creerToken_(u.ID), user: publicUser_(u), fs: fs ? publicFS_(fs) : null, service: svc ? publicService_(svc) : null };
 }
 
+// ============================================================
+// E-MAILS ET MOTS DE PASSE PROVISOIRES
+// Les messages partent du compte Google qui a déployé ce script (l'adresse de l'administrateur).
+// Indiquez ci-dessous l'adresse de la plateforme pour qu'elle figure dans les messages.
+// ============================================================
+const ADRESSE_PLATEFORME = '';
+function testerCourriel() {
+  const moi = String(Session.getEffectiveUser().getEmail()).toLowerCase();
+  if (moi !== EMAIL_ADMIN) fail_('Vous êtes connecté avec ' + moi + '. Ouvrez et déployez ce script avec ' + EMAIL_ADMIN + '.');
+  MailApp.sendEmail(EMAIL_ADMIN, 'Notification des cas : essai', 'L\u2019envoi des e-mails fonctionne.');
+}
+function emailValide_(v) {
+  const e = txt_(v, 120).toLowerCase();
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(e)) fail_('Adresse e-mail invalide.');
+  return e;
+}
+function courriel_(email, sujet, lignes) {
+  if (!email) return false;
+  try {
+    MailApp.sendEmail({ to: email, subject: 'Notification des cas : ' + sujet, name: 'Notification des cas',
+      body: lignes.concat(ADRESSE_PLATEFORME ? ['', 'Plateforme : ' + ADRESSE_PLATEFORME] : []).join('\n') });
+    return true;
+  } catch (e) { console.error(e); return false; }
+}
+const mdpProvisoire_ = () => 'Nc-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+function champsProvisoires_(mdp) { const sel = Utilities.getUuid(); return { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', Secours: '', SecoursFin: '' }; }
+const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Vous devrez le changer à la première connexion.']);
+const confirmerChangement_ = u => courriel_(u.Email, 'mot de passe modifié', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Le mot de passe du compte ' + u.Telephone + ' vient d\u2019être modifié.', 'Si ce n\u2019est pas vous, prévenez votre responsable.']);
+
+// Première connexion : nouveau mot de passe, e-mail, signature et cachet
+function premiereConnexion_(a, p) {
+  const mdp = String(p.nouveau || '');
+  motDePasseValide_(mdp);
+  if (a.raw.Provisoire === 'Oui' && motDePasseOk_(a.raw, mdp)) fail_('Choisissez un mot de passe différent du mot de passe provisoire.');
+  const email = emailValide_(p.email);
+  const signature = p.signature ? imageValide_(p.signature) : a.raw.Signature || '';
+  const cachet = p.cachet ? imageValide_(p.cachet) : '';
+  const collectif = a.raw.Role === 'SPSMEH' || a.role === 'ADMIN' || (a.service && estNomLabo_(a.service.Nom));
+  if (!signature && !collectif) fail_('La signature est obligatoire.');
+  const centre = !estCoord_(a.raw) && a.raw.Role !== 'SPSMEH' && a.raw.FSId ? lire_(SH.FS).find(x => x.ID === a.raw.FSId) : null;
+  if (centre && !centre.Cachet && !cachet && !collectif) fail_('Le cachet du centre est obligatoire.');
+  return avecVerrou_(() => {
+    const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID), sel = Utilities.getUuid();
+    const maj = Object.assign({}, u, { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: '', Provisoire: '', Email: email, Signature: signature, Secours: '', SecoursFin: '' }, cachet && !centre ? { Cachet: cachet } : {});
+    ecrireLigne_(SH.USERS, maj, u._row);
+    if (centre && !centre.Cachet && cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
+    confirmerChangement_(maj);
+    return { ok: true, user: publicUser_(maj) };
+  });
+}
+function oubli_(p) {
+  const saisi = txt_(p.identifiant, 120).toLowerCase(), tel = normTel_(saisi);
+  const cache = CacheService.getScriptCache(), cle = 'oubli_' + saisi, essais = Number(cache.get(cle) || 0);
+  if (saisi && essais < 3) {
+    cache.put(cle, String(essais + 1), 3600);
+    avecVerrou_(() => lire_(SH.USERS).filter(u => String(u.Actif) === 'Oui' && u.Email && (saisi.indexOf('@') > 0 ? String(u.Email).toLowerCase() === saisi : normTel_(u.Telephone) === tel)).slice(0, 5).forEach(u => {
+      const mdp = mdpProvisoire_(), sel = Utilities.getUuid();
+      ecrireLigne_(SH.USERS, Object.assign({}, u, { Secours: sel + ':' + hash_(sel, mdp), SecoursFin: String(Date.now() + 3600000) }), u._row);
+      courriel_(u.Email, 'mot de passe oublié', ['Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire (valable 1 heure) : ' + mdp, '', 'Si vous n\u2019avez rien demandé, ignorez ce message : votre mot de passe reste inchangé.']);
+    }));
+  }
+  return { ok: true };   // même réponse que le compte existe ou non
+}
 function changePassword_(a, p) {
   const u = a.raw;
   if (!motDePasseOk_(u, String(p.ancien || ''))) fail_('Ancien mot de passe incorrect.');
   motDePasseValide_(p.nouveau);
   return avecVerrou_(() => {
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)), MotDePasse: String(p.nouveau) }), u._row);
+    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)), MotDePasse: '', Provisoire: '' }), u._row);
+    confirmerChangement_(u);
     return { ok: true };
   });
 }
@@ -565,7 +650,7 @@ function saveProfile_(a, p) {
   const cachet = p.cachet === undefined || (a.raw.FSId && !estCoord_(a.raw)) ? undefined : imageValide_(p.cachet);
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
-    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, cachet === undefined ? {} : { Cachet: cachet });
+    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, cachet === undefined ? {} : { Cachet: cachet }, p.email ? { Email: emailValide_(p.email) } : {});
     ecrireLigne_(SH.USERS, maj, u._row);
     return { ok: true, user: publicUser_(maj) };
   });
@@ -657,7 +742,7 @@ function comptesZones_(deps, zoneReinit) {
         let ident = u && u.Telephone;
         if (!ident) { do { ident = '97' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (pris.indexOf(ident) !== -1); pris.push(ident); }
         const mdp = 'Zs-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
-        const o = Object.assign({ ID: nouvelId_('U'), Nom: 'Zone sanitaire', Prenom: zs, Role: 'FOCAL', Portee: 'ZONE', FSId: 'ZS:' + dep + '|' + zs, ServiceId: '', Qualification: COMPTE_ZONE, Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp });
+        const o = Object.assign({ ID: nouvelId_('U'), Nom: 'Zone sanitaire', Prenom: zs, Role: 'FOCAL', Portee: 'ZONE', FSId: 'ZS:' + dep + '|' + zs, ServiceId: '', Qualification: COMPTE_ZONE, Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui' });
         ecrireLigne_(SH.USERS, o, u && u._row);
         u = o;
       }
@@ -853,7 +938,7 @@ function assurerCompteLabo_(fsId) {
     let ident; do { ident = '99' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (pris.indexOf(ident) !== -1);
     const mdp = 'Lab-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
     ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: 'Laboratoire', Prenom: '', Telephone: ident, Role: 'ACTEUR', Portee: '', FSId: fsId, ServiceId: sv.ID,
-      Qualification: 'Laboratoire', Signature: '', Actif: 'Oui', Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, DateCreation: maintenant_() });
+      Qualification: 'Laboratoire', Signature: '', Actif: 'Oui', Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', DateCreation: maintenant_() });
   });
 }
 function listServices_(a, p) {
@@ -936,24 +1021,21 @@ function inscription_(p) {
   const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone);
   const fonction = p.fonction === 'RESP' ? 'RESP' : p.fonction === 'AGENT' ? 'AGENT' : '';
   if (!nom || !prenom) fail_('Le nom et le prénom sont obligatoires.');
-  if (!/^0\d{9}$/.test(tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 0.');
+  if (!/^01\d{8}$/.test(tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 01.');
   const lien = structures_(p), portee = lien.niveau || '';
   const labo = !portee && estNomLabo_(lien.structures[0].services[0].nom);
   if (!fonction && !labo && !portee) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
-  motDePasseValide_(p.motDePasse);
+  const email = emailValide_(p.email);
   const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
   const cachet = p.cachet ? imageValide_(p.cachet) : '';
-  if (!signature) fail_('La signature est obligatoire.');
-  if (!cachet && portee !== 'ZONE' && portee !== 'DEPARTEMENT') fail_('Le cachet du centre est obligatoire.');
   if (!txt_(p.qualification, 80)) fail_('La qualification est obligatoire.');
   return avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
-    const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, { ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: '', DateCreation: maintenant_() });
+    ecrireLigne_(SH.USERS, { Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', Sel: '', Hash: '', MotDePasse: '', DateCreation: maintenant_() });
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
     const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
@@ -980,7 +1062,7 @@ function saveUser_(a, p) {
   const ancien = p.id ? lire_(SH.USERS).find(u => u.ID === p.id) : null;
   if (a.role === 'ADMIN' && (p.role === 'ECRAN' || (ancien && ancien.Role === 'ECRAN'))) role = 'ECRAN';
   if (!nom) fail_('Le nom est obligatoire.');
-  if (!/^0\d{9}$/.test(tel) && !(ancien && normTel_(ancien.Telephone) === tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 0.');
+  if (!/^01\d{8}$/.test(tel) && !(ancien && normTel_(ancien.Telephone) === tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 01.');
   if (role === 'ADMIN' || role === 'ECRAN') { fsId = ''; serviceId = ''; }
   else if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
   if (role !== 'ACTEUR') serviceId = '';
@@ -991,20 +1073,26 @@ function saveUser_(a, p) {
     const champs = { Nom: nom, Prenom: prenom, Telephone: tel, Role: role, FSId: fsId || '', ServiceId: serviceId, Qualification: txt_(p.qualification, 80) };
     if (role === 'ACTEUR') champs.Portee = p.responsable ? 'RESP' : '';
     else if (a.role === 'ADMIN') champs.Portee = role === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(p.portee) !== -1 ? p.portee : '';
+    // E-mail obligatoire pour tout nouveau compte (sauf l'écran d'affichage, qui n'est pas une personne)
+    if (p.email) champs.Email = emailValide_(p.email);
+    else if (!p.id && role !== 'ECRAN') fail_('L\u2019adresse e-mail est obligatoire.');
     if (p.id) {
       const u = tous.find(x => x.ID === p.id);
       if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
       if (a.role === 'FOCAL') champs.FSId = u.FSId; // ne pas déplacer un acteur d'un autre centre
       if (u.ID === a.raw.ID && role !== 'ADMIN') fail_('Vous ne pouvez pas retirer votre propre rôle d\u2019administrateur.');
-      if (p.motDePasse) { motDePasseValide_(p.motDePasse); champs.Sel = Utilities.getUuid(); champs.Hash = hash_(champs.Sel, String(p.motDePasse)); champs.MotDePasse = String(p.motDePasse); }
-      ecrireLigne_(SH.USERS, Object.assign({}, u, champs), u._row);
-      return { ok: true, id: u.ID };
+      const nouveau = p.motDePasse && String(p.motDePasse) !== String(u.MotDePasse || '');
+      if (nouveau) { motDePasseValide_(p.motDePasse); Object.assign(champs, champsProvisoires_(String(p.motDePasse)), u.ID === a.raw.ID ? { Provisoire: '' } : {}); }
+      const maj = Object.assign({}, u, champs);
+      ecrireLigne_(SH.USERS, maj, u._row);
+      return { ok: true, id: u.ID, envoye: nouveau ? envoyerAcces_(maj, String(p.motDePasse)) : false };
     }
-    motDePasseValide_(p.motDePasse);
-    const sel = Utilities.getUuid();
+    const mdp = String(p.motDePasse || '') || mdpProvisoire_();
+    motDePasseValide_(mdp);
     const id = nouvelId_('U');
-    ecrireLigne_(SH.USERS, Object.assign({ ID: id, Actif: 'Oui', Sel: sel, Hash: hash_(sel, String(p.motDePasse)), MotDePasse: String(p.motDePasse), DateCreation: maintenant_() }, champs));
-    return { ok: true, id: id };
+    const neuf = Object.assign({ ID: id, Actif: 'Oui', DateCreation: maintenant_() }, champsProvisoires_(mdp), champs);
+    ecrireLigne_(SH.USERS, neuf);
+    return { ok: true, id: id, mdp: mdp, envoye: envoyerAcces_(neuf, mdp) };
   });
 }
 
@@ -1014,8 +1102,10 @@ function setUserActif_(a, p) {
     if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
     if (u.ID === a.raw.ID) fail_('Vous ne pouvez pas désactiver votre propre compte.');
     u.Actif = p.actif ? 'Oui' : 'Non';
+    const mdp = p.actif && !u.Hash && !u.MotDePasse ? mdpProvisoire_() : '';
+    if (mdp) Object.assign(u, champsProvisoires_(mdp));
     ecrireLigne_(SH.USERS, u, u._row);
-    return { ok: true };
+    return mdp ? { ok: true, identifiant: u.Telephone, mdp: mdp, envoye: envoyerAcces_(u, mdp) } : { ok: true };
   });
 }
 
@@ -2137,7 +2227,7 @@ function creerSPSMEH_(departement, reinit) {
       let ident = u && u.Telephone;
       if (!ident) do { ident = '98' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (tous.some(x => normTel_(x.Telephone) === ident));
       const mdp = 'Sps-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
-      const o = Object.assign({ ID: nouvelId_('U'), Nom: 'SPSMEH', Prenom: '', Role: 'SPSMEH', Portee: '', FSId: fsId, ServiceId: '', Qualification: 'SPSMEH', Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp });
+      const o = Object.assign({ ID: nouvelId_('U'), Nom: 'SPSMEH', Prenom: '', Role: 'SPSMEH', Portee: '', FSId: fsId, ServiceId: '', Qualification: 'SPSMEH', Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui' });
       ecrireLigne_(SH.USERS, o, u && u._row);
       u = o;
     }
@@ -2166,6 +2256,7 @@ function spsmehCompte_(a, p) {
     const u = Object.assign({}, a.raw, { Telephone: ident });
     if (p.nouveau) { u.Sel = Utilities.getUuid(); u.Hash = hash_(u.Sel, String(p.nouveau)); u.MotDePasse = ''; }
     ecrireLigne_(SH.USERS, u, a.raw._row);
+    if (p.nouveau) confirmerChangement_(u);
     return { ok: true, identifiant: ident };
   });
 }

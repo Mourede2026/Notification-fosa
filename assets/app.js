@@ -6,15 +6,16 @@
   let session = U.Session.get();
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
-  const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/audits', 'Audits de décès'], ['#/synthese', 'Synthèse']];
-  const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const ICONES = {
+    guide: '<path d="M12 6c-2-1.500-5-2-9-1.500v14c4-.5 7 0 9 1.500 2-1.500 5-2 9-1.500v-14c-4-.5-7 0-9 1.500zM12 6v14"/>',
     'audits': '<path d="M9 4H6v17h6M15 4h3v6M9 3h6v3H9z"/><circle cx="16" cy="16" r="3.5"/><path d="M19 19l2.500 2.500"/>',
     'labo': '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.500 15h9"/>',
     'export': '<path d="M12 3v12M7 10l5 5 5-5M4 19v2h16v-2"/>',
@@ -79,8 +80,6 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
-      if (!f.signature) { dire('Ajoutez votre signature : photo ou dessin.'); btn.disabled = false; return; }
-      if (!f.cachet && !/^[ZD]-/.test(invitation)) { dire('Ajoutez le cachet du centre : photo sur papier blanc.'); btn.disabled = false; return; }
       try { await U.appel('inscription', f); U.toast('Demande envoyée. ' + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
@@ -88,11 +87,7 @@
         fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
         fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
       champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification *', saisie('qualification', 'text', true)),
-      champ('Téléphone *', saisie('telephone', 'tel', true)), champ('Mot de passe * (6 caractères minimum)', saisie('motDePasse', 'password', true)),
-      champ('Ma signature (photo) *', h('input', { type: 'file', accept: 'image/*', onchange: async e => { if (e.target.files[0]) try { signer(await signaturePhoto(e.target.files[0])); } catch (x) { dire(x.message); } } })),
-      padSignature(signer), apercu,
-      champ('Cachet du centre (photo) *', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { f.cachet = await U.detourer(e.target.files[0]); apercuCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet du centre' })); } catch (x) { f.cachet = ''; apercuCachet.replaceChildren(); dire(x.message); } } })),
-      apercuCachet,
+      champ('Téléphone * (10 chiffres, commençant par 01)', saisie('telephone', 'tel', true)), champ('Adresse e-mail * (votre mot de passe provisoire y sera envoyé)', saisie('email', 'email', true)),
       btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
@@ -101,13 +96,44 @@
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
       const niveau = /^[ZDF]-/.test(invitation);
-      if (niveau) { [...racine.querySelectorAll('label')].filter(l => (invitation[0] === 'F' ? /^Ma fonction/ : /^(Ma fonction|Cachet du centre)/).test(l.textContent)).forEach(l => l.parentNode.remove()); if (invitation[0] !== 'F') apercuCachet.remove(); f.fonction = 'AGENT'; }
+      if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^Ma fonction/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : ['Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
       btn.disabled = false;
     } catch (x) { lieu.remove(); dire(x.message); }
   }
 
+  function oublie() {
+    const champ = U.h('input', { type: 'text', autocomplete: 'email', style: 'width:100%' });
+    U.modale('Mot de passe oublié', U.h('div', U.h('p', 'Saisissez votre numéro de téléphone ou votre adresse e-mail.'), champ),
+      fermer => [U.h('button.btn.sec', { onclick: fermer }, 'Annuler'), U.h('button.btn', { onclick: async () => {
+        try { await U.appel('oubli', { identifiant: champ.value }); fermer(); U.toast('Si un compte correspond, un mot de passe provisoire vient d’être envoyé à son adresse e-mail.'); } catch (e) { U.toast(e.message, true); }
+      } }, 'Envoyer')]);
+  }
+  const aCompleter = () => session.user.Role !== 'ECRAN' && (session.user.Provisoire === 'Oui' || session.user.Email === '');
+  // Première connexion : mot de passe personnel, e-mail, signature et cachet
+  function ecranPremiere() {
+    const h = U.h, u = session.user, f = { email: u.Email || '', nouveau: '', confirmation: '', signature: '', cachet: '' };
+    const msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
+    const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
+    const saisie = (k, type) => h('input', { type, required: true, value: f[k], autocomplete: type === 'password' ? 'new-password' : 'email', oninput: e => { f[k] = e.target.value; } });
+    const apSig = h('div.apercu-image'), apCachet = h('div.apercu-image');
+    const signer = img => { f.signature = img; apSig.replaceChildren(h('img', { src: img, alt: 'Votre signature' })); };
+    const fichier = fn => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { await fn(e.target.files[0]); } catch (x) { dire(x.message); } } });
+    racine.innerHTML = '';
+    racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
+      e.preventDefault(); msg.hidden = true;
+      if (f.nouveau !== f.confirmation) return dire('La confirmation ne correspond pas au nouveau mot de passe.');
+      try { const r = await U.appel('premiereConnexion', f); r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); U.toast('Mot de passe modifié. Un e-mail de confirmation vous est envoyé.'); demarrer(); }
+      catch (x) { dire(x.message); }
+    } }, h('h1', 'Changez votre mot de passe'), msg,
+      champ('Adresse e-mail *', saisie('email', 'email')), champ('Nouveau mot de passe * (6 caractères minimum)', saisie('nouveau', 'password')), champ('Confirmer le mot de passe *', saisie('confirmation', 'password')),
+      champ('Ma signature (photo ou dessin)', fichier(async x => signer(await signaturePhoto(x)))), padSignature(signer), apSig,
+      champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), apCachet,
+      h('button.btn.bloc', { type: 'submit' }, 'Enregistrer'),
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
+  }
   function ecranConnexion() {
     const invitation = lienService();
     window.onbeforeunload = null;
@@ -125,8 +151,8 @@
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), lieu, msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone ou identifiant'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
       invitation ? h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:12px', onclick: ecranInscription }, 'Je n’ai pas encore de compte : m’inscrire') : null,
-      h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? 'Mot de passe oublié ? Contactez ' + (/^[ZD]-/.test(invitation) ? 'l’administrateur.' : 'le point focal ou l’administrateur.') : 'Pas encore de compte ? Utilisez le lien de votre service envoyé par votre point focal. Mot de passe oublié ? Contactez le point focal ou l’administrateur.'))));
-    if (window.ACCES) { tel.value = window.ACCES.ident; mdp.value = window.ACCES.mdp; window.ACCES = null; }
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:12px', onclick: oublie }, 'Mot de passe oublié ?'),
+      h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? '' : 'Pas encore de compte ? Utilisez le lien envoyé par votre responsable.'))));
     tel.focus();
     if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
       lieu.textContent = ''; lieu.append(...(/^[ZDF]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
@@ -136,7 +162,7 @@
   // ---------------------------------------------------------------- Structure
   function structure() {
     if (session.user.Role === 'ECRAN') return;
-    const nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    const nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle() : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -194,7 +220,7 @@
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
   const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
-    zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']]);
+    zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]);
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
     if (!session || !coord() || !dep()) return;
@@ -211,10 +237,10 @@
       h('a.btn.petit', { href: '#/investigations' }, 'Voir les rapports'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: marquer }, 'Marquer comme vu')));
   }
   setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
-  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']];
+  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   function copierAccesZone(c) {
-    const lien = c.motDePasse ? location.href.split('#')[0] + '#/acces/' + btoa(c.identifiant + ':' + c.motDePasse) : '';
-    const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe : ' + c.motDePasse : '');
+    const lien = location.href.split('#')[0];
+    const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe provisoire : ' + c.motDePasse : '');
     navigator.clipboard.writeText(message).then(() => U.toast('Accès copié.'), () => U.modale('Accès de la zone', U.h('textarea', { readonly: true, rows: 6, style: 'width:100%' }, message), f => [U.h('button.btn', { onclick: f }, 'Fermer')]));
   }
   window.copierAccesZone = copierAccesZone;
@@ -226,8 +252,8 @@
       return h('p', h('b', x.nom), ' ', x.lien ? h('button.btn.sec.petit', { type: 'button', onclick: () => navigator.clipboard.writeText(url).then(() => U.toast('Lien copié.'), () => U.toast(url)) }, 'Copier le lien') : h('span.muet', 'Ajoutez d’abord une formation sanitaire'));
     })));
     (r.spsmeh || []).forEach(c => {
-      const lien = c.motDePasse ? location.href.split('#')[0] + '#/acces/' + btoa(c.identifiant + ':' + c.motDePasse) : '';
-      const message = 'SPSMEH ' + c.departement + (lien ? '\nLien : ' + lien + '\nIdentifiant : ' + c.identifiant + '\nMot de passe : ' + c.motDePasse : '\nIdentifiant : ' + c.identifiant + '\nMot de passe modifié par le SPSMEH');
+      const lien = c.motDePasse ? location.href.split('#')[0] : '';
+      const message = 'SPSMEH ' + c.departement + (lien ? '\nLien : ' + lien + '\nIdentifiant : ' + c.identifiant + '\nMot de passe provisoire : ' + c.motDePasse : '\nIdentifiant : ' + c.identifiant + '\nMot de passe modifié par le SPSMEH');
       zone.append(h('div.carte', h('h2', 'Compte SPSMEH — ' + c.departement), h('textarea', { readonly: true, rows: 5, style: 'width:100%' }, message),
         h('button.btn.petit', { type: 'button', onclick: () => navigator.clipboard.writeText(message).then(() => U.toast('Message copié.'), () => U.toast('Copiez le texte à la main.', true)) }, 'Copier le message'), ' ',
         dep() ? h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('spsmehReinit', {}); mesLiens(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe') : ''));
@@ -267,8 +293,19 @@
     } catch (e) { zone.append(h('div.alerte.rouge', e.message)); }
   }
 
+  // Chaque compte n'a que le guide de son niveau
+  function guide(zone) {
+    const h = U.h, p = session.user.Portee;
+    const nom = session.user.Role === 'SPSMEH' ? '9_SPSMEH' : estAdmin() ? '1_Administrateur' : dep() ? '2_Departement' : zs() ? '3_Zone_sanitaire' : coord() ? '4_Commune'
+      : labo() ? '8_Laboratoire' : collecteur() ? '7_Agent' : p === 'RESP' ? '6_Responsable_service' : '5_Point_focal';
+    const url = 'assets/guides/Guide_' + nom + '.pdf';
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('h1', 'Guide utilisateur')), h('div.carte', h('p', 'Le guide de votre niveau : lisez-le, imprimez-le ou gardez-le sur votre appareil.'),
+      h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, 'Ouvrir et imprimer'), ' ', h('a.btn.sec', { href: url, download: 'Guide_utilisateur.pdf' }, 'Télécharger (PDF)')));
+  }
+
   async function route(doux) {
-    if (!session) return;
+    if (!session || (aCompleter() && session.user.Role !== 'ECRAN')) return;
     if (session.user.Role === 'ECRAN') return Ecran.demarrer();
     if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => Object.assign(DECOUPAGE, r.communes)).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
     saisie = false;
@@ -277,8 +314,8 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
-    if (labo()) { if (['labo', 'compte', 'fiche'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo'].indexOf(page) === -1) page = 'notifier';
+    if (labo()) { if (['labo', 'compte', 'fiche', 'guide'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo', 'guide'].indexOf(page) === -1) page = 'notifier';
     if (session.user.Role === 'AGENT' && (page === 'boucle' || page === 'lien')) page = 'accueil';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
@@ -296,6 +333,7 @@
     try {
       const admin = estAdmin();
       if (page === 'export' && (session.user.Role === 'FOCAL' || session.user.Role === 'ADMIN' || session.user.Role === 'SPSMEH')) { montrer(); await Exporter.page(zone); return; }
+      if (page === 'guide') { montrer(); guide(zone); return; }
       if (page === 'audits') { montrer(); await Audit.page(zone); return; }
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
@@ -681,7 +719,7 @@
 
   function compte(zone) {
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
-    const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
+    const profil = { email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
     let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; }, onchange: k === 'nom' || k === 'prenom' ? e => { profil[k] = e.target.value = U.nomPropre(e.target.value); } : null }));
@@ -702,14 +740,14 @@
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
         try {
-          const r = await U.appel('saveProfile', { nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet });
+          const r = await U.appel('saveProfile', { email: profil.email, nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet });
           if (!centre && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
           if (centre && cachetModifie) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; r.user.Cachet = cachet; }
           U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
       } }, h('h2', 'Mes informations'),
-        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 })),
+        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
           h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
@@ -738,6 +776,7 @@
     // Demande au navigateur de ne pas effacer la session ni les fiches en attente
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
+    if (aCompleter()) return ecranPremiere();
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN' && !dep()) Offline.demarrer();
     if (!dep()) prechauffer();

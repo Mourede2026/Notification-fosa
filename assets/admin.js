@@ -295,7 +295,7 @@ const Admin = (function () {
     if (/labo/i.test(sv.Nom)) {
       let u; try { u = (await U.appel('listUsers', {})).users.find(x => x.ServiceId === sv.ID && x.Actif === 'Oui' && x.MotDePasse); } catch (e) { return U.toast(e.message, true); }
       if (!u) return U.toast('Compte du laboratoire indisponible : il est créé à la connexion du point focal.', true);
-      const message = 'Laboratoire — lien : ' + lien + '\nIdentifiant : ' + u.Telephone + '\nMot de passe : ' + u.MotDePasse;
+      const message = 'Laboratoire — lien : ' + lien + '\nIdentifiant : ' + u.Telephone + '\nMot de passe provisoire : ' + u.MotDePasse;
       return U.modale('Accès du laboratoire', h('div', h('p', 'Partagez ce message aux seuls acteurs du laboratoire.'), h('textarea', { readonly: true, rows: 6, style: 'width:100%' }, message)),
         fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { if (navigator.share) await navigator.share({ text: message }); else { await navigator.clipboard.writeText(message); U.toast('Message copié.'); } } catch (e) { if (e.name !== 'AbortError') U.toast('Sélectionnez le texte puis copiez-le.', true); } } }, 'Partager')]);
     }
@@ -341,14 +341,14 @@ const Admin = (function () {
     const NOM_ROLE = { ADMIN: 'Administrateur', FOCAL: 'Point focal', ACTEUR: 'Acteur', ECRAN: 'Affichage' };
     // Mot de passe visible (aussi dans la colonne MotDePasse du Google Sheet)
     function motDePasse(u) {
-      if (!u.MotDePasse) return h('span.muet.petit', 'Non enregistré — définir un nouveau');
+      if (!u.MotDePasse) return h('span.muet.petit', 'Personnel (choisi par l’utilisateur)');
       const cache = h('code.mdp', '••••••••');
       let visible = false;
       return h('span.mdp-ligne', cache, ' ', h('button.btn.sec.petit', { type: 'button', 'aria-label': 'Afficher ou masquer le mot de passe', onclick: () => { visible = !visible; cache.textContent = visible ? u.MotDePasse : '••••••••'; } }, 'Voir'),
         ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(u.MotDePasse); U.toast('Mot de passe copié.'); } catch (e) { U.toast(u.MotDePasse); } } }, 'Copier'));
     }
     function modifier(u) {
-      const e = Object.assign({ Nom: '', Prenom: '', Telephone: '', Role: focal ? 'ACTEUR' : 'FOCAL', FSId: focal ? (moi.FSId || '') : '', ServiceId: '', Qualification: '' }, u || {});
+      const e = Object.assign({ Nom: '', Prenom: '', Telephone: '', Role: focal ? 'ACTEUR' : 'FOCAL', FSId: focal ? (moi.FSId || '') : '', ServiceId: '', Qualification: '', Email: '' }, u || {});
       let mdp = '';
       const champ = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: e[k], oninput: ev => { e[k] = ev.target.value; } }));
       const svSel = h('select', { onchange: ev => { e.ServiceId = ev.target.value; } });
@@ -365,15 +365,15 @@ const Admin = (function () {
       const role = h('select', { onchange: ev => { e.Role = ev.target.value; afficher(); } },
         ['FOCAL', 'ACTEUR', 'ADMIN'].map(r => h('option', { value: r, selected: e.Role === r }, r === 'FOCAL' ? 'Point focal d’une formation sanitaire (valide le rapport)' : r === 'ACTEUR' ? 'Acteur / notificateur (service ou centre)' : 'Administrateur')));
       afficher(); chargerServices();
-      const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Au moins 6 caractères', oninput: ev => { mdp = ev.target.value; } });
+      const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Laisser vide : créé automatiquement', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
-      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
+      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), champ('Adresse e-mail *', 'Email'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
         focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'RCSE (toute sa zone sanitaire)'], ['DEPARTEMENT', 'Département (lecture seule)']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
-        h('div.champ.w2', h('label', u ? 'Mot de passe (modifiable)' : 'Mot de passe *'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
-          h('span.note', 'Communiquez-le à la personne : elle pourra le changer dans « Mon compte ».'))),
+        h('div.champ.w2', h('label', u ? 'Nouveau mot de passe provisoire' : 'Mot de passe provisoire'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
+          h('span.note', 'Envoyé par e-mail ; la personne devra le changer à la première connexion.'))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-        try { await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, portee: e.Portee || '', responsable: e.Portee === 'RESP', fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, motDePasse: mdp });
-          fermer(); U.toast(mdp ? 'Compte enregistré. Mot de passe : ' + mdp : 'Compte enregistré.'); comptes(zone, opt); } catch (x) { U.toast(x.message, true); }
+        try { const r = await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, portee: e.Portee || '', responsable: e.Portee === 'RESP', fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, email: e.Email, motDePasse: mdp });
+          fermer(); if (r.mdp && !r.envoye) U.modale('Compte créé', h('p', 'E-mail non envoyé. Communiquez : ' + e.Telephone + ' / ' + r.mdp), f => [h('button.btn', { onclick: f }, 'Fermer')]); else U.toast(r.envoye ? 'Compte enregistré. Le mot de passe provisoire a été envoyé par e-mail.' : 'Compte enregistré.'); comptes(zone, opt); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer')]);
     }
     zone.innerHTML = '';
@@ -383,7 +383,7 @@ const Admin = (function () {
           h('td', focal ? (u.ServiceNom || 'Tout le centre') : (u.FSNom ? u.FSNom + ' (' + u.Commune + ')' + (u.ServiceNom ? ' — ' + u.ServiceNom : '') : '—')),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', u.Actif === 'Attente' ? 'En attente' : 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',
-            u.ID === moi.ID ? null : [h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setUserActif', { id: u.ID, actif: u.Actif !== 'Oui' }); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } }, u.Actif === 'Oui' ? 'Désactiver' : u.Actif === 'Attente' ? 'Accepter' : 'Réactiver'), ' ',
+            u.ID === moi.ID ? null : [h('button.btn.sec.petit', { onclick: async () => { try { const r = await U.appel('setUserActif', { id: u.ID, actif: u.Actif !== 'Oui' }); if (r.mdp) U.modale('Compte accepté', h('p', r.envoye ? 'Le mot de passe provisoire a été envoyé par e-mail.' : 'E-mail non envoyé. Communiquez : ' + r.identifiant + ' / ' + r.mdp), f => [h('button.btn', { onclick: f }, 'Fermer')]); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } }, u.Actif === 'Oui' ? 'Désactiver' : u.Actif === 'Attente' ? 'Accepter' : 'Réactiver'), ' ',
               h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Supprimer définitivement le compte de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Supprimer', true)) { try { await U.appel('deleteUser', { id: u.ID }); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } } }, 'Supprimer')])))))) : h('div.carte.vide', 'Aucun compte.'));
   }
 

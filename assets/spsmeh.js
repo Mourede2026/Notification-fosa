@@ -1,8 +1,4 @@
 // Compte SPSMEH (département) : décès maternels et néonatals, consultation seule
-if (/^#\/acces\//.test(location.hash)) {
-  try { const p = atob(location.hash.split('/')[2]).split(':'); window.ACCES = { ident: p[0], mdp: p[1] }; U.Session.clear(); } catch (e) { /* lien abîmé */ }
-  history.replaceState(null, '', location.pathname + location.search);
-}
 const Spsmeh = (function () {
   const TYPES = { deces_maternel: 'Décès maternel', deces_neonatal: 'Décès néonatal' };
   let sem = null, ouvert = [], zone = null, minuterie = null;

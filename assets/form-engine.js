@@ -3,7 +3,8 @@ const FormEngine = (function () {
   'use strict';
   // Liste CIM-10 qui s'affiche et se réduit au fil de la frappe (sans accents ni majuscules à respecter).
   function saisieCim(id, valeur, fixer) {
-    const net = t => U.norm(t);
+    // même normalisation que la liste CIM (minuscules, sans accents ni ponctuation)
+    const net = t => window.CIM.norm(t).replace(/['’(),\[\]-]/g, ' ');
     const liste = U.h('div.cim-liste', { role: 'listbox', hidden: true });
     let actif = -1;
     const champ = U.h('input', { id, type: 'text', autocomplete: 'off', role: 'combobox', placeholder: 'Tapez la maladie ou le code (ex. palu, B54)', value: valeur });
@@ -19,13 +20,14 @@ const FormEngine = (function () {
       const trouves = tous.slice(0, 60).map(x => x.txt);
       trouves.forEach(t => liste.appendChild(U.h('button', { type: 'button', role: 'option', tabindex: '-1', onmousedown: e => e.preventDefault(), onclick: () => choisir(t) }, t)));
       if (tous.length > 60) liste.appendChild(U.h('div.note', (tous.length - 60) + ' autres résultats : précisez la saisie.'));
-      liste.hidden = !trouves.length;
+      if (!trouves.length) liste.appendChild(U.h('div.note', { style: 'padding:10px 12px' }, 'Aucune affection de la CIM-10 ne correspond à votre saisie.'));
+      liste.hidden = false;
     }
     champ.addEventListener('input', () => { fixer(champ.value); montrer(); });
     champ.addEventListener('focus', montrer);
     champ.addEventListener('blur', () => { fermer(); const v = window.CIM.normaliser(champ.value); if (v !== champ.value) { champ.value = v; fixer(v); } });
     champ.addEventListener('keydown', e => {
-      const o = liste.querySelectorAll('button'); if (liste.hidden) return;
+      const o = liste.querySelectorAll('button'); if (e.key === 'Escape') return fermer(); if (liste.hidden || !o.length) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); actif = (actif + (e.key === 'ArrowDown' ? 1 : -1) + o.length) % o.length; Array.from(o).forEach((b, i) => b.classList.toggle('actif', i === actif)); o[actif].scrollIntoView({ block: 'nearest' }); }
       else if (e.key === 'Enter' && actif >= 0) { e.preventDefault(); choisir(o[actif].textContent); }
       else if (e.key === 'Escape') fermer();
