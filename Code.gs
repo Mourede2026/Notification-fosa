@@ -98,10 +98,12 @@ function route_(action, payload, token) {
   if (String(token).indexOf('E.') === 0) {
     if (['photos', 'photo', 'getDecoupage', 'tableauBord', 'courbe', 'carte'].indexOf(action) === -1) fail_('Ce lien sert uniquement à l\u2019affichage.');
     const u = compteEcran_(token), ac = acteurDe_(u);
+    definirPortee_(u, action, payload);
     ac.terr = perimetre_(u);
     return ACTIONS_CONNECTE[action](ac, payload || {});
   }
   const user = verifierToken_(token);
+  definirPortee_(user, action, payload);
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
   if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports'].indexOf(action) !== -1) actor.terr = perimetre_(user);
   if (action === 'lienEcran') {
@@ -109,10 +111,25 @@ function route_(action, payload, token) {
     const corps = Utilities.base64EncodeWebSafe(user.ID);
     return { ok: true, token: 'E.' + corps + '.' + signer_(corps + '|' + user.Hash) };
   }
+  if (action === 'exportBase') return exportBase_(actor, payload || {});
+  // SPSMEH : consultation des seules fiches de décès maternels et néonatals de son département
+  if (actor.role === 'SPSMEH') {
+    if (action === 'me') return ACTIONS_CONNECTE.me(actor, payload);
+    if (action === 'spsmehListe') return spsmehListe_(actor, payload || {});
+    if (action === 'spsmehCompte') return spsmehCompte_(actor, payload);
+    if (action === 'getFiche') {
+      const dep = cleDep_(actor.fs.Departement), f = lire_(SH.FICHES).find(x => x.ID === payload.id);
+      if (!f || TYPES_DECES.indexOf(f.Type) === -1 || cleDep_(f.Departement) !== dep) fail_('Fiche non accessible.');
+      actor.terr = [f.FSId];
+      return getFiche_(actor, payload);
+    }
+    fail_('Ce compte est en consultation seule.');
+  }
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
     const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
+    if (portee === 'DEPARTEMENT' && action === 'spsmehReinit') return creerSPSMEH_(actor.fs.Departement, true);
     if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     if (action === 'synthese') return synthese_(actor, payload);
     if (action === 'exportRapports') return exportRapports_(actor, payload);
@@ -154,8 +171,8 @@ function route_(action, payload, token) {
 // ============================================================
 function classeur_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
 
-function feuille_(nom, entetes) {
-  const ss = classeur_();
+function feuille_(nom, entetes, fichier) {
+  const ss = fichier ? ouvrir_(fichier) : classeur_();
   let sh = ss.getSheetByName(nom);
   if (!sh) {
     sh = ss.insertSheet(nom);
@@ -190,14 +207,21 @@ function migrer_() {
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
 function lire_(nom) {
   if (MEMO && MEMO[nom]) return MEMO[nom].map(o => Object.assign({}, o));
-  const sh = feuille_(nom);
+  // Fiches et rapports : classeur principal (données déjà saisies) + un fichier par année et par département
+  let out = lireDans_(nom, '');
+  if (PARTAGEES.indexOf(nom) !== -1) fichiersVisibles_().forEach(f => { out = out.concat(lireDans_(nom, f)); });
+  if (MEMO) MEMO[nom] = out.map(o => Object.assign({}, o));
+  return out;
+}
+function lireDans_(nom, fichier) {
+  const sh = feuille_(nom, null, fichier);
   const last = sh.getLastRow();
   if (last < 2) return [];
   const vals = sh.getRange(1, 1, last, sh.getLastColumn()).getValues();
   const h = vals[0];
   const out = [];
   for (let i = 1; i < vals.length; i++) {
-    const o = { _row: i + 1 };
+    const o = { _row: fichier ? fichier + '!' + (i + 1) : i + 1 };
     for (let j = 0; j < h.length; j++) o[h[j]] = vals[i][j] === undefined ? '' : vals[i][j];
     out.push(o);
   }
@@ -206,14 +230,63 @@ function lire_(nom) {
 }
 
 function ecrireLigne_(nom, obj, ligne) {
-  const sh = feuille_(nom);
+  let fichier = '';
+  if (PARTAGEES.indexOf(nom) !== -1) {
+    if (ligne) {
+      const r = reperer_(ligne); fichier = r.fichier; ligne = r.ligne;
+      const voulu = fichier && fichierAnnuel_(obj.Annee, obj.Departement);
+      if (voulu && voulu !== fichier) { feuille_(nom, null, fichier).deleteRow(ligne); fichier = voulu; ligne = 0; }   // l'année a été corrigée
+    } else fichier = fichierAnnuel_(obj.Annee, obj.Departement);
+  }
+  const sh = feuille_(nom, null, fichier);
   const h = COLS[nom];
+  if (fichier && sh.getLastColumn() < h.length) sh.getRange(1, 1, 1, h.length).setValues([h]);   // colonnes ajoutées par une nouvelle version
   const vals = h.map(c => (obj[c] === undefined || obj[c] === null) ? '' : obj[c]);
   if (ligne) sh.getRange(ligne, 1, 1, h.length).setValues([vals]);
   else sh.appendRow(vals);
 }
 
-function supprimerLigne_(nom, ligne) { feuille_(nom).deleteRow(ligne); }
+function supprimerLigne_(nom, ligne) { const r = reperer_(ligne); feuille_(nom, null, r.fichier).deleteRow(r.ligne); }
+
+// ============================================================
+// UN GOOGLE SHEET PAR ANNÉE ET PAR DÉPARTEMENT (fiches et rapports), créé à la première saisie
+// ============================================================
+const PARTAGEES = ['Fiches', 'Rapports'];
+let DEP_VU = '', ANNEES_VUES = null, OUVERTS = {};
+function ouvrir_(id) { return OUVERTS[id] || (OUVERTS[id] = SpreadsheetApp.openById(id)); }
+function reperer_(ligne) { const p = String(ligne).split('!'); return p.length === 2 ? { fichier: p[0], ligne: Number(p[1]) } : { fichier: '', ligne: Number(ligne) }; }
+const listeFichiers_ = () => jsonSur_(PropertiesService.getScriptProperties().getProperty('fichiersAnnuels'), {}) || {};
+function fichierAnnuel_(annee, departement) {
+  if (!Number(annee) || !departement) return '';
+  const cle = Number(annee) + '|' + cleDep_(departement);
+  const connu = listeFichiers_()[cle];
+  if (connu) return connu;
+  const verrou = LockService.getScriptLock(), deja = verrou.hasLock();
+  if (!deja) verrou.waitLock(25000);
+  try {
+    const liste = listeFichiers_();
+    if (!liste[cle]) {
+      liste[cle] = SpreadsheetApp.create('Notification ' + Number(annee) + ' - ' + cleDep_(departement)).getId();
+      PropertiesService.getScriptProperties().setProperty('fichiersAnnuels', JSON.stringify(liste));
+    }
+    return liste[cle];
+  } finally { if (!deja) verrou.releaseLock(); }
+}
+// Seuls les fichiers du département du compte sont ouverts (tous pour l'administrateur)
+function fichiersVisibles_() {
+  const l = listeFichiers_();
+  return Object.keys(l).filter(k => { const p = k.split('|'); return (!DEP_VU || p[1] === DEP_VU) && (!ANNEES_VUES || ANNEES_VUES.indexOf(Number(p[0])) !== -1); }).map(k => l[k]);
+}
+function definirPortee_(u, action, p) {
+  const fs = u.Role !== 'ADMIN' && u.Role !== 'ECRAN' && u.FSId ? fsParId_(u.FSId) : null;
+  DEP_VU = fs ? cleDep_(fs.Departement) : '';
+  p = p || {};
+  const cur = semaineEpi_(aujourdhui_()).annee, annees = [cur - 1, cur];   // par défaut : année en cours et précédente
+  if (p.annee) annees.push(Number(p.annee));
+  for (let a = Number(p.anneeDebut) || 0; a && a <= Number(p.anneeFin) && a < 2100; a++) annees.push(a);
+  // Recherche d'une fiche précise ou investigation : toutes les années
+  ANNEES_VUES = p.id || /Investigation|getFichierInv/.test(action) ? null : annees;
+}
 
 function avecVerrou_(fn) {
   const lock = LockService.getScriptLock();
@@ -333,7 +406,7 @@ function verifierToken_(token) {
   return u;
 }
 // Rôles : ADMIN (zone sanitaire / niveau central), FOCAL (point focal d'une formation sanitaire : valide le rapport et gère son équipe), ACTEUR (notificateur, éventuellement rattaché à un service). 'AGENT' = ancien nom du point focal.
-function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL'; }
+function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : u.Role === 'SPSMEH' ? 'SPSMEH' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
@@ -369,6 +442,7 @@ function motDePasseOk_(u, mdp) {
 }
 // Après une connexion réussie : complète une ligne créée à la main dans le Sheet (ID, actif) et aligne l'empreinte et le mot de passe visible.
 function synchroniserCompte_(u, mdp) {
+  if (u.Role === 'SPSMEH' && u.ID) return u;   // son nouveau mot de passe reste secret
   const besoin = !u.ID || u.Actif === '' || u.Actif === undefined || String(u.MotDePasse || '') !== mdp || !u.Sel || hash_(u.Sel, mdp) !== u.Hash;
   if (!besoin) return u;
   return avecVerrou_(() => {
@@ -879,8 +953,8 @@ function aplatir_(obj, prefixe, out) {
 }
 
 // Écrit (ou met à jour) la ligne de la fiche dans la feuille F_<type> : une colonne par rubrique du formulaire.
-function ecrireFicheDetail_(type, id, data) {
-  const sh = feuille_('F_' + type, ['ID']);
+function ecrireFicheDetail_(type, id, data, fichier) {
+  const sh = feuille_('F_' + type, ['ID'], fichier);
   const flat = aplatir_(data);
   let h = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
   const nouvelles = Object.keys(flat).filter(k => h.indexOf(k) === -1);
@@ -901,8 +975,8 @@ function ecrireFicheDetail_(type, id, data) {
   if (cible) sh.getRange(cible, 1, 1, h.length).setValues([ligne]); else sh.appendRow(ligne);
 }
 
-function supprimerFicheDetail_(type, id) {
-  const sh = classeur_().getSheetByName('F_' + type);
+function supprimerFicheDetail_(type, id, fichier) {
+  const sh = (fichier ? ouvrir_(fichier) : classeur_()).getSheetByName('F_' + type);
   if (!sh || sh.getLastRow() < 2) return;
   const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   for (let i = ids.length - 1; i >= 0; i--) if (ids[i][0] === id) sh.deleteRow(i + 2);
@@ -1006,7 +1080,10 @@ function saveFiche_(a, p) {
     }, meta);
     if (existante && existante.Type !== p.type) fail_('Le type d\u2019une fiche ne peut pas être modifié.');
     ecrireLigne_(SH.FICHES, ligne, existante ? existante._row : 0);
-    ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, d2));
+    const avant = existante ? reperer_(existante._row).fichier : null;
+    const cible = avant === '' ? '' : fichierAnnuel_(sem.annee, fs.Departement);
+    if (avant && avant !== cible) supprimerFicheDetail_(p.type, id, avant);
+    ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, d2), cible);
     // Tient à jour les rapports déjà soumis (parties automatiques)
     rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
     if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
@@ -1020,7 +1097,7 @@ function deleteFiche_(a, p) {
     if (!f) fail_('Fiche introuvable.');
     if (!modifiable_(a, f.Annee, f.Semaine)) fail_(MSG_CLOS);
     supprimerLigne_(SH.FICHES, f._row);
-    supprimerFicheDetail_(f.Type, f.ID);
+    supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
     rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
     return { ok: true };
   });
@@ -1645,6 +1722,12 @@ const estZone_ = a => a.role === 'FOCAL' && a.raw.Portee === 'ZONE';
 // Liens d'inscription par zone sanitaire (Z-) et par département (D-), signés : impossibles à deviner
 // Liens en cascade : national → départements → zones sanitaires → formations sanitaires
 function mesLiens_(a) {
+  const r = liensNiveaux_(a);
+  const deps = a.role === 'ADMIN' ? DEPARTEMENTS : a.raw.Portee === 'DEPARTEMENT' ? [a.fs.Departement] : [];
+  r.spsmeh = deps.map(d => creerSPSMEH_(d, false));
+  return r;
+}
+function liensNiveaux_(a) {
   const actives = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui');
   const uniques = l => Array.from(new Set(l.filter(Boolean))).sort();
   if (a.role === 'ADMIN') return { ok: true, titre: 'Départements', liens: DEPARTEMENTS.map(d => { const f = actives.find(x => cleDep_(x.Departement) === d); return { nom: d, lien: lienNiveau_('D', f ? f.Departement : d, '') }; }) };
@@ -1866,7 +1949,7 @@ function labSave_(a, p) {
 function ecrireLabo_(f, d, l) {
   d.labo = l; f.Donnees = JSON.stringify(d);
   ecrireLigne_(SH.FICHES, f, f._row);
-  ecrireFicheDetail_(f.Type, f.ID, Object.assign({ fsNom: f.FSNom, commune: f.Commune, annee: f.Annee, semaine: f.Semaine }, d));
+  ecrireFicheDetail_(f.Type, f.ID, Object.assign({ fsNom: f.FSNom, commune: f.Commune, annee: f.Annee, semaine: f.Semaine }, d), reperer_(f._row).fichier);
   rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId);
 }
 function labEnvoi_(a, p) {
@@ -1915,4 +1998,81 @@ function deletePhoto_(a, p) {
 // À exécuter une fois depuis l'éditeur Apps Script pour autoriser l'enregistrement des photos dans Drive
 function autoriserDrive() {
   DriveApp.createFolder('Test autorisation (à supprimer)').setTrashed(true);
+}
+
+// ============================================================
+// COMPTE SPSMEH : un par département, créé d'office avec identifiant et mot de passe
+// ============================================================
+const TYPES_DECES = ['deces_maternel', 'deces_neonatal'];
+function creerSPSMEH_(departement, reinit) {
+  const fsId = 'DEP:' + cleDep_(departement);
+  return avecVerrou_(() => {
+    const tous = lire_(SH.USERS);
+    let u = tous.find(x => x.Role === 'SPSMEH' && x.FSId === fsId);
+    if (!u || reinit) {
+      let ident = u && u.Telephone;
+      if (!ident) do { ident = '98' + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'); } while (tous.some(x => normTel_(x.Telephone) === ident));
+      const mdp = 'Sps-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8), sel = Utilities.getUuid();
+      const o = Object.assign({ ID: nouvelId_('U'), Nom: 'SPSMEH', Prenom: '', Role: 'SPSMEH', Portee: '', FSId: fsId, ServiceId: '', Qualification: 'SPSMEH', Signature: '', Actif: 'Oui', DateCreation: maintenant_() }, u || {}, { Telephone: ident, Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp });
+      ecrireLigne_(SH.USERS, o, u && u._row);
+      u = o;
+    }
+    return { ok: true, departement: cleDep_(departement), identifiant: String(u.Telephone), motDePasse: String(u.MotDePasse || '') };
+  });
+}
+function spsmehListe_(a, p) {
+  const dep = a.fs.Departement, cur = semaineEpi_(aujourdhui_());
+  const annee = Number(p.annee) || cur.annee, semaine = Number(p.semaine) || cur.semaine;
+  const fs = lire_(SH.FS).filter(f => cleDep_(f.Departement) === cleDep_(dep));
+  const toutes = lire_(SH.FICHES).filter(f => TYPES_DECES.indexOf(f.Type) !== -1 && cleDep_(f.Departement) === cleDep_(dep));
+  const deSemaine = toutes.filter(f => Number(f.Annee) === annee && Number(f.Semaine) === semaine);
+  const zones = zonesDuDep_(dep).map(z => ({ nom: z, structures: fs.filter(x => cleZS_(dep, x.ZoneSanitaire) === cleZS_(dep, z))
+    .map(x => ({ id: x.ID, nom: x.Nom, actif: x.Actif, fiches: deSemaine.filter(f => f.FSId === x.ID).map(f => ({ id: f.ID, type: f.Type, patient: f.Patient, date: f.DateNotification })) }))
+    .filter(x => x.actif === 'Oui' || x.fiches.length).sort((x, y) => String(x.nom).localeCompare(String(y.nom))) }));
+  const recents = toutes.sort((x, y) => String(x.DateSaisie).localeCompare(String(y.DateSaisie))).slice(-200).map(f => ({ id: f.ID, type: f.Type, fs: f.FSNom, zs: f.ZoneSanitaire, semaine: f.Semaine }));
+  return { ok: true, departement: cleDep_(dep), courante: { annee: cur.annee, semaine: cur.semaine }, zones: zones, recents: recents };
+}
+function spsmehCompte_(a, p) {
+  if (!motDePasseOk_(a.raw, String(p.ancien || ''))) fail_('Mot de passe actuel incorrect.');
+  const ident = normTel_(p.identifiant);
+  if (ident.length < 8) fail_('L\u2019identifiant doit comporter au moins 8 chiffres.');
+  if (p.nouveau) motDePasseValide_(p.nouveau);
+  return avecVerrou_(() => {
+    if (lire_(SH.USERS).some(x => x.ID !== a.raw.ID && normTel_(x.Telephone) === ident)) fail_('Cet identifiant est déjà utilisé.');
+    const u = Object.assign({}, a.raw, { Telephone: ident });
+    if (p.nouveau) { u.Sel = Utilities.getUuid(); u.Hash = hash_(u.Sel, String(p.nouveau)); u.MotDePasse = ''; }
+    ecrireLigne_(SH.USERS, u, a.raw._row);
+    return { ok: true, identifiant: ident };
+  });
+}
+
+// Export de la base sur une période, limité au périmètre du compte
+function exportBase_(a, p) {
+  const role = a.role, portee = a.raw.Portee || '';
+  if (['ADMIN', 'SPSMEH'].indexOf(role) === -1 && !(role === 'FOCAL' && ['', 'DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1)) fail_('Export non autorisé pour ce compte.');
+  const debut = Number(p.anneeDebut) * 100 + Number(p.semaineDebut), fin = Number(p.anneeFin) * 100 + Number(p.semaineFin);
+  if (!debut || !fin || debut > fin) fail_('Période invalide.');
+  const periode = x => { const k = Number(x.Annee) * 100 + Number(x.Semaine); return k >= debut && k <= fin; };
+  let dans;
+  if (role === 'ADMIN') dans = () => true;
+  else if (role === 'SPSMEH') { const dep = cleDep_(a.fs.Departement); dans = x => cleDep_(x.Departement) === dep; }
+  else {
+    let fs = portee ? couvertes_(a.raw) : [{ ID: a.raw.FSId }];
+    if (portee === 'COMMUNE') fs = fs.filter(f => !estHopital_(f));
+    const ids = {}; fs.forEach(f => { ids[f.ID] = true; });
+    dans = x => !!ids[x.FSId];
+  }
+  const fiches = lire_(SH.FICHES).filter(f => periode(f) && dans(f) && (role !== 'SPSMEH' || TYPES_DECES.indexOf(f.Type) !== -1))
+    .map(f => Object.assign(resumeFiche_(f), { Data: jsonSur_(f.Donnees, {}) }));
+  const rapports = [], somme = l => (l || []).reduce((s, x) => s + (Number(x) || 0), 0);
+  if (role !== 'SPSMEH') lire_(SH.RAPPORTS).filter(r => periode(r) && !r.ServiceId && statutRapport_(r) === 'Validé' && dans(r)).forEach(r => {
+    const d = jsonSur_(r.Donnees, {}) || {};
+    Object.keys(d.mal || {}).forEach(k => {
+      const m = d.mal[k], tot = [somme(m.S), somme(m.D), somme(m.C)];
+      if (!tot[0] && !tot[1] && !tot[2]) return;
+      rapports.push({ Annee: r.Annee, Semaine: r.Semaine, Departement: r.Departement, ZoneSanitaire: r.ZoneSanitaire, Commune: r.Commune, FSNom: r.FSNom, ServiceNom: r.ServiceNom, Maladie: k,
+        S: (m.S || []).join(' / '), D: (m.D || []).join(' / '), C: (m.C || []).join(' / '), totS: tot[0], totD: tot[1], totC: tot[2], Statut: r.Statut });
+    });
+  });
+  return { ok: true, fiches: fiches, rapports: rapports };
 }
