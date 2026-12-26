@@ -79,6 +79,8 @@ const Bord = (function () {
     ws.eachRow(row => { if (row.number > 2) for (let i = 1; i <= fin; i++) { const c = row.getCell(i); c.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }; if (i !== 2) c.alignment = { horizontal: 'center' }; } });
     await telecharger(wb, 'Promptitude_Completude_Zones_' + annee + '.xlsx');
   }
+  const mort = t => t === 'ds' || t === 'dc';
+  const centre = (st, t) => st[t === 'ds' ? 'suspect' : t === 'dc' ? 'confirme' : t];
   function pagesZones(r, annee) {
     const net = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'), zones = rangsZones(r), w = 700 / r.semaines.length, pages = [], PAR = 13;
     const t = (x, y, v, s, a) => '<text x="' + x + '" y="' + y + '" font-size="' + s + '" ' + (a || '') + '>' + net(v) + '</text>';
@@ -275,7 +277,7 @@ const Bord = (function () {
         pris.push([best[0] - w / 2, best[1] - ht / 2, best[0] + w / 2, best[1] + ht / 2]);
         creer('text', { x: best[0], y: best[1] + taille / 3, 'text-anchor': 'middle', 'font-size': taille, 'font-weight': gras ? 'bold' : 'normal', fill: '#111', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke' }, texte, g);
       };
-      const type = c => c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect';
+      const type = c => c.mort ? (c.confirme ? 'dc' : 'ds') : c.confirme ? 'confirme' : 'suspect';
       // Les cas sont toujours matérialisés, y compris ceux dont l'arrondissement n'est pas reconnu (centre de la commune)
       const connus = new Set([].concat(...zones.map(z => z.l))), aPlacer = centres.map(o => ({ l: o.x.z.l, c: o.c }));
       let places = fs.reduce((s, x) => s + x.z.n, 0);
@@ -284,9 +286,9 @@ const Bord = (function () {
       const voirPoints = etat.points || st.mode === 'points';
       if (voirPoints) aPlacer.forEach(({ l: cs, c }) => {
         const l = [];
-        ['deces', 'confirme', 'suspect'].forEach(t => { for (let i = 0; i < Math.ceil(cs.filter(k => type(k) === t).length / st.valeurPoint); i++) l.push(t); });
+        ['dc', 'ds', 'confirme', 'suspect'].forEach(t => { for (let i = 0; i < Math.ceil(cs.filter(k => type(k) === t).length / st.valeurPoint); i++) l.push(t); });
         const n = Math.ceil(Math.sqrt(l.length));
-        l.forEach((t, i) => creer('circle', { cx: c[0] + (i % n - (n - 1) / 2) * 10 * e, cy: c[1] + (13 + Math.floor(i / n) * 10) * e, r: 4.5 * e, fill: mortel ? st.suspect : st[t], stroke: '#000', 'stroke-width': .5 }, undefined, g));
+        l.forEach((t, i) => creer('circle', { cx: c[0] + (i % n - (n - 1) / 2) * 10 * e, cy: c[1] + (13 + Math.floor(i / n) * 10) * e, r: 4.5 * e, fill: centre(st, t), stroke: mort(t) ? st.deces : '#000', 'stroke-width': mort(t) ? 3 * e : .5 }, undefined, g));
       });
       if (etat.nomsCom) Object.keys(APP.ARRONDISSEMENTS).forEach(com => { const l = centres.filter(o => o.x.z.commune === com); if (l.length) poser(com.toUpperCase(), [0, 1].map(i => l.reduce((s, o) => s + o.c[i], 0) / l.length), 15, true); });
       if (etat.nomsArr) centres.forEach(o => poser(o.x.z.nom, o.c, 10.5));
@@ -305,7 +307,7 @@ const Bord = (function () {
       }
       if (voirPoints) {
         ecrire(X, y, '1 point = ' + st.valeurPoint + ' cas', { 'font-weight': 'bold' });
-        (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; ajoute('circle', { cx: X + 8, cy: y - 4, r: 5, fill: st[t], stroke: '#000' }); ecrire(X + 28, y, lib); });
+        (mortel ? [['ds', 'Décès'], ['dc', 'Décès, cas confirmé']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['ds', 'Suspect décédé'], ['dc', 'Confirmé décédé']]).forEach(([t, lib]) => { y += 20; ajoute('circle', { cx: X + 8, cy: y - 4, r: 5, fill: centre(st, t), stroke: mort(t) ? st.deces : '#000', 'stroke-width': mort(t) ? 3 : 1 }); ecrire(X + 28, y, lib); });
         y += 30;
       }
       const sans = cas.length - zones.reduce((t, z) => t + z.n, 0);
@@ -426,9 +428,9 @@ const Bord = (function () {
           if (liste.length) lieux.push(m);
           if (!(etat.points || st.mode === 'points')) return;
           const points = [];
-          ['deces', 'confirme', 'suspect'].forEach(t => { const q = liste.filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
+          ['dc', 'ds', 'confirme', 'suspect'].forEach(t => { const q = liste.filter(c => (c.mort ? (c.confirme ? 'dc' : 'ds') : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
           const col = Math.ceil(Math.sqrt(points.length));
-          points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 7) + '" cy="' + (m[1] + 9 + Math.floor(i / col) * 7) + '" r="3.2" fill="' + (mortel ? st.suspect : st[t]) + '" stroke="#000" stroke-width=".5"/>'; });
+          points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 7) + '" cy="' + (m[1] + 9 + Math.floor(i / col) * 7) + '" r="3.2" fill="' + centre(st, t) + '" stroke="' + (mort(t) ? st.deces : '#000') + '" stroke-width="' + (mort(t) ? 2.4 : .5) + '"/>'; });
         };
         if (siens.length) {
           siens.forEach(o => {
@@ -452,15 +454,15 @@ const Bord = (function () {
         if (n) lieux.push(m);
         if (etat.nomsCom) noms += txt(m[0], m[1], x.nom, 'text-anchor="middle" font-size="13" font-weight="bold" stroke="#fff" stroke-width="3" paint-order="stroke"');
         const points = [];
-        if (etat.points || st.mode === 'points') ['deces', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? 'deces' : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
+        if (etat.points || st.mode === 'points') ['dc', 'ds', 'confirme', 'suspect'].forEach(t => { const q = (par[x.k] || []).filter(c => (c.mort ? (c.confirme ? 'dc' : 'ds') : c.confirme ? 'confirme' : 'suspect') === t).length; for (let i = 0; i < Math.ceil(q / st.valeurPoint); i++) points.push(t); });
         const col = Math.ceil(Math.sqrt(points.length));
-        points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 10) + '" cy="' + (m[1] + 13 + Math.floor(i / col) * 10) + '" r="4.5" fill="' + (mortel ? st.suspect : st[t]) + '" stroke="#000" stroke-width=".5"/>'; });
+        points.forEach((t, i) => { noms += '<circle cx="' + (m[0] + (i % col - (col - 1) / 2) * 10) + '" cy="' + (m[1] + 13 + Math.floor(i / col) * 10) + '" r="4.5" fill="' + centre(st, t) + '" stroke="' + (mort(t) ? st.deces : '#000') + '" stroke-width="' + (mort(t) ? 2.4 : .5) + '"/>'; });
       });
       let y = 80, leg = txt(920, y, 'Nombre de cas', 'font-size="14" font-weight="bold"');
       if (st.mode !== 'points') classes.filter(c => c.max === '' || Number(c.max) > 0).forEach(c => { y += 22; leg += '<rect x="920" y="' + (y - 12) + '" width="20" height="14" fill="' + c.couleur + '" stroke="#555"/>' + txt(948, y, c.max === '' ? c.min + ' et plus' : c.min === c.max ? c.min : c.min + ' – ' + c.max); });
       y += 30;
       if (etat.points || st.mode === 'points') { leg += txt(920, y, '1 point = ' + st.valeurPoint + ' cas', 'font-size="13" font-weight="bold"');
-      (mortel ? [['suspect', 'Décès']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['deces', 'Décès']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + st[t] + '" stroke="#000"/>' + txt(948, y, lib); }); }
+      (mortel ? [['ds', 'Décès'], ['dc', 'Décès, cas confirmé']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['ds', 'Suspect décédé'], ['dc', 'Confirmé décédé']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + centre(st, t) + '" stroke="' + (mort(t) ? st.deces : '#000') + '" stroke-width="' + (mort(t) ? 3 : 1) + '"/>' + txt(948, y, lib); }); }
       else if (sansArr) leg += txt(920, y, sansArr + ' cas sans arrondissement', 'font-size="11"');
       const connues = tout.map(x => x.k), perdus = cas.filter(c => connues.indexOf(cleNom(c.commune)) === -1).length;
       const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
@@ -667,18 +669,20 @@ const Bord = (function () {
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif" fill="#000">';
     s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>';
+    const uid = 'r' + Math.random().toString(36).slice(2, 8), raye = t => 'url(#' + uid + t + ')';
+    s += '<defs>' + [['ds', st.suspect], ['dc', st.confirme]].map(([t, fond]) => '<pattern id="' + uid + t + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="' + fond + '"/><rect width="2.5" height="6" fill="' + st.deces + '"/></pattern>').join('') + '</defs>';
     s += entete(sr, lieu, annee, W, 1, haut, haut, bas);
     for (let v = 0; v <= ech; v++) { s += ligne(g, bas - v * u, g + zw, bas - v * u, '#000', v % 5 ? .5 : 1.4); if (v && !(v % 5)) s += txt(g - 8, bas - v * u + 4, v, 11, 'text-anchor="end" font-weight="bold"'); }
     for (let i = 0; i <= nb; i++) s += ligne(g + i * w, haut, g + i * w, bas);
     sr.cas.forEach((n, i) => {
-      const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i];
-      for (let k = 0; k < n; k++) s += '<rect x="' + x + '" y="' + (bas - (k + 1) * u) + '" width="' + w + '" height="' + u + '" fill="' + (k < d ? st.deces : k < d + c ? st.confirme : st.suspect) + '" stroke="#000" stroke-width=".5"/>';
+      const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i], dc = (sr.decConf || [])[i] || 0;
+      for (let k = 0; k < n; k++) s += '<rect x="' + x + '" y="' + (bas - (k + 1) * u) + '" width="' + w + '" height="' + u + '" fill="' + (k < dc ? raye('dc') : k < d ? raye('ds') : k < d + c ? st.confirme : st.suspect) + '" stroke="#000" stroke-width=".5"/>';
       if (!n && i < courante) s += ligne(x - .3, bas - 2.5, x + w + .3, bas - 2.5, st.suspect, 5);
       s += txt(x + w / 2, bas + 16, i + 1, 10, 'text-anchor="middle"');
     });
     s += txt(g - 8, bas + 16, 0, 10, 'text-anchor="end"') + txt(985, bas + 40, 'Semaines épidémiologiques', 13, 'text-anchor="end"') + ligne(995, bas + 36, 1078, bas + 36, '#000', 1.5) + '<path d="M1090 ' + (bas + 36) + 'l-12 -5v10z"/>';
     let x = 120; s += txt(30, bas + 58, 'Légende :', 13, gras);
-    (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
+    (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['ds', 'Suspect décédé'], ['dc', 'Confirmé décédé']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 47) + '" width="14" height="14" fill="' + (k === 'ds' || k === 'dc' ? raye(k) : st[k]) + '" stroke="#000"/>' + txt(x + 20, bas + 59, t, 13); x += 130; });
     couper(titreCourbe(sr, nb, lieu, annee, courante), 1060, 19).forEach((t, i) => { s += txt(560, bas + 108 + i * 24, t, 19, milieu); });
     return s + txt(1090, H - 8, lieu.departement ? piedDep(lieu.departement) : (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 12, 'text-anchor="end"') + '</svg>';
   }
@@ -693,17 +697,19 @@ const Bord = (function () {
     const gras = 'font-weight="bold"', milieu = 'text-anchor="middle" font-weight="bold"';
     let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;width:100%;height:100%;background:#fff" font-family="Arial, sans-serif" fill="#000">';
     s += '<rect width="' + W + '" height="' + H + '" fill="#fff"/>';
+    const uid = 'r' + Math.random().toString(36).slice(2, 8), raye = t => 'url(#' + uid + t + ')';
+    s += '<defs>' + [['ds', st.suspect], ['dc', st.confirme]].map(([t, fond]) => '<pattern id="' + uid + t + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="' + fond + '"/><rect width="2.5" height="6" fill="' + st.deces + '"/></pattern>').join('') + '</defs>';
     s += entete(sr, lieu, annee, W, 1.45, haut, haut, bas);
     for (let v = 0; v <= ech; v += pas) s += ligne(g, bas - v * u, g + zw, bas - v * u, v ? '#bbb' : '#000', v ? 1 : 2) + txt(g - 10, bas - v * u + 7, v, 20, 'text-anchor="end" font-weight="bold"');
     s += ligne(g, haut, g, bas, '#000', 2);
     sr.cas.forEach((n, i) => {
-      const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i];
-      [[0, d, st.deces], [d, c, st.confirme], [d + c, n - d - c, st.suspect]].forEach(([de, nombre, couleur]) => { if (nombre > 0) s += '<rect x="' + x + '" y="' + (bas - (de + nombre) * u) + '" width="' + w + '" height="' + (nombre * u) + '" fill="' + couleur + '" stroke="#000" stroke-width="1"/>'; });
+      const x = g + i * w, d = sr.decesSem[i], c = sr.confSem[i], dc = (sr.decConf || [])[i] || 0;
+      [[0, dc, raye('dc')], [dc, d - dc, raye('ds')], [d, c, st.confirme], [d + c, n - d - c, st.suspect]].forEach(([de, nombre, couleur]) => { if (nombre > 0) s += '<rect x="' + x + '" y="' + (bas - (de + nombre) * u) + '" width="' + w + '" height="' + (nombre * u) + '" fill="' + couleur + '" stroke="#000" stroke-width="1"/>'; });
       if (!n && i < courante) s += ligne(x - .3, bas - 3, x + w + .3, bas - 3, st.suspect, 6);
       s += txt(x + w / 2, bas + 22, i + 1, Math.min(17, w * .72), 'text-anchor="middle"');
     });
     s += txt(W - 20, bas + 48, 'Semaines épidémiologiques  ⟶', 18, 'text-anchor="end"');
-    let x = 20; (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['deces', 'Décès']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 48) + '" width="22" height="22" fill="' + st[k] + '" stroke="#000"/>' + txt(x + 30, bas + 66, t, 21, gras); x += 160; });
+    let x = 20; (sr.legende || [['suspect', 'Suspect'], ['confirme', 'Confirmé'], ['ds', 'Suspect décédé'], ['dc', 'Confirmé décédé']]).forEach(([k, t]) => { s += '<rect x="' + x + '" y="' + (bas + 48) + '" width="22" height="22" fill="' + (k === 'ds' || k === 'dc' ? raye(k) : st[k]) + '" stroke="#000"/>' + txt(x + 30, bas + 66, t, 21, gras); x += 160; });
     const titres = couper(titreCourbe(sr, nb, lieu, annee, courante), W - 60, 27);
     titres.forEach((t, i) => { s += txt(W / 2, H - 40 - (titres.length - 1 - i) * 33, t, 27, milieu); });
     return s + txt(W - 20, H - 8, lieu.departement ? piedDep(lieu.departement) : (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 14, 'text-anchor="end"') + '</svg>';

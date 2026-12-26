@@ -142,6 +142,8 @@ function route_(action, payload, token) {
       if (action === 'transmettreZone') return transmettreZone_(actor, payload);
       if (INV_ZONE.indexOf(action) !== -1) return investigationsZone_(actor, action, payload);
       if (action === 'listFiches') { actor.terr = perimetre_(user); return listFiches_(actor, payload); }
+      // RCSE : consulte et corrige les fiches existantes de sa zone (ni création ni suppression)
+      if (action === 'getFiche' || (action === 'saveFiche' && payload.id)) { actor.terr = perimetre_(user); return ACTIONS_CONNECTE[action](actor, payload); }
       if (['saveAgregat', 'getAgregat'].indexOf(action) !== -1 && payload.type !== 'flambees') fail_('La zone sanitaire saisit uniquement les flambées.');
       if (['saveAgregat', 'getAgregat', 'labListe', 'labEnvoi', 'addPhoto', 'deletePhoto'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     }
@@ -994,21 +996,20 @@ function resumeFiche_(f) {
 function peutVoirFiche_(a, f) { return filtrerFS_(a, {}, f) || (estLabo_(a) && f.FSId === a.raw.FSId && ficheLabo_(f)); }
 
 // Délai de correction d'une fiche :
-//  agent : dimanche 23 h 59 (fin de la semaine épidémiologique) ; surveillant de pavillon : lundi suivant 10 h ;
-//  point focal : lundi suivant 23 h 59 ; ensuite RCSE (administrateur) seulement.
+//  agent : dimanche 23 h 59 (fin de la semaine épidémiologique) ; surveillant de pavillon : lundi suivant 9 h ;
+//  point focal : lundi 12 h ; RCSE (compte zone sanitaire) : lundi 23 h 59 ; l'administrateur n'est pas limité.
 const estAgent_ = a => a.role === 'ACTEUR' && a.raw.Portee !== 'RESP';
 const nomCle_ = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
 // Les fiches d'avant la colonne CreeParId sont reconnues par le nom de leur auteur
 function estAuteur_(a, f) { return f.CreeParId ? f.CreeParId === a.raw.ID : nomCle_(f.CreePar) === nomCle_(a.raw.Prenom + ' ' + a.raw.Nom); }
-const HEURE_LIMITE_ACTEUR = '10:00:00';
 function modifiable_(a, annee, semaine) {
   if (a.raw.Role === 'ADMIN') return true;
   const fin = String(bornesSemaine_(Number(annee), Number(semaine)).fin).slice(0, 10);
   const lundi = new Date(new Date(fin + 'T00:00:00Z').getTime() + 86400000).toISOString().slice(0, 10);
   if (estAgent_(a)) return maintenant_() <= fin + ' 23:59:59';
-  return maintenant_() <= lundi + ' ' + (a.role === 'FOCAL' ? '23:59:59' : HEURE_LIMITE_ACTEUR);
+  return maintenant_() <= lundi + ' ' + (a.role !== 'FOCAL' ? '09:00:00' : a.raw.Portee === 'ZONE' ? '23:59:59' : '12:00:00');
 }
-const MSG_CLOS = 'Délai de correction dépassé : seul le niveau RCSE peut encore modifier cette fiche.';
+const MSG_CLOS = 'Le délai de correction de votre compte est dépassé.';
 
 function saveFiche_(a, p) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
@@ -1549,7 +1550,7 @@ function tableauBord_(a, p) {
   } else if (a.role === 'ACTEUR' && a.raw.ServiceId) {
     if (!estLabo_(a)) entites.push({ fsId: a.raw.FSId, serviceId: a.raw.ServiceId, nom: 'Service ' + (a.service ? a.service.Nom : ''), detail: '' });
   } else {
-    entites.push({ fsId: a.raw.FSId, serviceId: '', nom: 'Centre (tous services)', detail: a.fs ? a.fs.Nom : '' });
+    if (a.role !== 'FOCAL' || !lire_(SH.SERVICES).some(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui' && !estNomLabo_(x.Nom))) entites.push({ fsId: a.raw.FSId, serviceId: '', nom: 'Centre (tous services)', detail: a.fs ? a.fs.Nom : '' });
     if (a.role === 'FOCAL') lire_(SH.SERVICES).filter(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui' && !estNomLabo_(x.Nom)).sort((x, y) => String(x.Nom).localeCompare(y.Nom)).forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' }));
   }
   const resume = semaines.map(() => ({ attendus: 0, valides: 0, promptes: 0 }));
@@ -1580,7 +1581,7 @@ function courbe_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee, nb = 52;
   const series = {}, deces = {};
-  const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0) });
+  const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0), decConf: new Array(nb).fill(0) });
   ['maternel', 'nearMiss', 'neonatal', 'infantile', 'infantoJuvenile', 'plus5'].forEach(k => { deces[k] = new Array(nb).fill(0); });
   const lf = lire_(SH.FS).filter(x => !a.terr || a.terr.indexOf(x.ID) !== -1), fs = a.raw.Role === 'ADMIN' || a.terr ? lf.find(x => x.ID === p.fsId) : a.fs;
   const aire = aire_(a, fs, p.aire); let ailleurs = 0;
@@ -1593,7 +1594,7 @@ function courbe_(a, p) {
     const sr = series[k] || (series[k] = vide(k));
     sr.cas[i]++; sr.total++; if (f.Deces === 'Oui') { sr.decesSem[i]++; sr.deces++; }
     const conf = f.Statut === 'Confirmé' || confirme_(jsonSur_(f.Donnees, {}) || {});
-    if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; }
+    if (conf) { sr.confirmes = (sr.confirmes || 0) + 1; if (f.Deces !== 'Oui') sr.confSem[i]++; else sr.decConf[i]++; }
   });
   // Asthme, HTA et near miss n'ont pas de fiche : ils viennent des données agrégées validées
   lire_(SH.AGREGATS).filter(r => Number(r.Annee) === annee && r.Statut === 'Validé' && filtrerFS_(a, p, r)).forEach(r => {

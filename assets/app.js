@@ -172,7 +172,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte']],
+  const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']]);
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -273,7 +273,7 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(dep() ? ['investigations'] : zs() ? ['fiches', 'fiche', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
       else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
       else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
@@ -451,7 +451,7 @@
       local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
-      clos ? h('div.alerte', info.Proprietaire === false ? 'Consultation seule : seul ' + info.CreePar + ' peut modifier cette fiche.' : 'Fiche clôturée : le délai de correction est passé.' + (collecteur() ? ' Adressez-vous à votre point focal.' : ' Seul le niveau RCSE peut la modifier.')) : null,
+      clos ? h('div.alerte', info.Proprietaire === false ? 'Consultation seule : seul ' + info.CreePar + ' peut modifier cette fiche.' : 'Fiche clôturée : le délai de correction est passé.' + (collecteur() ? ' Adressez-vous à votre point focal.' : ' Adressez-vous au RCSE (jusqu’au lundi 23 h 59).')) : null,
       erreurs, moteur.el, blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
   }
 
@@ -484,7 +484,7 @@
 
   // Numéro EPID : saisi par le point focal ou le RCSE une fois la fiche enregistrée dans le DHIS2
   function epidBloc(info) {
-    const peut = session.user.Role === 'ADMIN' || session.user.Role === 'FOCAL';
+    const peut = session.user.Role === 'ADMIN' || (session.user.Role === 'FOCAL' && !zs());
     if (!peut) return info.NumEpid ? h('div.bandeau-fs', h('b', 'N° EPID : '), info.NumEpid) : null;
     if (info.CodeEpid === '') return h('div.bandeau-fs', 'Pas de numéro EPID pour cet événement.');
     let v = info.NumEpid || '';
@@ -510,7 +510,8 @@
   }
 
   async function dossiers(zone) {
-    const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: true, ouverts: {} });
+    const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: session.user.Role !== 'FOCAL', ouverts: {} });
+    const rcse = zs(), focal = session.user.Role === 'FOCAL' && !rcse;
     const corps = h('div'), titre = h('h2'), onglets = h('div.barre'), semaines = h('div.barre');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     let numero = 0;
@@ -519,8 +520,8 @@
       titre.textContent = 'Semaine ' + e.semaine + ' de ' + e.annee + (enCours ? ' (en cours)' : '');
       const aller = (lib, vers, off) => h('button.btn.sec', { type: 'button', disabled: off, onclick: () => { const w = vers(e.annee, e.semaine); e.annee = w.annee; e.semaine = w.semaine; charger(); } }, lib);
       semaines.replaceChildren(aller('Semaine précédente', U.semainePrec, false), aller('Semaine suivante', U.semaineSuiv, enCours));
-      onglets.replaceChildren(...[[true, 'Mes cas'], [false, session.user.ServiceId ? 'Tout mon service' : 'Toute ma formation sanitaire']].map(([v, lib]) =>
-        h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); } }, lib)));
+      onglets.replaceChildren(...(rcse ? [] : [[true, 'Mes cas'], [false, focal ? 'Par service' : session.user.ServiceId ? 'Tout mon service' : 'Toute ma formation sanitaire']].map(([v, lib]) =>
+        h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); } }, lib))));
       corps.replaceChildren(h('p.chargement', 'Chargement…'));
       try {
         const r = await U.appel('listFiches', { annee: e.annee, semaine: e.semaine });
@@ -532,12 +533,12 @@
         const parType = (liste, prefixe) => Object.entries(grouper(liste, f => f.Type)).map(([t, fiches]) => dossier(prefixe + t, nomType(t) + ' (' + fiches.length + ')',
           h('div', { style: 'max-height:60vh;overflow:auto' }, tableauFiches(fiches, false))));
         // « Mes cas » : un dossier par fiche ; vue du service : un dossier par agent, puis par fiche
-        const dossiersSemaine = e.miens ? parType(l, '') : Object.entries(grouper(l, f => estMienne(f) ? '' : nomNet(f.CreePar))).sort(([x], [y]) => x.localeCompare(y)).map(([nom, fiches]) =>
-          dossier('agent:' + nom, (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)', h('div', parType(fiches, nom + ':'))));
+        const dossiersSemaine = e.miens ? parType(l, '') : Object.entries(grouper(l, f => rcse ? f.FSNom : focal ? (f.ServiceNom ? 'Service ' + f.ServiceNom : 'Hors service') : estMienne(f) ? '' : nomNet(f.CreePar))).sort(([x], [y]) => x.localeCompare(y)).map(([nom, fiches]) =>
+          dossier('agent:' + nom, (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)', h('div' + (focal ? '.sans-agent' : ''), parType(fiches, nom + ':'))));
         corps.replaceChildren(h('p.muet', l.length + ' fiche(s)'), ...dossiersSemaine);
       } catch (x) { if (n === numero) corps.replaceChildren(h('div.alerte', x.reseau ? 'Cette semaine n’a pas encore été chargée sur cet appareil. Reconnectez-vous à Internet pour la voir.' : x.message)); }
     }
-    zone.append(h('div.titre-page', h('h1', 'Mes notifications')), titre, semaines, onglets, corps);
+    zone.append(h('div.titre-page', h('h1', zs() ? 'Notifications de la zone' : 'Mes notifications')), titre, semaines, onglets, corps);
     const att = await Offline.carteAttente(nomType); if (att) zone.append(att);
     await charger();
   }
@@ -577,6 +578,11 @@
       estAdmin() ? h('a.btn.sec', { href: '#/suivi' }, 'Retour au suivi') : null));
     let services = null;
     if (!acteur) { try { services = (await U.appel('listServices', { fsId })).services.filter(x => !/labo/i.test(x.Nom)); } catch (e) { services = null; } }
+    let coul = '#c00000';
+    try { coul = localStorage.getItem('notif_coul_val') || coul; } catch (e) { /* stockage indisponible */ }
+    const appliquer = c => document.documentElement.style.setProperty('--coul-val', c);
+    appliquer(coul);
+    zone.append(h('label.petit', 'Couleur des données saisies ', h('input', { type: 'color', value: coul, oninput: e => { appliquer(e.target.value); try { localStorage.setItem('notif_coul_val', e.target.value); } catch (x) { /* ignoré */ } } })));
     const z = h('div'); zone.appendChild(z);
     const lien = (a, s, sv) => '#/rapport/' + a + '/' + s + '/' + (fsId || '_') + (sv ? '/' + sv : '');
     await Rapport.ecran(z, { annee, semaine, fsId, serviceId, services, onSemaine: w => { location.hash = lien(w.annee, w.semaine, serviceId); }, onService: sv => { location.hash = lien(annee, semaine, sv); } });

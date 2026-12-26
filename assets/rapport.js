@@ -14,7 +14,16 @@ const Rapport = (function () {
   }
 
   // ---------------------------------------------------------------- Le tableau unique
+  function marquer(el) {
+    el.querySelectorAll('td').forEach(td => { const c = td.querySelector('input'); td.classList.toggle('val', Number(c ? c.value : td.textContent) >= 1); });
+    return el;
+  }
   function tableau(data, editable, onChange, filtre) {
+    const el = tableauBrut(data, editable, onChange, filtre);
+    el.addEventListener('input', () => marquer(el));
+    return marquer(el);
+  }
+  function tableauBrut(data, editable, onChange, filtre) {
     const F = Object.assign({ mal: () => true, dec: () => true, fl: true, pal: true }, filtre || {});
     const GR = R.groupes.concat(['Total']);
     const thead = h('thead',

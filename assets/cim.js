@@ -35,7 +35,7 @@ window.CIM = (function () {
   }
   function charger() {
     const s = document.createElement('script');
-    s.src = 'assets/cim-data.js?v=104';
+    s.src = 'assets/cim-data.js?v=106';
     s.onload = completer;
     s.onerror = () => { s.remove(); window.addEventListener('online', charger, { once: true }); };
     document.head.appendChild(s);

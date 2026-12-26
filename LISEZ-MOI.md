@@ -195,7 +195,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## v80
 - Fiches : la signature et le cachet du notificateur sortent sur toutes les fiches (y compris PFA et tétanos néonatal), à l'écran, à l'impression et dans les PDF du laboratoire.
 - Inscription : le cachet du centre est obligatoire (comptes d'un centre ou d'un service).
-- Agent : modifie ses propres fiches jusqu'au dimanche 23 h 59 ; consulte sans modifier celles des autres. Surveillant (lundi 10 h) et point focal (lundi 23 h 59) inchangés.
+- Délais de correction : agent (ses fiches) dimanche 23 h 59 ; surveillant de pavillon lundi 9 h ; point focal lundi 12 h ; RCSE (compte zone) lundi 23 h 59 ; administrateur sans limite.
 - Mes notifications : colonne « Notifié par » ; vue du service rangée par agent puis par fiche.
 - Synthèse : ouverte au point focal, au surveillant et aux agents, sur leur centre ou leur service (rapports validés).
 - Mise à jour : redéposer le site dans GitHub ; coller le nouveau `Code.gs`, exécuter `installer`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version* (colonne `CreeParId` ajoutée à `Fiches`).
