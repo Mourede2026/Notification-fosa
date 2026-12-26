@@ -3,7 +3,7 @@
    Positions des champs : assets/layouts.js (FP_LAYOUTS), mesurées sur les PDF officiels (unité : point PDF, origine en haut à gauche). */
 const FichePapier = (function () {
   'use strict';
-  const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/';
+  const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/', TAILLE = 15.5;   // une seule taille pour tout ce qui est rempli
   const L = () => (typeof window !== 'undefined' ? window : globalThis).FP_LAYOUTS || {};
   const FICHES = { maladie: 'f01', autres_deces: 'f02', deces_maternel: 'f03', deces_neonatal: 'f04', fhv: 'f05', tetanos_neonatal: 'f06', mpox: 'f07', rage: 'f08', pfa: 'f09', pfa_contact: 'f10', mapi: 'f11' };
   const dispo = id => !!(FICHES[id] && L()[FICHES[id]]);
@@ -31,7 +31,7 @@ const FichePapier = (function () {
       case '@age2': return (d.ageAns !== undefined && d.ageAns !== '' || d.ageMois !== undefined && d.ageMois !== '') ? (d.ageAns || '') + '/' + (d.ageMois || '') : '';
       case '@saisie': return info.NumEpid ? 'Oui' : 'Non';
       case '@maladie.autre': { const m = d.maladie; if (!m) return ''; if (m === 'Autre') return d.maladieAutre || ''; return ['COVID-19', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire'].indexOf(m) !== -1 ? m : ''; }
-      case '@lab.texte': return [d.labTest, d.labResultat, d.labAutres].filter(x => x).join(' — ');
+      case '@lab.texte': return [d.labTest, d.labAutres].filter(x => x).join(' — ');
     }
     if (k.startsWith('@age.')) { // âge calculé : @age.ans / @age.mois
       const a = d.ageAns, m = d.ageMois; if (k === '@age.ans') return (a !== undefined && a !== '') ? a : ''; return (m !== undefined && m !== '') ? m : '';
@@ -61,16 +61,28 @@ const FichePapier = (function () {
   // Ce que chaque fiche demande à l'emplacement du visa : 's' signature seule, 'sc' signature et cachet, absent = rien.
   // Jamais de nom sous le visa : les fiches ont leurs propres lignes « Nom et prénom ».
   const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 'sc', f06: 'sc', f07: 'sc', f08: 'sc', f09: 'sc', f10: 'sc', f11: 'sc' };
+  // Le laboratoire fait foi pour l'aspect du LCR ; les résultats partent le jour où il remplit la fiche
+  function avecLabo(d) {
+    const l = d && d.labo; if (!l) return d || {};
+    const x = Object.assign({}, d), lcr = l.lcr || {};
+    if (lcr.aspect) { x.aspectLcr = lcr.aspect; x.aspectLcrAutre = lcr.aspectAutre || ''; }
+    if (l.le) ['labReceptionZS', 'labResultatsZS', 'labEnvoiClinicien'].forEach(k => { x[k] = String(l.le).slice(0, 10); });
+    return x;
+  }
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
     d = d || {}; c = c || {};
     const lay = L()[FICHES[id]]; if (!lay) return null;
     const out = [], R = alea(id + (c.info && c.info.ID || ''));
-    const texte = (p, x, y, w, s, txt, ancre, nom) => { if (txt === '' || txt === undefined || txt === null) return; const r = R(); out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s: s * (0.96 + r * .1), txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start' }); };
+    const texte = (p, x, y, w, s, txt, ancre, nom) => { if (txt === '' || txt === undefined || txt === null) return; R();
+      if (nom && U.CLES_NOM.concat('@user.nom', '@nomVisa').indexOf(nom) !== -1) txt = U.nomPropre(txt);
+      if (s >= 8) s = TAILLE;   // seul le code après le n° EPID, sans cadran, reste petit
+      out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s, txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start' }); };
     // 2e emplacement du notificateur, non prévu dans le calage d'origine
     const a = c.info && c.info.ID ? (c.info.Auteur || { nom: c.info.CreePar, Signature: c.info.Signature }) : { nom: (((c.user || {}).Prenom || '') + ' ' + ((c.user || {}).Nom || '')).trim(), tel: (c.user || {}).Telephone, qualif: (c.user || {}).Qualification };
     const defauts = { notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
-    d = Object.assign({}, d);
+    d = Object.assign({}, avecLabo(d));
+    if (d.aspectLcr === 'Autre' && d.aspectLcrAutre) d.aspectLcr = d.aspectLcrAutre;
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
     const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10 });
@@ -86,7 +98,7 @@ const FichePapier = (function () {
         return;
       }
       if (vide(v)) return;
-      if (f.t === 't') texte(f.p, f.w > 20 || f.c ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), f.w > 20 || f.c ? 'middle' : 'start', f.k);
+      if (f.t === 't') { const centre = f.a !== 'start' && (f.w > 20 || f.c); texte(f.p, centre ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), centre ? 'middle' : 'start', f.k); }
       else if (f.t === 'd' || f.t === 'h' || f.t === 'e') {
         let parts;
         if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
@@ -102,8 +114,8 @@ const FichePapier = (function () {
       } else if (f.t === 'x') {
         const nm = x => (f.map && f.map[x] !== undefined) ? f.map[x] : x, ok = Array.isArray(v) ? v.map(nm).indexOf(f.v) !== -1 : String(nm(v)) === String(f.v);
         if (!ok) return;
-        const j = () => (R() - .5) * 1.2, s = f.s / 12 * 3.3;
-        out.push({ p: f.p, a: 'x', segs: [[f.x - s + j(), f.y - s + j(), f.x + s + j(), f.y + s * 1.05 + j()], [f.x + s + j(), f.y - s + j(), f.x - s * 1.05 + j(), f.y + s + j()]] });
+        const j = () => (R() - .5) * .4, s = f.s / 12 * 3.3;
+        out.push({ p: f.p, a: 'x', segs: [[f.x - s + j(), f.y - s + j(), f.x + s + j(), f.y + s + j()], [f.x + s + j(), f.y - s + j(), f.x - s + j(), f.y + s + j()]] });
       }
     });
     return { pages: lay.pages, ops: out };
@@ -149,15 +161,16 @@ const FichePapier = (function () {
     const ps = pages(id, d, c); if (!ps) return null;
     const racine = document.createElement('div'); racine.className = 'fp'; ps.forEach(p => racine.appendChild(p));
     // Résultats du laboratoire dans le blanc du bas de la dernière page, séparés par des points-virgules
-    const texte = resumeLabo(d);
+    const lcr = (d && d.labo && d.labo.lcr) || {};
+    const texte = id === 'maladie' ? [['gb', 'Leucocytes/mm³'], ['gr', 'Globules rouges/mm³'], ['proteino', 'Protéines (mg/dl)'], ['glyco', 'Glucose (mg/dl)'], ['gram', 'Gram']].filter(k => lcr[k[0]]).map(k => k[1] + ' : ' + lcr[k[0]]).join(' ; ') : resumeLabo(d);
     if (texte && ps.length) {
       const svg = ps[ps.length - 1].querySelector('svg'), W = +svg.getAttribute('data-w'), H = +svg.getAttribute('data-h');
       // hauteur du blanc au bas de chaque canevas (points), mesurée sur l'image
       const BLANC = { f01: 70, f02: 26, f03: 29, f04: 74, f05: 55, f06: 31, f07: 90, f08: 65, f09: 90, f10: 68, f11: 53 };
       const m = BLANC[(svg.querySelector('image').getAttribute('href').match(/(f\d\d)-/) || [])[1]] || 26;
       const zone = el('foreignObject', { x: 36, y: H - m + 1, width: W - 72, height: m - 2 }), b = document.createElement('div');
-      b.style.cssText = 'font:' + (m < 40 ? 7.5 : texte.length > 260 ? 8 : 9.5) + 'px/1.1 Caveat,cursive;color:' + ENCRE;
-      b.textContent = 'Laboratoire : ' + texte;
+      b.style.cssText = 'font:' + (m < 40 ? 10 : texte.length > 330 ? 12.5 : TAILLE) + 'px/1.05 Caveat,cursive;color:' + ENCRE;
+      b.textContent = id === 'maladie' ? texte : 'Laboratoire : ' + texte;
       zone.appendChild(b); svg.appendChild(zone);
     }
     return racine;

@@ -83,6 +83,7 @@ const FormEngine = (function () {
 
   function render(schema, donnees, ctx) {
     const etat = Object.assign({}, donnees || {});
+    U.CLES_NOM.forEach(k => { if (typeof etat[k] === 'string') etat[k] = U.nomPropre(etat[k]); });
     const nouveau = !donnees || !Object.keys(donnees).length;
     const racine = h('form.formulaire', { novalidate: true, onsubmit: e => e.preventDefault() });
     const lignes = []; // { f, sec, el }
@@ -185,7 +186,7 @@ const FormEngine = (function () {
             onblur: e => { let n = e.target.value; if (n.length === 8 && !n.startsWith('01')) n = '01' + n; if (n === '01') n = ''; e.target.value = n; maj(f.k, n); } });
           break;
         }
-        case 'text': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value) }); break;
+        case 'text': ctrl = h('input', { id, type: f.t === 'tel' ? 'tel' : 'text', inputmode: f.t === 'tel' ? 'tel' : null, value: etat[f.k] || '', oninput: e => maj(f.k, e.target.value), onchange: U.CLES_NOM.indexOf(f.k) === -1 ? null : e => { e.target.value = U.nomPropre(e.target.value); maj(f.k, e.target.value); } }); break;
         case 'cim': {
         ctrl = saisieCim(id, etat[f.k] || '', v => maj(f.k, v));
         break;

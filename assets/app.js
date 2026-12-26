@@ -46,7 +46,7 @@
     const f = { signature: '', cachet: '', invitation, fonction: '' }, msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
     const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
-    const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; } });
+    const saisie = (k, type, req) => h('input', { type, required: req, oninput: e => { f[k] = e.target.value; }, onchange: k === 'nom' || k === 'prenom' ? e => { f[k] = e.target.value = U.nomPropre(e.target.value); } : null });
     const lieu = h('div.alerte', 'Chargement du service…');
     const fonction = (v, titre, detail) => h('label', { style: 'display:block;border:1px solid #cfd8d3;border-radius:8px;padding:10px;margin-bottom:8px;cursor:pointer' },
       h('input', { type: 'radio', name: 'fonction', required: true, onchange: () => { f.fonction = v; } }), ' ', h('b', titre), h('div.petit.muet', detail));
@@ -397,7 +397,8 @@
     let schema, donnees = {}, info = null, fsCtx = session.fs, itemLocal = null;
     if (local) { itemLocal = await Offline.obtenir(b); if (!itemLocal) { location.hash = '#/fiches'; return; } donnees = itemLocal.data || {}; }   // fiche gardée sur l'appareil
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[local ? itemLocal.type : b]; if (!schema) { location.hash = '#/notifier'; return; } }
-    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type]; fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
+    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type];
+      const lcr = (donnees.labo || {}).lcr || {}; if (lcr.aspect) { donnees.aspectLcr = lcr.aspect; donnees.aspectLcrAutre = lcr.aspectAutre || ''; } fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
     const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
     if (schema.id === 'pfa_contact') { try { ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info && info.FSId })).fiches.filter(f => f.Statut !== 'Exclu'); } catch (e) { ctx.pfaCases = []; } }   // hors connexion : liste des cas PFA indisponible
     const moteur = FormEngine.render(schema, donnees, ctx);
@@ -638,7 +639,7 @@
     const profil = { nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
     let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
-    const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; } }));
+    const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; }, onchange: k === 'nom' || k === 'prenom' ? e => { profil[k] = e.target.value = U.nomPropre(e.target.value); } : null }));
 
     const apercuSig = h('div.apercu-image'), apercuCachet = h('div.apercu-image');
     const dessinerImg = (cont, src, vide) => { cont.innerHTML = ''; cont.appendChild(src ? h('img', { src, alt: '' }) : h('span.muet.petit', vide)); };

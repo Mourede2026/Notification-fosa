@@ -196,6 +196,9 @@ const U = (function () {
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  // Noms de personnes : première lettre de chaque mot en majuscule, le reste tel que saisi
+  const nomPropre = s => String(s || '').replace(/(^|[\s\-'’(\/])(\p{L})/gu, (m, a, l) => a + l.toLocaleUpperCase('fr'));
+  const CLES_NOM = ['nom', 'prenom', 'prenoms', 'parent', 'mere', 'pere', 'nomMere', 'nomProche', 'sageFemmeNom', 'notifNom', 'enqNom', 'auditNom'];
   const sommeTab = t => (t || []).reduce((s, x) => s + (Number(x) || 0), 0);
   const mdpAlea = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(8)); r.forEach(x => { s += c[x % c.length]; }); return s; };
 
@@ -270,5 +273,5 @@ const U = (function () {
   // Visa d'un document : signature dessous, cachet par-dessus, nom et prénom sous les deux
   const visa = (signature, cachet, nom) => h('div.visa', h('div.visa-images', signature ? h('img.visa-sig', { src: signature, alt: 'Signature' }) : null, cachet ? h('img.visa-cachet', { src: cachet, alt: 'Cachet' }) : null), nom === false ? null : h('div.visa-nom', nom || '………………………………'));
 
-  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, sommeTab, mdpAlea, pad };
+  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad };
 })();
