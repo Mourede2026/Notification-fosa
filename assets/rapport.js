@@ -184,6 +184,22 @@ const Rapport = (function () {
   };
   const TITRES = { palu: 'Paludisme', autres: 'Autres maladies à notification agrégée (asthme, HTA, near miss)', flambees: 'Situation des flambées' };
 
+  // Les champs du tableau, présentés en formulaire : une rubrique repliable par maladie ou événement
+  function formulaire(table) {
+    const groupes = new Map();
+    table.querySelectorAll('input').forEach(c => {
+      const th = c.closest('tr').querySelector('th.lib'), tout = c.getAttribute('aria-label') || '', nom = (th && th.textContent.trim()) || tout.split(' — ')[0];
+      if (!groupes.has(nom)) groupes.set(nom, []);
+      groupes.get(nom).push([tout.replace(nom, '').replace(/^[\s—]+/, '') || 'Nombre', c]);
+    });
+    return h('div', Array.from(groupes, ([nom, champs]) => {
+      const badge = h('span.badge'), maj = () => { const n = champs.filter(x => Number(x[1].value) > 0).length; badge.textContent = n ? n + ' saisie(s)' : ''; };
+      const bloc = h('details.carte', { oninput: maj }, h('summary', { style: 'cursor:pointer;font-weight:600;padding:6px 0' }, nom + ' ', badge),
+        h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px' }, champs.map(([lib, c]) => h('label.petit', lib, h('span', { style: 'display:block' }, c)))));
+      maj(); return bloc;
+    }));
+  }
+
   async function agregat(zone, opt) {
     const { annee, semaine, type, serviceId, fsId, onSemaine } = opt;
     zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
@@ -220,7 +236,7 @@ const Rapport = (function () {
         h('div.etat', !rep.statut ? h('span.badge.ocre', 'Pas encore saisi') : valide ? h('span.badge.vert', 'Validé le ' + dateHeure(rep.dateValidation)) : h('span.badge.ocre', 'Brouillon')),
         h('div.barre', h('button.btn.sec.petit', { onclick: () => onSemaine(U.semainePrec(annee, semaine)) }, '‹ Semaine précédente'), h('button.btn.sec.petit', { onclick: () => onSemaine(U.semaineSuiv(annee, semaine)) }, 'Semaine suivante ›'))),
       h('div.alerte', 'Ces données n’entrent dans le rapport hebdomadaire du service et du centre qu’une fois validées. Les cases vides comptent pour zéro.'),
-      h('div.feuille-rapport', h('h2.titre-rapport', { style: 'text-align:left' }, TITRES[type]), tableau(data, true, () => { modifie = true; }, FILTRES[type])),
+      h('div.feuille-rapport', h('h2.titre-rapport', { style: 'text-align:left' }, TITRES[type]), formulaire(tableau(data, true, () => { modifie = true; }, FILTRES[type]))),
       h('div.pied-form', bZero, bBr, bVal));
   }
 

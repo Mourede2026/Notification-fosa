@@ -7,6 +7,36 @@ const Labo = (function () {
   const NOMBRES = ['gb', 'gr', 'proteino', 'glyco'];
   const DENGUE = [['dateTdrDengue', 'Date du TDR dengue', 'date'], ['marqueTdr', 'Marque du TDR', ['', 'SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre']], ['ns1', 'NS1', PN], ['igm', 'IgM', PN], ['igg', 'IgG', PN]];
   // Rubrique « Laboratoire » du canevas des maladies sous surveillance
+  // Envoi au laboratoire national : qui a reçu l'échantillon, quand, et sa signature
+  const reduire = fichier => new Promise((ok, ko) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, 280 / img.width), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', .7)); };
+    img.onerror = () => ko(new Error('Image non valide.')); img.src = URL.createObjectURL(fichier);
+  });
+  async function envoyerNational(id, envoye) {
+    if (!envoye) return U.appel('labEnvoi', { id, envoye });
+    let noms = [];
+    try { noms = (await U.appel('labReceveurs', {})).noms; } catch (e) { /* liste indisponible : saisie libre */ }
+    const h = U.h, d = new Date(), deux = n => String(n).padStart(2, '0');
+    const recu = await new Promise(fin => {
+      let signature = '';
+      const nom = h('input', { type: 'text' }), fichier = h('input', { type: 'file', accept: 'image/*', onchange: async e => { try { signature = await reduire(e.target.files[0]); } catch (x) { U.toast(x.message, true); } } });
+      const nouveau = h('div', h('div.champ', h('label', 'Nom et prénom'), nom), h('div.champ', h('label', 'Signature (photo)'), fichier));
+      const choix = h('select', { onchange: () => { nouveau.hidden = !!choix.value; } }, noms.map(n => h('option', { value: n }, n)), h('option', { value: '' }, 'Autre…'));
+      nouveau.hidden = !!choix.value;
+      const date = h('input', { type: 'date', value: U.today() }), heure = h('input', { type: 'time', value: deux(d.getHours()) + ':' + deux(d.getMinutes()) });
+      U.modale('Réception au laboratoire national', h('div', h('div.champ', h('label', 'Reçu par'), choix), nouveau, h('div.champ', h('label', 'Date de réception'), date), h('div.champ', h('label', 'Heure'), heure)),
+        fermer => [h('button.btn.sec', { type: 'button', onclick: () => { fermer(); fin(null); } }, 'Annuler'),
+          h('button.btn', { type: 'button', onclick: () => {
+            const n = choix.value || nom.value.trim();
+            if (!n || !date.value || !heure.value || (!choix.value && !signature)) return U.toast('Complétez le nom, la date, l’heure et la signature.', true);
+            fermer(); fin({ nom: n, date: date.value, heure: heure.value, signature: choix.value ? '' : signature });
+          } }, 'Valider')]);
+      const voiles = document.querySelectorAll('.voile'); if (voiles.length) voiles[voiles.length - 1].onmousedown = null;
+    });
+    if (!recu) throw new Error('Envoi annulé.');
+    return U.appel('labEnvoi', { id, envoye, recu });
+  }
   const SECTION = [['labReception', 'Date de réception au laboratoire', 'date'], ['labHeure', 'Heure de réception', 'time'], ['labEchantillon', 'Échantillon', ['', 'Adéquat', 'Non adéquat']], ['labResultat', 'Résultat', ['', 'Positif', 'Négatif', 'En attente']], ['labAutres', 'Autres résultats'], ['labEnvoiResultats', 'Date d’envoi des résultats vers la ZS', 'date']];
 
   // Formulaire « Partie laboratoire », placé sous la fiche de notification
@@ -35,7 +65,7 @@ const Labo = (function () {
   function envoi(f, apres) {
     const coche = h('input', { type: 'checkbox', checked: !!f.convoye, onchange: async e => {
       coche.disabled = true;
-      try { await U.appel('labEnvoi', { id: f.id, envoye: e.target.checked }); U.toast('Enregistré.'); apres(); }
+      try { await envoyerNational(f.id, e.target.checked); U.toast('Enregistré.'); apres(); }
       catch (x) { U.toast(x.message, true); coche.checked = !coche.checked; coche.disabled = false; }
     } });
     return h('label', { style: 'display:block;margin:10px 0' }, coche, ' Échantillon envoyé au laboratoire national' + (f.convoye ? ' (le ' + U.fmtDate(f.convoye) + ')' : ''));
@@ -73,7 +103,7 @@ const Labo = (function () {
       // Bascule Non / Oui : Non par défaut, réversible
       const c = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Envoyé au laboratoire national', checked: on, disabled: !r.convoyage, onchange: async () => {
         c.disabled = true;
-        try { await U.appel('labEnvoi', { id: f.id, envoye: c.checked }); f.convoye = c.checked ? U.today() : ''; dessiner(); }
+        try { await envoyerNational(f.id, c.checked); f.convoye = c.checked ? U.today() : ''; dessiner(); }
         catch (e) { U.toast(e.message, true); c.checked = on; c.disabled = false; }
       } });
       const b = h('label.bascule', { title: on ? 'Envoyé le ' + U.fmtDate(f.convoye) : '' }, h('span', 'Non'), c, h('i'), h('span', 'Oui'));

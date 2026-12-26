@@ -147,6 +147,7 @@ const Canevas = (function () {
     if (nom) pied.appendChild(at('petit visa-nom', 407.2, 68, [nom], 'width:170pt;text-align:center'));
     if (v && v.Qualification) pied.appendChild(at('petit visa-nom', 407.2, 78, [v.Qualification], 'width:170pt;text-align:center'));
     racine.appendChild(pied);
+    racine.querySelectorAll('td.num').forEach(td => td.classList.toggle('val', Number(td.textContent) >= 1));
     return racine;
   }
 

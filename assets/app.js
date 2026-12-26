@@ -457,7 +457,7 @@
 
 
   // ---------------------------------------------------------------- Fiche papier : rendu « écrit au stylo bleu » sur le canevas officiel
-  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification, CreePar: info.CreePar, Auteur: info.Auteur, Signature: info.Signature, Cachet: info.Cachet } : {}, aujourdhui: U.today() }); }
+  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification, CreePar: info.CreePar, Auteur: info.Auteur, Signature: info.Signature, Cachet: info.Cachet, Receveur: info.Receveur } : {}, aujourdhui: U.today() }); }
   function imprimerFiche(schema, donnees, ctx, info, vierge) {
     const c = Object.assign(ctxPapier(ctx, vierge ? null : info), { vierge: !!vierge });
     if (!FichePapier.imprimer(schema.id, vierge ? {} : donnees, c)) Impression.imprimer(schema, donnees, ctx);

@@ -31,6 +31,7 @@ const COLS = {
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
     'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom', 'PremiereValidation'],
+  Receveurs: ['ID', 'Nom', 'Signature', 'Date'],
   Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
@@ -73,7 +74,7 @@ const ACTIONS_CONNECTE = {
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
   listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -145,7 +146,7 @@ function route_(action, payload, token) {
       // RCSE : consulte et corrige les fiches existantes de sa zone (ni création ni suppression)
       if (action === 'getFiche' || (action === 'saveFiche' && payload.id)) { actor.terr = perimetre_(user); return ACTIONS_CONNECTE[action](actor, payload); }
       if (['saveAgregat', 'getAgregat'].indexOf(action) !== -1 && payload.type !== 'flambees') fail_('La zone sanitaire saisit uniquement les flambées.');
-      if (['saveAgregat', 'getAgregat', 'labListe', 'labEnvoi', 'addPhoto', 'deletePhoto'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+      if (['saveAgregat', 'getAgregat', 'labListe', 'labEnvoi', 'labReceveurs', 'addPhoto', 'deletePhoto'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
     }
     fail_('Ce compte de coordination est en lecture seule.');
   }
@@ -1222,7 +1223,8 @@ function carte_(a, p) {
       for (let i = 0; i < n; i++) cas.push(Object.assign({ maladie: k, mort: i < m, confirme: i >= m && i < m + c }, lieu));
     });
   });
-  return { ok: true, siege: !a.terr && a.fs && a.fs.Commune ? { commune: a.fs.Commune, arrondissement: a.fs.Arrondissement || '' } : null, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
+  const duCompte = a.terr ? centres.filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? centres.filter(x => cleZS_(x.Departement, x.ZoneSanitaire) === cleZS_(a.fs.Departement, a.fs.ZoneSanitaire)) : [];
+  return { ok: true, communes: Array.from(new Set(duCompte.map(x => x.Commune).filter(x => x))), siege: !a.terr && a.fs && a.fs.Commune ? { commune: a.fs.Commune, arrondissement: a.fs.Arrondissement || '' } : null, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -1237,7 +1239,7 @@ function getFiche_(a, p) {
   const proprietaire = !estAgent_(a) || estAuteur_(a, f);
   const centreEpi = a.role === 'FOCAL' ? lire_(SH.FS).find(x => x.ID === f.FSId) : null, dEpi = jsonSur_(f.Donnees, {}) || {};
   const nomEpi = f.Type === 'maladie' ? (dEpi.maladie === 'Autre' ? dEpi.maladieAutre : dEpi.maladie) : ({ mpox: 'Mpox', rage: 'Rage', fhv: 'Fièvres hémorragiques virales', pfa: 'PFA (poliomyélite)', tetanos_neonatal: 'Tétanos néonatal' })[f.Type];
-  return { ok: true, fiche: Object.assign(resumeFiche_(f), { EnEpidemie: centreEpi && lireEpi_(centreEpi).indexOf(nomEpi) !== -1 ? nomEpi : '', Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Receveur: receveur_(f), EnEpidemie: centreEpi && lireEpi_(centreEpi).indexOf(nomEpi) !== -1 ? nomEpi : '', Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
 }
 
 // ============================================================
@@ -1953,6 +1955,16 @@ function ecrireLabo_(f, d, l) {
   ecrireFicheDetail_(f.Type, f.ID, Object.assign({ fsNom: f.FSNom, commune: f.Commune, annee: f.Annee, semaine: f.Semaine }, d), reperer_(f._row).fichier);
   rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId);
 }
+function labReceveurs_(a) {
+  if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Réservé au laboratoire et au point focal.');
+  return { ok: true, noms: lire_('Receveurs').map(v => v.Nom).sort() };
+}
+function receveur_(f) {
+  const r = ((jsonSur_(f.Donnees, {}) || {}).labo || {}).recu;
+  if (!r) return null;
+  const v = lire_('Receveurs').find(x => nomCle_(x.Nom) === nomCle_(r.nom));
+  return { nom: r.nom, date: r.date, heure: r.heure, signature: v ? v.Signature : '' };
+}
 function labEnvoi_(a, p) {
   if (!estLabo_(a) && a.role !== 'FOCAL') fail_('Réservé au laboratoire et au point focal.');
   return avecVerrou_(() => {
@@ -1960,6 +1972,14 @@ function labEnvoi_(a, p) {
     if (!f || !(ficheLabo_(f) || echantillon_(f))) fail_('Aucun échantillon de sang ou de LCR pour cette fiche.');
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
     l.convoye = p.envoye ? l.convoye || aujourdhui_() : '';
+    delete l.recu;
+    if (p.envoye) {
+      const x = p.recu || {}, nom = txt_(x.nom, 100);
+      if (!nom || !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || !/^\d{2}:\d{2}$/.test(x.heure)) fail_('Indiquez le réceptionnaire, la date et l\u2019heure de réception.');
+      const connu = lire_('Receveurs').find(v => nomCle_(v.Nom) === nomCle_(nom));
+      if (!connu) { if (!x.signature) fail_('La signature du réceptionnaire est obligatoire.'); ecrireLigne_('Receveurs', { ID: nouvelId_('RC'), Nom: nom, Signature: imageValide_(x.signature), Date: maintenant_() }); }
+      l.recu = { nom: connu ? connu.Nom : nom, date: x.date, heure: x.heure };
+    }
     ecrireLabo_(f, d, l);
     return { ok: true };
   });
@@ -2029,7 +2049,7 @@ function spsmehListe_(a, p) {
   const deSemaine = toutes.filter(f => Number(f.Annee) === annee && Number(f.Semaine) === semaine);
   const zones = zonesDuDep_(dep).map(z => ({ nom: z, structures: fs.filter(x => cleZS_(dep, x.ZoneSanitaire) === cleZS_(dep, z))
     .map(x => ({ id: x.ID, nom: x.Nom, actif: x.Actif, fiches: deSemaine.filter(f => f.FSId === x.ID).map(f => ({ id: f.ID, type: f.Type, patient: f.Patient, date: f.DateNotification })) }))
-    .filter(x => x.actif === 'Oui' || x.fiches.length).sort((x, y) => String(x.nom).localeCompare(String(y.nom))) }));
+    .filter(x => x.fiches.length).sort((x, y) => String(x.nom).localeCompare(String(y.nom))) }));
   const recents = toutes.sort((x, y) => String(x.DateSaisie).localeCompare(String(y.DateSaisie))).slice(-200).map(f => ({ id: f.ID, type: f.Type, fs: f.FSNom, zs: f.ZoneSanitaire, semaine: f.Semaine }));
   return { ok: true, departement: cleDep_(dep), courante: { annee: cur.annee, semaine: cur.semaine }, zones: zones, recents: recents };
 }

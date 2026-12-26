@@ -192,14 +192,22 @@ const FichePapier = (function () {
     // Résultats du laboratoire dans le blanc du bas de la dernière page, séparés par des points-virgules
     const lcr = (d && d.labo && d.labo.lcr) || {};
     const texte = id === 'maladie' ? [['gb', 'Leucocytes/mm³'], ['gr', 'Globules rouges/mm³'], ['proteino', 'Protéines (mg/dl)'], ['glyco', 'Glucose (mg/dl)'], ['gram', 'Gram']].filter(k => lcr[k[0]]).map(k => k[1] + ' : ' + lcr[k[0]]).join(' ; ') : resumeLabo(d);
-    if (texte && ps.length) {
+    const rec = c && c.info && c.info.Receveur;
+    if ((texte || rec) && ps.length) {
       const svg = ps[ps.length - 1].querySelector('svg'), W = +svg.getAttribute('data-w'), H = +svg.getAttribute('data-h');
       // hauteur du blanc au bas de chaque canevas (points), mesurée sur l'image
       const BLANC = { f01: 70, f02: 26, f03: 29, f04: 74, f05: 55, f06: 31, f07: 90, f08: 65, f09: 90, f10: 68, f11: 53 };
       const m = BLANC[(svg.querySelector('image').getAttribute('href').match(/(f\d\d)-/) || [])[1]] || 26;
       const zone = el('foreignObject', { x: 36, y: H - m + 1, width: W - 72, height: m - 2 }), b = document.createElement('div');
       b.style.cssText = 'font:' + (m < 40 ? 10 : texte.length > 330 ? 12.5 : TAILLE) + 'px/1.05 Caveat,cursive;color:' + ENCRE;
-      b.textContent = id === 'maladie' ? texte : 'Laboratoire : ' + texte;
+      b.textContent = !texte ? '' : id === 'maladie' ? texte : 'Laboratoire : ' + texte;
+      if (rec) {
+        const ligne = document.createElement('div');
+        ligne.textContent = 'Reçu au laboratoire national par ' + rec.nom + ' ; le ' + rec.date.split('-').reverse().join('/') + ' à ' + rec.heure + ' ; signature : ';
+        if (rec.signature) { const img = document.createElement('img'); img.src = rec.signature; img.style.cssText = 'height:14px;vertical-align:middle'; ligne.appendChild(img); }
+        if (!texte) b.textContent = '';
+        b.appendChild(ligne);
+      }
       zone.appendChild(b); svg.appendChild(zone);
     }
     return racine;

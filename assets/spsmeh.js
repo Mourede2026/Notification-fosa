@@ -38,7 +38,7 @@ const Spsmeh = (function () {
       h('div.barre', h('button.btn.sec', { type: 'button', onclick: () => decale(-1) }, '‹ Semaine précédente'), h('b', 'S' + s.semaine + ' · ' + s.annee), h('button.btn.sec', { type: 'button', disabled: dernier, onclick: () => decale(1) }, 'Semaine suivante ›')),
       window.Notification && Notification.permission === 'default' ? h('button.btn.petit', { type: 'button', onclick: () => Notification.requestPermission().then(dessiner) }, 'Activer les notifications') : '',
       h('div.carte', r.zones.map(z => dossier('z:' + z.nom, z.nom, z.structures.reduce((n, x) => n + x.fiches.length, 0),
-        h('div', z.structures.map(x => dossier('f:' + x.id, x.nom, x.fiches.length, h('div', x.fiches.length ? x.fiches.map(fiche) : h('p.muet', 'Aucune fiche cette semaine.')))))))));
+        h('div', z.structures.some(x => x.fiches.length) ? z.structures.filter(x => x.fiches.length).map(x => dossier('f:' + x.id, x.nom, x.fiches.length, h('div', x.fiches.map(fiche)))) : h('p.muet', 'Aucun décès notifié cette semaine.'))))));
     avertir(r.recents);
   }
 

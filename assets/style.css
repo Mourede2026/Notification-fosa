@@ -572,3 +572,4 @@ table.xl td.pc.bas, .bp.bas { background: #ff0000; color: #000; } table.xl td.pc
 /* Données >= 1 des rapports : gras et couleur choisie */
 td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c00000) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sans-agent th:nth-child(10), .sans-agent td:nth-child(10) { display: none; }
+.format-canevas td.num.val, .format-canevas td.num.val * { font-weight: 900 !important; color: var(--coul-val, #c00000) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
