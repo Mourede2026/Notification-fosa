@@ -124,13 +124,13 @@ const FicheSchemas = (function () {
   SCHEMAS.autres_deces = {
     id: 'autres_deces', code: '02_BJ', court: 'Autre décès', titre: 'Notification des autres décès', aide: 'Tout décès en dehors des décès maternels et néonatals.',
     sections: [
-      sec('Identification du défunt', [txt('nom', 'Nom et prénoms du défunt(e)', { r: true, w: 2 }), txt('nomProche', 'Nom d\u2019un parent ou proche', { w: 2 }), tel('telProche', 'Téléphone d\u2019un parent ou proche'), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
+      sec('Identification du défunt', [txt('nom', 'Nom et prénoms du défunt(e)', { r: true, w: 2 }), txt('nomProche', 'Nom d\u2019un parent ou proche', { w: 2 }), tel('telProche', 'Téléphone d\u2019un parent ou proche'), dat('dateDeces', 'Date de décès', { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
       residence([txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSanitaire' }), txt('adresseParent', 'Adresse parent (hameau et maison)', { w: 2 })]), socio(),
       notificateur([dat('dateEnquete', 'Date de l\u2019enquête')]),
       sec('Antécédents médico-chirurgicaux', [mul('antecedents', 'Antécédents', ANT_CHIR), txt('antecedentsAutre', 'Autre antécédent (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autre' } }),
         mul('autresAnt', 'Autres antécédents', ['Tabagisme', 'Alcoolisme', 'Allergie', 'Traitement chronique', 'Autre']), txt('autresAntPrecise', 'Précisez', { w: 4, si: { k: 'autresAnt', inclut: 'Autre' } })]),
       sec('Information sur la maladie', [dat('dateConsultation', 'Date de consultation'), dat('dateDebutMaladie', 'Date de début de la maladie'), sel('lieuSoins', 'Lieu des soins', ['CS public', 'CS privé', 'HZ', 'CHD', 'CHU', 'Domicile', 'Guérisseur', 'Autres', 'NA']), rad('refereSoins', 'Référé pour les soins', OUI_NON)]),
-      sec('Information sur le décès', [dat('dateDeces', 'Date de décès', { r: true }), heu('heureDeces', 'Heure de décès'), rad('localite', 'Localité', LOCALITE), sel('lieuDeces', 'Lieu du décès', LIEUX),
+      sec('Information sur le décès', [heu('heureDeces', 'Heure de décès'), rad('localite', 'Localité', LOCALITE), sel('lieuDeces', 'Lieu du décès', LIEUX),
         F('cim', 'causePrincipale', 'Principale cause du décès (code CIM)', { r: true, w: 2 }), F('cim', 'causeSecondaire', 'Cause secondaire du décès (code CIM)', { w: 2 })]),
       sec('Enquête', [rad('decesConfirme', 'Décès confirmé', OUI_NON), rad('autopsieVerbale', 'Autopsie verbale réalisée', OUI_NON), rad('decesAudite', 'Décès audité', OUI_NON)].concat(audit()))
     ],
@@ -168,13 +168,13 @@ const FicheSchemas = (function () {
     id: 'deces_maternel', code: '3_BJ', court: 'Décès maternel', titre: 'Notification des décès maternels', aide: 'Décès d\u2019une femme pendant la grossesse, l\u2019accouchement ou le post-partum.',
     completer: completerMaternel,
     sections: [
-      sec('Identification de la défunte', [txt('nom', 'Nom et prénoms de la décédée', { r: true, w: 2 }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 8, max: 70, r: true }), txt('profession', 'Profession', R), tel('tel', 'Téléphone des parents', R)]),
+      sec('Identification de la défunte', [txt('nom', 'Nom et prénoms de la décédée', { r: true, w: 2 }), dat('dateDeces', 'Date de décès', R), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 8, max: 70, r: true }), txt('profession', 'Profession', R), tel('tel', 'Téléphone des parents', R)]),
       residenceMat(),
       notificateur(),
       sec('Antécédents médico-obstétricaux', [mul('antecedents', 'Antécédents', ['Paludisme confirmé', 'HTA', 'Anémie', 'Diabète', 'Autre']), txt('antecedentsAutre', 'Autre (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autre' } }),
         num('nbGrossesse', 'Nombre de grossesses (99 = inconnu)', { min: 0 }), num('nbCesarienne', 'Nombre de césariennes', { min: 0 }), num('nbAccouchement', 'Nombre d\u2019accouchements', { min: 0 }), num('nbGemellaire', 'Accouchements gémellaires', { min: 0 }), num('nbAvortement', 'Nombre d\u2019avortements', { min: 0 })]),
       sec('Histoire de la grossesse', [num('nbCpn', 'Nombre de CPN reçues', { min: 0 }), rad('tpi', 'Statut TPI', OUI_NON), num('tpiPrises', 'Nombre de prises TPI', { r: true, min: 0, si: on('tpi', 'Oui') }), txt('structureSuivi', 'Dernière structure de suivi de la grossesse', { w: 2 }),
-        sel('issu', 'Issue de la grossesse', ['Avortement', 'GU', 'Accouchement prématuré', 'Accouchement à terme', 'Autre'], R), txt('issuAutre', 'Autre issue (précisez)', { r: true, si: on('issu', 'Autre') }),
+        sel('issu', 'Issue de la grossesse', ['Avortement', 'GU', 'Accouchement prématuré', 'Accouchement à terme', 'Autre'], R),
         sel('typeAvortement', 'Type d\u2019avortement', ['Spontané', 'Provoqué', 'Sécurisé', 'Inconnu'], { r: true, si: on('issu', 'Avortement') }),
         sel('momentDeces', 'Moment du décès', ['Durant la grossesse', 'Durant l\u2019accouchement', 'Durant le post-partum'], R), sel('modeAccouchement', 'Mode d\u2019accouchement', MODE_ACC, { r: true, si: siAcc })]),
       sec('Vaccination de la mère (Td / VAT)', [rad('vaccTd', 'Mère vaccinée avec le vaccin Td ?', OUI_NON, R),
@@ -187,7 +187,7 @@ const FicheSchemas = (function () {
       sec('Référence', [sel('femmeReferee', 'Femme référée', OUI_NON_INC, R),
         txt('centreRef', 'Centre qui a référé', { r: true, si: ref('Oui') }), txt('diagRef', 'Diagnostic de référence', { r: true, si: ref('Oui') }), dat('dateRef', 'Date de référence', { r: true, si: ref('Oui') }), heu('heureRef', 'Heure de référence', { r: true, si: ref('Oui') }),
         dat('dateArrivee', 'Date d\u2019arrivée', { r: true, si: ref('Non') }), heu('heureArrivee', 'Heure d\u2019arrivée', { r: true, si: ref('Non') })]),
-      sec('Information sur le décès', [dat('dateDeces', 'Date de décès', R), heu('heureDeces', 'Heure de décès', R), rad('localite', 'Localité', LOCALITE, R), sel('lieuDeces', 'Lieu du décès', LIEUX, R),
+      sec('Information sur le décès', [heu('heureDeces', 'Heure de décès', R), rad('localite', 'Localité', LOCALITE, R), sel('lieuDeces', 'Lieu du décès', LIEUX, R),
         sel('causePrincipale', 'Cause principale du décès', ['Hémorragie', 'Infection', 'HTA et complication', 'Anémie', 'Paludisme', 'SIDA', 'Dystocie', 'Inconnu', 'Autre'], R), txt('causePrecision', 'Autre cause (précisez)', { r: true, si: on('causePrincipale', 'Autre') }), txt('causeSecondaire', 'Cause secondaire du décès')]),
       sec('Enquête', [rad('decesConfirme', 'Décès confirmé', OUI_NON), rad('enqueteSociale', 'Enquête sociale', OUI_NON), rad('decesAudite', 'Décès audité', OUI_NON), dat('dateAudit', 'Date de l\u2019audit', { r: true, si: on('decesAudite', 'Oui') })])
     ],
@@ -204,6 +204,7 @@ const FicheSchemas = (function () {
     const com = Object.keys(typeof DECOUPAGE === 'object' ? DECOUPAGE : {}).find(k => k.replace(/[^A-Z]/g, '') === String(d.comResidence || '').normalize('NFD').toUpperCase().replace(/[^A-Z]/g, ''));
     if (com) { const z = DECOUPAGE[com].z.split('-'); d.zoneSanitaire = z.length > 1 ? z.map(x => x.charAt(0)).join('').toUpperCase() : z[0]; }
     if (!d.adresseParent && d.nomMere) d.adresseParent = 'M/' + String(d.nomMere).trim().split(/\s+/)[0].toUpperCase();
+    if (!d.nom && d.nomMere) d.nom = 'Bébé ' + String(d.nomMere).trim().split(/\s+/)[0].toUpperCase();
     d.dateEnquete = d.dateNotification;
     d.auditNom = d.notifNom; d.auditTitre = d.notifQualif; d.auditTel = d.notifTel;
     if (d.provenance === PROVENANCE[0]) d.commentaire = 'Enfant référé de ' + (d.centreRef || '…') + (d.diagRef ? ' pour ' + d.diagRef : '') + (d.dateRef ? ', le ' + fr(d.dateRef) : '') + (d.heureRef ? ' à ' + d.heureRef : '');
@@ -214,12 +215,12 @@ const FicheSchemas = (function () {
     id: 'deces_neonatal', code: '4_BJ', court: 'Décès néonatal', titre: 'Notification des décès néonatals', aide: 'Décès d\u2019un nouveau-né de 0 à 28 jours.',
     completer: completerNeonatal,
     sections: [
-      sec('Identification', [txt('nomMere', 'Nom et prénoms de la mère', { r: true, w: 2 }), txt('nom', 'Nom de l\u2019enfant', { r: true, w: 2 }), dat('dateNaissance', 'Date de naissance', R), num('ageJours', 'Âge au jour du décès (jours)', { min: 0, max: 28, r: true }), tel('tel', 'Téléphone des parents', R)]),
+      sec('Identification', [txt('nomMere', 'Nom et prénoms de la mère', { r: true, w: 2 }), txt('nom', 'Nom de l\u2019enfant (« Bébé » + nom de famille s’il n’en a pas)', { w: 2 }), dat('dateDeces', 'Date de décès', R), dat('dateNaissance', 'Date de naissance', R), num('ageJours', 'Âge au jour du décès (jours)', { min: 0, max: 28, r: true }), tel('tel', 'Téléphone des parents', R)]),
       residenceNeo(),
       notificateur(),
       sec('Information sur l\u2019accouchement', [dat('dateAccouchement', 'Date de l\u2019accouchement', R), heu('heureAccouchement', 'Heure de l\u2019accouchement', R), sel('lieuAccouchement', 'Lieu d\u2019accouchement', LIEUX, R), sel('modeAccouchement', 'Mode d\u2019accouchement', MODE_ACC, R),
         sel('mereReferee', 'Mère référée', OUI_NON_INC, R), num('dureeTravail', 'Durée du travail (heures)', { r: true, min: 0 }), sel('etatNaissance', 'État de l\u2019enfant à la naissance', ['A crié', 'Réanimé'], R), sel('sexeEnfant', 'Sexe de l\u2019enfant', ['Masculin', 'Féminin', 'Indéterminé'], R), num('poids', 'Poids de l\u2019enfant (g)', { r: true, min: 0 })]),
-      sec('Information sur le décès', [dat('dateDeces', 'Date de décès', R), heu('heureDeces', 'Heure de décès', R), rad('localite', 'Localité', LOCALITE, R), sel('lieuDeces', 'Lieu du décès', LIEUX, R),
+      sec('Information sur le décès', [heu('heureDeces', 'Heure de décès', R), rad('localite', 'Localité', LOCALITE, R), sel('lieuDeces', 'Lieu du décès', LIEUX, R),
         sel('causePrincipale', 'Cause principale du décès', ['Asphyxie', 'Infection', 'Prématurité', 'Hypotrophie', 'Ictère', 'Malformation congénitale', 'Inconnu', 'Autre'], R), txt('causePrecision', 'Autre cause (précisez)', { r: true, si: on('causePrincipale', 'Autre') }),
         txt('causeSecondaire', 'Cause secondaire du décès'), sel('momentDeces', 'Moment du décès', ['J0–J3', 'J4–J7', 'J8–J28'], R), rad('gemellaire', 'Grossesse gémellaire ?', OUI_NON, R), num('rangGemellaire', 'Rang de l\u2019enfant', { r: true, min: 1, si: on('gemellaire', 'Oui') })]),
       sec('Commentaire (facultatif)', [sel('provenance', 'Provenance de l\u2019enfant', PROVENANCE), txt('centreRef', 'Centre qui a référé', { si: refN }), txt('diagRef', 'Diagnostic de référence', { si: refN }), dat('dateRef', 'Date de référence', { si: refN }), heu('heureRef', 'Heure de référence', { si: refN }), txt('commentaire', 'Commentaire libre', { w: 4, si: { k: 'provenance', vide: true } })]),
@@ -513,6 +514,44 @@ const FicheSchemas = (function () {
   function visible(S, sec, f, d) { return cond(sec.si, d) && cond(f.si, d); }
 
   // Rubriques obligatoires non renseignées : [{ k, l }]
+  // Ordre des événements. Espace : la date suivante est égale ou postérieure ; « < » : strictement postérieure. « date@heure » compare aussi l'heure.
+  const N = 'dateNaissance ', TD = 'dTd1<dTd2<dTd3<dTd4<dTd5<dTdDerniere';
+  const LAB = 'datePrelevement@heurePrelevement dateEnvoi@heureEnvoi labReception@labHeure ';
+  const CHRONO = {
+    maladie: [N + 'dateDerniereDose', N + 'dateDebut dateConsultation ' + LAB + 'labEnvoiResultats labReceptionZS labEnvoiClinicien', N + 'dateDebut dateNotification', 'dateConsultation dateNotification'],
+    autres_deces: [N + 'dateDebutMaladie dateConsultation dateDeces@heureDeces dateNotification dateEnquete', 'dateDeces dateAudit'],
+    deces_maternel: [N + TD + ' dateDeces dateNotification', N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateAudit', 'dateRef@heureRef dateDeces@heureDeces', 'dateArrivee@heureArrivee dateDeces@heureDeces'],
+    deces_neonatal: [N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateNotification', 'dateDeces dateAudit', 'dateRef@heureRef dateDeces@heureDeces'],
+    fhv: [N + 'vaccFhvDate', N + 'dateDebut dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi dateReceptionLabo@heureReceptionLabo dateResultatsClinicien', 'dateDebut dateHospit', 'dateDebut dateDeces@heureDeces', 'datePrelevement dateConfirmation', 'dateDebut dateNotification dateReceptionFiche'],
+    tetanos_neonatal: [TD, N + 'dateDebut dateAdmission', 'dateDebut dateNotification dateEnquete', 'dateNotification dateReponse'],
+    mpox: [N + 'dateConsultation datePrelevement dateEnvoi dateReceptionLabo dateResultat', N + 'fievreDate', N + 'eruptionDate', N + 'vaccDerniere', N + 'dateNotification'],
+    rage: [N + 'dateExposition dateDebut dateNotification', 'dateExposition dateConsultation ' + LAB + 'labResultatsZS labEnvoiClinicien'],
+    pfa: [N + 'dVpoNaiss<dVpo1<dVpo2<dVpo3<dVpo4<dVpoDerniere', N + 'dateDebutParalysie dateNotification dateEnquete', 'dateDebutParalysie dSelle1<dSelle2 dExpCentral dRecCentral dExpLabo', 'dateDebutParalysie dateSuivi'],
+    pfa_contact: [N + 'vpoDerniere', N + 'datePrelevement dateEnvoi dateReceptionLabo dateResultats', N + 'dateNotification'],
+    mapi: [N + 'datePrise dateApparition dateNotification']
+  };
+  function incoherences(type, d) {
+    const S = SCHEMAS[type], noms = {}, out = [];
+    S.sections.forEach(s => s.champs.forEach(f => { noms[f.k] = f.l; }));
+    (CHRONO[type] || []).forEach(chaine => {
+      let avant = null, strict = false;
+      chaine.split(/(<| )/).forEach(x => {
+        if (x === '<') strict = true;
+        if (x === '<' || x === ' ' || !x) return;
+        const [k, kh] = x.split('@'), j = d[k];
+        if (!noms[k] || !j) return;
+        const h = kh ? d[kh] || '' : '';
+        if (avant) {
+          let msg = '', cle = k;
+          if (j < avant.j || (strict && j === avant.j)) msg = '« ' + noms[k] + ' » doit être ' + (strict ? 'après' : 'à partir de') + ' « ' + noms[avant.k] + ' »';
+          else if (j === avant.j && h && avant.h && h < avant.h) { cle = kh; msg = '« ' + noms[kh] + ' » ne peut pas précéder « ' + noms[avant.kh] + ' » le même jour'; }
+          if (msg && !out.some(o => o.k === cle)) out.push({ k: cle, l: msg });
+        }
+        avant = { k, kh, j, h }; strict = false;
+      });
+    });
+    return out;
+  }
   function manquantsDetail(type, d) {
     const S = SCHEMAS[type], m = [];
     S.sections.forEach(sec => sec.champs.forEach(f => {
@@ -529,13 +568,17 @@ const FicheSchemas = (function () {
      ['datePrelevement', 'dateEnvoi', 'La date d\u2019envoi ne peut pas être avant la date de prélèvement'],
      ['dateEnvoi', 'labReception', 'La réception au laboratoire ne peut pas être avant l\u2019envoi']].concat(['dateDebut', 'dateConsultation', 'datePrelevement'].map(k => ['dateNaissance', k, 'La date de naissance ne peut pas être après les autres dates']))
       .forEach(([a, b, msg]) => { if (d[a] && d[b] && d[a] > d[b]) faux(b, msg); });
+    incoherences(type, d).forEach(x => faux(x.k, x.l));
+    if (type === 'deces_neonatal') {
+      if (d.dateNaissance && d.dateAccouchement && d.dateNaissance !== d.dateAccouchement) faux('dateAccouchement', 'La date de l\u2019accouchement doit être la date de naissance');
+    }
     if (type === 'deces_neonatal' && Number(d.ageJours) > 28) faux('ageJours', 'Plus de 28 jours : ce n\u2019est pas un décès néonatal. Corrigez l\u2019âge ou utilisez la fiche des autres décès');
     S.sections.forEach(sec => sec.champs.forEach(f => { if (f.t === 'tel' && d[f.k] && !/^01\d{8}$/.test(d[f.k]) && visible(S, sec, f, d)) faux(f.k, f.l + ' : 10 chiffres commençant par 01'); }));
     return m;
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
-  return { MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

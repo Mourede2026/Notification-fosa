@@ -112,6 +112,8 @@ const FormEngine = (function () {
       }
       rafraichir();
       alerteNeonatal();
+      deduire(k);
+      chrono();
     }
     // Plus de 28 jours : ce n'est pas un décès néonatal
     function alerteNeonatal() {
@@ -124,6 +126,43 @@ const FormEngine = (function () {
       const a = document.createElement('a'); a.href = '#/fiche/new/autres_deces'; a.textContent = 'Ouvrir la fiche des autres décès';
       b.appendChild(a); l.el.appendChild(b);
     }
+    // Valeurs déduites à l'écran : zone sanitaire (grisée), « M/nom » et « Bébé nom » (modifiables), date d'accouchement
+    const auto = {};
+    function deduire(source) {
+      const ligne = k => lignes.find(x => x.f.k === k), champDe = k => { const l = ligne(k); return l && l.el.querySelector('input'); };
+      const mettre = (k, v) => { const el = champDe(k); if (el) { etat[k] = el.value = v; if (v) { const l = ligne(k).el; l.classList.remove('invalide'); const e = l.querySelector('.erreur'); if (e) e.remove(); } } };
+      const zone = champDe('zoneSanitaire');
+      if (zone && ligne('comResidence')) {
+        const net = s => String(s || '').normalize('NFD').toUpperCase().replace(/[^A-Z]/g, '');
+        const liste = typeof DECOUPAGE === 'object' ? DECOUPAGE : {}, com = PAYS_HORS(etat.pays) ? '' : Object.keys(liste).find(k => net(k) === net(etat.comResidence));
+        zone.readOnly = !PAYS_HORS(etat.pays);
+        if (com) {
+          const z = liste[com].z, parties = z.split('-');
+          mettre('zoneSanitaire', /^deces_(maternel|neonatal)$/.test(schema.id) ? (parties.length > 1 ? parties.map(x => x.charAt(0)).join('').toUpperCase() : z) : z);
+        } else if (zone.readOnly && source === 'comResidence') mettre('zoneSanitaire', '');
+      }
+      const mere = schema.id === 'deces_neonatal' ? 'nomMere' : schema.id === 'deces_maternel' ? 'nom' : '';
+      if (mere) {
+        const famille = String(etat[mere] || '').trim().split(/\s+/)[0].toUpperCase();
+        [['adresseParent', 'M/'], ['nom', 'Bébé ']].forEach(([k, prefixe]) => {
+          if (k === mere) return;
+          const v = famille ? prefixe + famille : '';
+          // On ne remplace jamais ce que l'agent a écrit lui-même
+          if (source === mere && (!etat[k] || etat[k] === auto[k])) mettre(k, v);
+          auto[k] = v;
+        });
+      }
+      if (schema.id === 'deces_neonatal') {
+        const acc = champDe('dateAccouchement');
+        if (acc) { acc.readOnly = true; if (etat.dateNaissance || source) mettre('dateAccouchement', etat.dateNaissance || ''); }
+      }
+    }
+    // Chronologie : message sous la date ou l'heure mal placée
+    function chrono() {
+      lignes.forEach(l => l.el.querySelectorAll('.alerte-chrono').forEach(e => e.remove()));
+      FS.incoherences(schema.id, etat).forEach(x => { const l = lignes.find(y => y.f.k === x.k); if (l) l.el.appendChild(h('span.alerte-chrono', { style: 'color:var(--rouge);font-size:.85rem' }, x.l)); });
+    }
+    const PAYS_HORS = p => !!p && p !== 'Bénin';
     const estDeces = schema.id.indexOf('deces') !== -1;
     const referenceAge = () => estDeces ? etat.dateDeces : etat.dateNotification || (nouveau ? U.today() : '');
 
@@ -141,6 +180,7 @@ const FormEngine = (function () {
       const l = lignes.find(x => x.f.k === 'dateNaissance'); if (!l) return;
       l.el.querySelector('label').textContent = l.f.l + (etat.dateEstimee ? ' (estimée d’après l’âge)' : '') + (l.f.r ? ' *' : '');
       l.el.classList.toggle('estime', !!etat.dateEstimee);
+      l.el.querySelector('input').readOnly = !!etat.dateEstimee;
       if (etat.dateEstimee) { l.el.classList.remove('invalide'); l.el.querySelectorAll('.erreur, .alerte-age').forEach(e => e.remove()); }
     }
     // Décès néonatal : la tranche « moment du décès » découle de l'âge
@@ -161,7 +201,7 @@ const FormEngine = (function () {
       const poser = (k, v) => {
         const l = champs[k], el = l && l.el.querySelector('input,select'); if (!el) return;
         if (v === null) { if (calcules.delete(k)) { etat[k] = ''; el.value = ''; el.readOnly = false; l.el.querySelector('label').textContent = l.f.l + (l.f.r ? ' *' : ''); } return; }
-        calcules.add(k); etat[k] = v; el.value = v;
+        calcules.add(k); etat[k] = v; el.value = v; el.readOnly = true;
         l.el.querySelector('label').textContent = l.f.l + ' (calculé)' + (l.f.r ? ' *' : '');
         l.el.classList.remove('invalide'); const e = l.el.querySelector('.erreur'); if (e) e.remove();
       };
@@ -169,6 +209,7 @@ const FormEngine = (function () {
       const r = calculerAges(F, etat.dateNaissance, referenceAge());
       ['ageAns', 'ageMois', 'ageJours'].forEach(k => poser(k, r && k in r ? r[k] : null));
       if (champs.ageDebutJours) { const d = calculerAges({ ageJours: true }, etat.dateNaissance, etat.dateDebut); poser('ageDebutJours', d ? d.ageJours : null); }
+      if (champs.ageDecesJours) { const d = calculerAges({ ageJours: true }, etat.dateNaissance, etat.dateDeces); poser('ageDecesJours', d ? d.ageJours : null); }
       momentDeces(r ? r.ageJours : null);
       // Dates incohérentes : on le signale sous la date de naissance
       const n = champs.dateNaissance;
@@ -281,6 +322,8 @@ const FormEngine = (function () {
     });
     lignes.filter(l => l.f.t === 'geoCom').forEach(remplirCommunes);
     ages();
+    deduire();
+    chrono();
 
     function rafraichir() {
       lignes.filter(l => l.f.k === 'arrondissement').forEach(l => {
