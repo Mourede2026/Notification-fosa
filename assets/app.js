@@ -171,7 +171,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/liens', 'Formations sanitaires et liens']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte']],
+  const navCoord = () => dep() ? NAV_DEP : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/compte', 'Mon compte']]);
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -258,8 +258,9 @@
       const admin = estAdmin();
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
+      else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
       else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
       else if (zs() && page === 'investigation') { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
       else if (zs() && page === 'agregat') { pret(); await agregatEcran(zone, ['agregat', 'flambees', p[2], p[3]]); }
@@ -403,6 +404,7 @@
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
     // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
+    if (info && info.EnEpidemie) zone.appendChild(h('div.alerte.rouge', info.EnEpidemie + ' : maladie en épidémie dans la zone sanitaire.'));
     let partieLabo = null;
     if (info && session.user.Role === 'FOCAL') {
       try {

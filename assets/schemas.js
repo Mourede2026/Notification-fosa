@@ -34,6 +34,16 @@ const FicheSchemas = (function () {
     txt('pays', 'Pays', { v: 'Bénin' }), F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }),
     txt('arrondissement', 'Arrondissement'), txt('village', 'Ville / village / quartier'), txt('adresse', 'Adresse', { w: 2 }), rad('milieu', 'Milieu', LOCALITE)
   ].concat(extra || [], [gps()]));
+  // Fiche générique : hors du Bénin, le découpage devient celui du pays de résidence, saisi librement
+  // Âge inconnu : traité comme mineur
+  const mineur = d => { const a = ageAns(d); return a === null || a < 18; };
+  const PAYS_ETR = ['Togo', 'Nigeria', 'Niger', 'Burkina Faso', 'Ghana', 'Côte d\u2019Ivoire', 'Autre pays'];
+  const residenceGen = () => {
+    const s = residence(), ici = { k: 'pays', pas: PAYS_ETR }, ailleurs = { k: 'pays', in: PAYS_ETR };
+    s.champs = s.champs.map(c => c.k === 'pays' ? sel('pays', 'Pays de résidence', ['Bénin'].concat(PAYS_ETR), { r: true, v: 'Bénin' }) : ['depResidence', 'comResidence', 'arrondissement'].indexOf(c.k) !== -1 ? Object.assign(c, { si: ici }) : c.k === 'village' ? Object.assign(c, { l: 'Village / quartier' }) : c);
+    s.champs.splice(1, 0, txt('paysAutre', 'Nom du pays', { r: true, si: { k: 'pays', eq: 'Autre pays' } }), txt('regionEtr', 'Région / département (pays de résidence)', { r: true, si: ailleurs }), txt('communeEtr', 'Commune / district (pays de résidence)', { r: true, si: ailleurs }), txt('arrEtr', 'Arrondissement / localité (pays de résidence)', { si: ailleurs }));
+    return s;
+  };
   const socio = (opts) => sec('Situation socio-démographique', [
     sel('profession', 'Profession', PROF), txt('professionAutre', 'Profession (précisez)', { si: on('profession', 'Autre') }),
     sel('matrimonial', 'Statut matrimonial', MATRI), sel('niveau', 'Niveau scolaire', opts && opts.niveau || NIVEAU),
@@ -78,29 +88,31 @@ const FicheSchemas = (function () {
   // ==================== 1_BJ — Maladies sous surveillance (fiche générique) ====================
   const MALADIES_GEN = ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Intoxication alimentaire', 'Hépatites', 'Fièvre typhoïde', 'Syphilis endémique', 'Noma', 'Dracunculose (ver de Guinée)', 'Lèpre', 'Peste', 'Ulcère de Buruli', 'Pian', 'Zika', 'Anthrax (charbon)', 'Grippe aviaire hautement pathogène', 'COVID-19', 'Varicelle', 'Diphtérie', 'Gale', 'Bilharziose urinaire', 'Autre'];
   const LIGNE_GEN = { 'Rougeole': 'Rougeole', 'Fièvre jaune': 'Fièvre jaune', 'Choléra': 'Choléra', 'Shigellose': 'Shigellose', 'Méningite': 'Méningite', 'Intoxication alimentaire': 'Intoxication alimentaire', 'Hépatites': 'Hépatites', 'Fièvre typhoïde': 'Fièvre typhoïde', 'Noma': 'Noma', 'Dracunculose (ver de Guinée)': 'Ver de Guinée', 'Peste': 'Peste', 'Zika': 'Zika', 'Anthrax (charbon)': 'Charbon bactéridien', 'Grippe aviaire hautement pathogène': 'Grippe (*IAHP_HxNy)', 'COVID-19': 'COVID-19', 'Varicelle': 'Varicelle', 'Diphtérie': 'Diphtérie', 'Gale': 'Gale', 'Bilharziose urinaire': 'Bilharziose urinaire', 'Syphilis endémique': 'Syphilis endémique', 'Lèpre': 'Lèpre', 'Ulcère de Buruli': 'Ulcère de Buruli', 'Pian': 'Pian' };
+  const MALADIES_EPI = MALADIES_GEN.filter(m => m !== 'Autre').concat(['Mpox', 'Rage', 'Fièvres hémorragiques virales', 'PFA (poliomyélite)', 'Tétanos néonatal', 'Paludisme']);
   SCHEMAS.maladie = {
     id: 'maladie', code: '1_BJ', court: 'Maladie sous surveillance', titre: 'Notification des maladies sous surveillance', aide: 'Choléra, méningite, rougeole, fièvre jaune, COVID-19, varicelle, diphtérie, gale, bilharziose urinaire… et toute autre maladie non couverte par une fiche spécifique.',
     sections: [
-      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie (Dengue et Chikungunya : fiche fièvres hémorragiques)', { r: true, si: on('maladie', 'Autre') }), rad('statutEpi', 'Statut épidémiologique', ['En routine', 'En épidémie'], { r: true })]),
-      sec('Identification du patient', identite().concat([txt('adresseParents', 'Adresse des parents / tuteurs', { w: 4 })])),
-      residence(), socio(),
+      sec('Maladie notifiée', [sel('maladie', 'Maladie', MALADIES_GEN, { r: true }), txt('maladieAutre', 'Précisez la maladie (Dengue et Chikungunya : fiche fièvres hémorragiques)', { r: true, si: on('maladie', 'Autre') })]),
+      sec('Identification du patient', identite().reduce((l, c) => l.concat(c.k === 'parent' ? [Object.assign(c, { l: 'Père / mère / tuteur (obligatoire avant 18 ans)', r: mineur })] : c.k === 'telephone' ? [Object.assign(c, { r: true })] : c.k === 'ageMois' ? [c, num('ageJours', 'Âge (jours, si < 1 mois)', { min: 0, max: 31 })] : [c]), []).concat([txt('adresseParents', 'Adresse des parents / tuteurs (obligatoire avant 18 ans)', { r: mineur, w: 4 })])),
+      residenceGen(), socio(),
       sec('Histoire de la maladie', [
-        dat('dateDebut', 'Date de début des symptômes', { r: true }), dat('dateConsultation', 'Date de consultation'),
-        mul('signes', 'Signes et symptômes', ['Fièvre', 'Éruption cutanée', 'Diarrhée aqueuse', 'Vomissement', 'Selles sanguinolentes', 'Céphalée', 'Hémorragie', 'Raideur de la nuque', 'Altération de la conscience', 'Bombement de la fontanelle', 'Photophobie', 'Hydrophobie', 'Convulsions', 'Ictère', 'Fatigue intense', 'Nausée', 'Maux de gorge', 'Toux', 'Douleurs abdominales', 'Anorexie', 'Gonflement des ganglions', 'Crachats teintés de sang', 'Lésions cutanées', 'Difficultés respiratoires', 'Autres']),
+        dat('dateDebut', 'Date de début des symptômes', { r: true }), dat('dateConsultation', 'Date de consultation', { v: '@today' }),
+        mul('signes', 'Signes et symptômes', ['Fièvre', 'Éruption cutanée', 'Diarrhée aqueuse', 'Vomissement', 'Selles sanguinolentes', 'Céphalée', 'Hémorragie', 'Raideur de la nuque', 'Altération de la conscience', 'Bombement de la fontanelle', 'Photophobie', 'Hydrophobie', 'Convulsions', 'Ictère', 'Fatigue intense', 'Nausée', 'Maux de gorge', 'Toux', 'Douleurs abdominales', 'Anorexie', 'Gonflement des ganglions', 'Crachats teintés de sang', 'Lésions cutanées', 'Difficultés respiratoires', 'Autres'], { r: true }),
         txt('signesAutre', 'Autres signes (précisez)', { w: 4, si: { k: 'signes', inclut: 'Autres' } }),
-        rad('consultation', 'Type de consultation', ['Externe', 'Hospitalisé']), rad('evolution', 'Évolution', ['Vivant', 'Décédé', 'Inconnu'], { r: true }),
-        rad('vaccinal', 'Statut vaccinal', ['Vacciné', 'Non vacciné']), num('nbDoses', 'Nombre de doses', { min: 0, si: on('vaccinal', 'Vacciné') }), dat('dateDerniereDose', 'Date de la dernière dose', { si: on('vaccinal', 'Vacciné') }),
+        rad('consultation', 'Type de consultation', ['Externe', 'Hospitalisé'], { r: true }), rad('evolution', 'Évolution', ['Vivant', 'Décédé', 'Inconnu'], { r: true }),
+        rad('vaccinal', 'Statut vaccinal', ['Vacciné', 'Non vacciné'], { r: true }), num('nbDoses', 'Nombre de doses', { r: true, min: 0, si: on('vaccinal', 'Vacciné') }), dat('dateDerniereDose', 'Date de la dernière dose', { r: true, si: on('vaccinal', 'Vacciné') }),
         sel('classification', 'Classification finale', ['Suspect', 'Probable', 'Confirmé par le laboratoire', 'Confirmé par lien épidémiologique', 'Confirmé cliniquement'], { r: true, w: 2 })
       ]),
       sec('Prélèvement', [
-        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre'], { unique: true }), sel('aspectLcr', 'Aspect du LCR', ['Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre'], { si: { k: 'prelevements', inclut: 'LCR' } }), txt('aspectLcrAutre', 'Autre aspect du LCR (précisez)', { si: { k: 'aspectLcr', eq: 'Autre' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
-        dat('datePrelevement', 'Date de prélèvement'), heu('heurePrelevement', 'Heure de prélèvement'), dat('dateEnvoi', 'Date d\u2019envoi du prélèvement'), heu('heureEnvoi', 'Heure d\u2019envoi')
+        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre'], { r: { k: 'maladie', in: ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Hépatites'] } }), sel('aspectLcr', 'Aspect du LCR', ['Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre'], { r: true, si: { k: 'prelevements', inclut: 'LCR' } }), txt('aspectLcrAutre', 'Autre aspect du LCR (précisez)', { si: { k: 'aspectLcr', eq: 'Autre' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
+        dat('datePrelevement', 'Date de prélèvement', { r: true, si: { k: 'prelevements', nonVide: true } }), heu('heurePrelevement', 'Heure de prélèvement', { r: true, si: { k: 'prelevements', nonVide: true } }),
+        dat('dateEnvoi', 'Date d\u2019envoi du prélèvement (laboratoire de la structure)', { si: on('maladie', 'Méningite') }), heu('heureEnvoi', 'Heure d\u2019envoi', { si: on('maladie', 'Méningite') })
       ]),
       sec('Laboratoire (à remplir par le laboratoire)', [
         dat('labReception', 'Date de réception au laboratoire'), heu('labHeure', 'Heure de réception'), sel('labEchantillon', 'Échantillon', ['Adéquat', 'Non adéquat']), dat('labEnvoiResultats', 'Date d\u2019envoi des résultats vers la ZS'),
         sel('labResultat', 'Résultat', ['Positif', 'Négatif', 'En attente']),
         txt('labAutres', 'Autres résultats', { w: 2 }), dat('labReceptionZS', 'Date de réception des résultats à la ZS'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')
-      ], { repli: true })
+      ], { repli: true, si: on('maladie', 'Méningite') })
     ].concat([notificateur()]),
     meta: d => base(d, { maladie: d.maladie === 'Autre' ? (d.maladieAutre || '') : (LIGNE_GEN[d.maladie] || d.maladie || ''), deces: d.evolution === 'Décédé', statut: confirme(d.classification) ? 'Confirmé' : 'Suspect' })
   };
@@ -454,7 +466,7 @@ const FicheSchemas = (function () {
   function manquantsDetail(type, d) {
     const S = SCHEMAS[type], m = [];
     S.sections.forEach(sec => sec.champs.forEach(f => {
-      if (!f.r || !visible(S, sec, f, d)) return;
+      if (!f.r || (typeof f.r === 'object' && !cond(f.r, d)) || (typeof f.r === 'function' && !f.r(d)) || !visible(S, sec, f, d)) return;
       const cle = f.t === 'gps' ? 'gpsLon' : f.k;
       if (!nonVide(d[cle])) m.push({ k: cle, l: f.l });
     }));
@@ -464,7 +476,7 @@ const FicheSchemas = (function () {
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
-  return { SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

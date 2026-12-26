@@ -267,7 +267,7 @@ const FormEngine = (function () {
       sections.forEach(s => {
         s.noeud.hidden = !FS.cond(s.sec.si, etat) || !s.sec.champs.some(f => f.t !== 'note' && FS.cond(f.si, etat));
       });
-      lignes.forEach(l => { l.el.hidden = !FS.cond(l.f.si, etat); });
+      lignes.forEach(l => { l.el.hidden = !FS.cond(l.f.si, etat); const etoile = typeof l.f.r === 'function' && l.el.querySelector('.req'); if (etoile) etoile.hidden = !l.f.r(etat); });
     }
     rafraichir();
 

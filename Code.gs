@@ -120,6 +120,7 @@ function route_(action, payload, token) {
     if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
     if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
     if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
+    if (portee === 'ZONE' && (action === 'getEpidemies' || action === 'setEpidemies')) return epidemies_(actor, action, payload);
     if (portee === 'ZONE') {   // seule la zone écrit : flambées, investigations, envoi au laboratoire national, photos à afficher
       if (action === 'transmettreZone') return transmettreZone_(actor, payload);
       if (INV_ZONE.indexOf(action) !== -1) return investigationsZone_(actor, action, payload);
@@ -1056,6 +1057,14 @@ function listFiches_(a, p) {
 // Style des cartes et courbes : réglé par l'administrateur, appliqué à tous
 const STYLE_DEF = { suspect: '#2e75b6', confirme: '#d7191c', deces: '#000000', mode: 'zones', valeurPoint: 1, classes: [], pied: 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire' };
 function style_() { return Object.assign({}, STYLE_DEF, jsonSur_(PropertiesService.getScriptProperties().getProperty('STYLE_CARTE'), {})); }
+// Maladies déclarées en épidémie, par zone sanitaire : réglées par la zone, vues du point focal seulement
+const cleEpi_ = fs => 'EPI_' + cleZS_(fs.Departement, fs.ZoneSanitaire);
+const lireEpi_ = fs => (fs ? jsonSur_(PropertiesService.getScriptProperties().getProperty(cleEpi_(fs)), []) : []) || [];
+function epidemies_(a, action, p) {
+  if (!a.fs) fail_('Zone sanitaire introuvable.');
+  if (action === 'setEpidemies') PropertiesService.getScriptProperties().setProperty(cleEpi_(a.fs), JSON.stringify((p.liste || []).slice(0, 80).map(x => txt_(x, 80))));
+  return { ok: true, liste: lireEpi_(a.fs) };
+}
 function setStyle_(a, p) {
   if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
   const s = p.style || {}, coul = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
@@ -1148,7 +1157,9 @@ function getFiche_(a, p) {
   const auteur = comptes.find(u => f.CreeParId && u.ID === f.CreeParId) || comptes.find(u => u.FSId === f.FSId && nomCle_(u.Prenom + ' ' + u.Nom) === nomCle_(f.CreePar));
   const centre = lire_(SH.FS).find(x => x.ID === f.FSId) || {};
   const proprietaire = !estAgent_(a) || estAuteur_(a, f);
-  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
+  const centreEpi = a.role === 'FOCAL' ? lire_(SH.FS).find(x => x.ID === f.FSId) : null, dEpi = jsonSur_(f.Donnees, {}) || {};
+  const nomEpi = f.Type === 'maladie' ? (dEpi.maladie === 'Autre' ? dEpi.maladieAutre : dEpi.maladie) : ({ mpox: 'Mpox', rage: 'Rage', fhv: 'Fièvres hémorragiques virales', pfa: 'PFA (poliomyélite)', tetanos_neonatal: 'Tétanos néonatal' })[f.Type];
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { EnEpidemie: centreEpi && lireEpi_(centreEpi).indexOf(nomEpi) !== -1 ? nomEpi : '', Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
 }
 
 // ============================================================

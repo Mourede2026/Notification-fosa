@@ -814,5 +814,12 @@ const Bord = (function () {
     await charger();
   }
 
-  return { carte, tableauBord, archives, courbes };
+  async function epidemies(zone) {
+    const h = U.h, rep = await U.appel('getEpidemies', {}), actives = new Set(rep.liste);
+    const cases = FicheSchemas.MALADIES_EPI.map(m => { const c = h('input', { type: 'checkbox', value: m }); c.checked = actives.has(m); return h('label', { style: 'display:block;padding:6px 0' }, c, ' ' + m); });
+    const btn = h('button.btn', { onclick: async () => { btn.disabled = true; try { await U.appel('setEpidemies', { liste: cases.map(l => l.querySelector('input')).filter(c => c.checked).map(c => c.value) }); U.toast('Statut épidémiologique enregistré.'); } catch (e) { U.toast(e.message, true); } btn.disabled = false; } }, 'Enregistrer');
+    zone.innerHTML = '';
+    zone.appendChild(h('div', h('h1', 'Statut épidémiologique'), h('p', 'Cochez les maladies actuellement en épidémie dans la zone sanitaire.'), ...cases, btn));
+  }
+  return { epidemies, carte, tableauBord, archives, courbes };
 })();
