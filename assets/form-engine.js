@@ -97,8 +97,12 @@ const FormEngine = (function () {
       const v = c.value.replace(/(^|[\s\-\/'’])(\p{Ll})/gu, (t, a, b) => a + b.toUpperCase());
       if (v !== c.value) { c.value = v; maj(l.f.k, v); }
     });
+    // Rubriques recopiées d'une autre (grisées)
+    const recopier = () => lignes.forEach(l => { const i = l.f.copie && l.el.querySelector('input'); if (!i) return; etat[l.f.k] = etat[l.f.copie] || ''; i.value = etat[l.f.k]; i.readOnly = true; l.el.classList.add('estime'); });
+    setTimeout(recopier, 0);
     function maj(k, v) {
       etat[k] = v;
+      recopier();
       if (k === 'dateNaissance') delete etat.dateEstimee; // date saisie : elle fait foi
       const age = ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].indexOf(k) !== -1;
       // Âge retapé alors qu'une date exacte existe : l'âge saisi remplace la date

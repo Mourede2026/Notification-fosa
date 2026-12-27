@@ -59,6 +59,7 @@ const PALU_ENCEINTE = ['simpleEnceinte', 'graveEnceinte'];
 function doGet() { return json_({ ok: true, message: 'API de notification — en ligne.' }); }
 
 function doPost(e) {
+  appliquerRenommages_();
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Requête invalide.' }); }
   try {
@@ -84,7 +85,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, zoneReinit: zoneReinit_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, renameZone: renameZone_, zoneReinit: zoneReinit_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_
@@ -132,7 +133,7 @@ function route_(action, payload, token) {
     if (action === 'spsmehCompte') return spsmehCompte_(actor, payload);
     if (action === 'getFiche') {
       const dep = cleDep_(actor.fs.Departement), f = lire_(SH.FICHES).find(x => x.ID === payload.id);
-      if (!f || TYPES_DECES.indexOf(f.Type) === -1 || cleDep_(f.Departement) !== dep) fail_('Fiche non accessible.');
+      if (!f || !suiviSPSMEH_(f) || cleDep_(f.Departement) !== dep) fail_('Fiche non accessible.');
       actor.terr = [f.FSId];
       return getFiche_(actor, payload);
     }
@@ -816,6 +817,34 @@ function saveZones_(a, p) {
     });
     SIGLES_ZONES_ = null;
     return { ok: true, modifies: modifies };
+  });
+}
+
+// Renommage d'une zone : toutes les lignes et les comptes rattachés suivent le nouveau nom
+function renameZone_(a, p) {
+  const dep = txt_(p.departement, 60), ancien = txt_(p.ancien, 80), nouveau = txt_(p.nouveau, 80).replace(/\|/g, ' ');
+  if (!ancien || !nouveau) fail_('Indiquez le nouveau nom de la zone.');
+  return avecVerrou_(() => {
+    const kA = cleZS_(dep, ancien);
+    if (cleZS_(dep, nouveau) !== kA && zonesDuDep_(dep).some(z => cleZS_(dep, z) === cleZS_(dep, nouveau))) fail_('Une zone porte déjà ce nom.');
+    Object.keys(SH).forEach(n => lire_(SH[n]).forEach(x => {
+      const o = Object.assign({}, x); let change = false;
+      if (x.ZoneSanitaire && cleDep_(x.Departement) === cleDep_(dep) && cleZS_(dep, x.ZoneSanitaire) === kA) { o.ZoneSanitaire = nouveau; change = true; }
+      const m = String(x.FSId || '').match(/^ZS:([^|]+)\|(.+)$/);
+      if (m && cleDep_(m[1]) === cleDep_(dep) && cleZS_(dep, m[2]) === kA) { o.FSId = 'ZS:' + m[1] + '|' + nouveau; change = true; }
+      if (change) ecrireLigne_(SH[n], o, x._row);
+    }));
+    // La liste préétablie ne doit pas faire réapparaître l'ancien nom
+    const pr = PropertiesService.getScriptProperties(), r = jsonSur_(pr.getProperty('ZONES_RENOMMEES'), []);
+    r.push([cleDep_(dep), ancien, nouveau]); pr.setProperty('ZONES_RENOMMEES', JSON.stringify(r));
+    appliquerRenommages_(); SIGLES_ZONES_ = null;
+    return { ok: true };
+  });
+}
+function appliquerRenommages_() {
+  jsonSur_(PropertiesService.getScriptProperties().getProperty('ZONES_RENOMMEES'), []).forEach(([dep, a, n]) => {
+    const l = ZONES_PAYS[dep] || [], i = l.indexOf(a);
+    if (i !== -1) l[i] = n;
   });
 }
 
@@ -2218,6 +2247,7 @@ function autoriserDrive() {
 // COMPTE SPSMEH : un par département, créé d'office avec identifiant et mot de passe
 // ============================================================
 const TYPES_DECES = ['deces_maternel', 'deces_neonatal'];
+const suiviSPSMEH_ = f => TYPES_DECES.indexOf(f.Type) !== -1 || (f.Type === 'autres_deces' && jsonSur_(f.Donnees, {}).decesAudite === 'Oui');
 function creerSPSMEH_(departement, reinit) {
   const fsId = 'DEP:' + cleDep_(departement);
   return avecVerrou_(() => {
@@ -2238,7 +2268,7 @@ function spsmehListe_(a, p) {
   const dep = a.fs.Departement, cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee, semaine = Number(p.semaine) || cur.semaine;
   const fs = lire_(SH.FS).filter(f => cleDep_(f.Departement) === cleDep_(dep));
-  const toutes = lire_(SH.FICHES).filter(f => TYPES_DECES.indexOf(f.Type) !== -1 && cleDep_(f.Departement) === cleDep_(dep));
+  const toutes = lire_(SH.FICHES).filter(f => suiviSPSMEH_(f) && cleDep_(f.Departement) === cleDep_(dep));
   const deSemaine = toutes.filter(f => Number(f.Annee) === annee && Number(f.Semaine) === semaine);
   const zones = zonesDuDep_(dep).map(z => ({ nom: z, structures: fs.filter(x => cleZS_(dep, x.ZoneSanitaire) === cleZS_(dep, z))
     .map(x => ({ id: x.ID, nom: x.Nom, actif: x.Actif, fiches: deSemaine.filter(f => f.FSId === x.ID).map(f => ({ id: f.ID, type: f.Type, patient: f.Patient, date: f.DateNotification })) }))
@@ -2277,7 +2307,7 @@ function exportBase_(a, p) {
     const ids = {}; fs.forEach(f => { ids[f.ID] = true; });
     dans = x => !!ids[x.FSId];
   }
-  const fiches = lire_(SH.FICHES).filter(f => periode(f) && dans(f) && (role !== 'SPSMEH' || TYPES_DECES.indexOf(f.Type) !== -1))
+  const fiches = lire_(SH.FICHES).filter(f => periode(f) && dans(f) && (role !== 'SPSMEH' || suiviSPSMEH_(f)))
     .map(f => Object.assign(resumeFiche_(f), { Data: jsonSur_(f.Donnees, {}) }));
   const rapports = [], somme = l => (l || []).reduce((s, x) => s + (Number(x) || 0), 0);
   if (role !== 'SPSMEH') lire_(SH.RAPPORTS).filter(r => periode(r) && !r.ServiceId && statutRapport_(r) === 'Validé' && dans(r)).forEach(r => {
@@ -2302,7 +2332,7 @@ function audits_(a, action, p) {
   const depose = a.role === 'ACTEUR' || (a.role === 'FOCAL' && !coord);
   if (coord) a.terr = perimetre_(a.raw);
   const dep = a.role === 'SPSMEH' ? cleDep_(a.fs.Departement) : '';
-  const fiches = lire_(SH.FICHES).filter(f => TYPES_DECES.indexOf(f.Type) !== -1 && (dep ? cleDep_(f.Departement) === dep : filtrerFS_(a, {}, f)));
+  const fiches = lire_(SH.FICHES).filter(f => suiviSPSMEH_(f) && (dep ? cleDep_(f.Departement) === dep : filtrerFS_(a, {}, f)));
   // Fiche de référence : pièce jointe facultative, jamais imprimée avec la notification
   if (/^ref/.test(action)) return references_(a, action, p, fiches.find(f => f.ID === p.id), depose);
   feuille_(SH.AUDITS, COLS[SH.AUDITS]);

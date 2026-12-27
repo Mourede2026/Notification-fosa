@@ -125,17 +125,21 @@ const FicheSchemas = (function () {
     id: 'autres_deces', code: '02_BJ', court: 'Autre décès', titre: 'Notification des autres décès', aide: 'Tout décès en dehors des décès maternels et néonatals.',
     sections: [
       sec('Identification du défunt', [txt('nom', 'Nom et prénoms du défunt(e)', { r: true, w: 2 }), txt('nomProche', 'Nom d\u2019un parent ou proche', { w: 2 }), tel('telProche', 'Téléphone d\u2019un parent ou proche'), dat('dateDeces', 'Date de décès', { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
-      residence([txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSanitaire' }), txt('adresseParent', 'Adresse parent (hameau et maison)', { w: 2 })]), socio(),
-      notificateur([dat('dateEnquete', 'Date de l\u2019enquête')]),
+      residence([txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSigle' }), txt('adresseParent', 'Adresse parent (hameau et maison)', { w: 2 })]), socio(),
+      notificateur([dat('dateEnquete', 'Date de l\u2019enquête (= notification)', { copie: 'dateNotification' })]),
       sec('Antécédents médico-chirurgicaux', [mul('antecedents', 'Antécédents', ANT_CHIR), txt('antecedentsAutre', 'Autre antécédent (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autre' } }),
         mul('autresAnt', 'Autres antécédents', ['Tabagisme', 'Alcoolisme', 'Allergie', 'Traitement chronique', 'Autre']), txt('autresAntPrecise', 'Précisez', { w: 4, si: { k: 'autresAnt', inclut: 'Autre' } })]),
-      sec('Information sur la maladie', [dat('dateConsultation', 'Date de consultation'), dat('dateDebutMaladie', 'Date de début de la maladie'), sel('lieuSoins', 'Lieu des soins', ['CS public', 'CS privé', 'HZ', 'CHD', 'CHU', 'Domicile', 'Guérisseur', 'Autres', 'NA']), rad('refereSoins', 'Référé pour les soins', OUI_NON)]),
+      sec('Information sur la maladie', [dat('dateConsultation', 'Date de consultation'), dat('dateDebutMaladie', 'Date de début de la maladie'), rad('refereSoins', 'Référé pour les soins', OUI_NON), sel('lieuSoins', 'Lieu des soins', ['CS public', 'CS privé', 'HZ', 'CHD', 'CHU', 'Domicile', 'Guérisseur', 'Autres', 'NA'], { si: on('refereSoins', 'Oui') })]),
       sec('Information sur le décès', [heu('heureDeces', 'Heure de décès'), rad('localite', 'Localité', LOCALITE), sel('lieuDeces', 'Lieu du décès', LIEUX),
         F('cim', 'causePrincipale', 'Principale cause du décès (code CIM)', { r: true, w: 2 }), F('cim', 'causeSecondaire', 'Cause secondaire du décès (code CIM)', { w: 2 })]),
       sec('Enquête', [rad('decesConfirme', 'Décès confirmé', OUI_NON), rad('autopsieVerbale', 'Autopsie verbale réalisée', OUI_NON), rad('decesAudite', 'Décès audité', OUI_NON)].concat(audit()))
     ],
+    completer: d => { d.dateEnquete = d.dateNotification; },
     meta: d => base(d, { nom: d.nom || '', deces: true, decesType: 'autre', statut: 'Confirmé' })
   };
+
+  // 02_BJ : tout est obligatoire, sauf les antécédents, le proche, le GPS et l'adresse des parents
+  SCHEMAS.autres_deces.sections.forEach(s => { if (!/^Ant/.test(s.titre)) s.champs.forEach(f => { if (f.k && ['nomProche', 'telProche', 'gps', 'adresseParent'].indexOf(f.k) === -1) f.r = true; }); });
 
   // ==================== 3_BJ — Décès maternels ====================
   const R = { r: true }, ACC = ['GU', 'Accouchement prématuré', 'Accouchement à terme'];
@@ -490,6 +494,9 @@ const FicheSchemas = (function () {
     }
   };
 
+  // Village obligatoire sur toutes les fiches
+  Object.keys(SCHEMAS).forEach(t => SCHEMAS[t].sections.forEach(s => s.champs.forEach(f => { if (f.k === 'village') f.r = true; })));
+
   // ============================================================
   // MOTEUR DE CONDITIONS ET DE CONTRÔLE
   // ============================================================
@@ -519,7 +526,7 @@ const FicheSchemas = (function () {
   const LAB = 'datePrelevement@heurePrelevement dateEnvoi@heureEnvoi labReception@labHeure ';
   const CHRONO = {
     maladie: [N + 'dateDerniereDose', N + 'dateDebut dateConsultation ' + LAB + 'labEnvoiResultats labReceptionZS labEnvoiClinicien', N + 'dateDebut dateNotification', 'dateConsultation dateNotification'],
-    autres_deces: [N + 'dateDebutMaladie dateConsultation dateDeces@heureDeces dateNotification dateEnquete', 'dateDeces dateAudit'],
+    autres_deces: [N + 'dateDebutMaladie dateConsultation', N + 'dateDebutMaladie dateDeces@heureDeces dateNotification dateEnquete', 'dateDeces dateAudit'],
     // Naissance, doses Td, référence, décès, notification (= enquête), audit. L'accouchement peut précéder ou suivre la référence.
     deces_maternel: [N + TD + ' dateRef@heureRef dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces', N + 'dateArrivee@heureArrivee dateDeces@heureDeces', 'dateAccouchement dateNotification'],
     deces_neonatal: [N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateRef@heureRef dateDeces@heureDeces'],
@@ -578,7 +585,7 @@ const FicheSchemas = (function () {
      ['dateConsultation', 'dateNotification', 'La date de notification ne peut pas être avant la date de consultation'],
      ['datePrelevement', 'dateEnvoi', 'La date d\u2019envoi ne peut pas être avant la date de prélèvement'],
      ['dateEnvoi', 'labReception', 'La réception au laboratoire ne peut pas être avant l\u2019envoi']].concat(['dateDebut', 'dateConsultation', 'datePrelevement'].map(k => ['dateNaissance', k, 'La date de naissance ne peut pas être après les autres dates']))
-      .forEach(([a, b, msg]) => { if (d[a] && d[b] && d[a] > d[b] && !ordre.some(x => x.k === b)) faux(b, msg); });
+      .forEach(([a, b, msg]) => { if (type === 'autres_deces' && a === 'dateConsultation' && b === 'dateNotification') return; if (d[a] && d[b] && d[a] > d[b] && !ordre.some(x => x.k === b)) faux(b, msg); });
     ordre.forEach(x => faux(x.k, x.l, true));
     if (type === 'deces_neonatal') {
       if (d.dateNaissance && d.dateAccouchement && d.dateNaissance !== d.dateAccouchement) faux('dateAccouchement', 'La date de l\u2019accouchement doit être la date de naissance');

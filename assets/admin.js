@@ -241,8 +241,8 @@ const Admin = (function () {
       const l = zones.filter(z => (!etat.departement || z.Departement === etat.departement) && (!q || U.norm(z.ZoneSanitaire).indexOf(q) !== -1 || U.norm(valeurs[cle(z)]).indexOf(q) !== -1));
       corps.innerHTML = '';
       corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle', 'Compte de la zone', 'Inscription'].map(t => h('th', t)))),
-        h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire)), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
-          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px;text-transform:uppercase', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })), h('td', z.Compte ? [h('div.petit', z.Compte.identifiant), h('button.btn.petit', { type: 'button', onclick: () => window.copierAccesZone(z.Compte) }, 'Copier l’accès'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('zoneReinit', { departement: z.Departement, zone: z.ZoneSanitaire }); U.toast('Nouveau mot de passe créé.'); zonesSanitaires(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe')] : '—'), h('td', z.Lien ? boutonLien('Zone sanitaire ' + z.ZoneSanitaire, z.Lien) : '—'))))))
+        h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => renommer(z) }, 'Modifier le nom')), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
+          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })), h('td', z.Compte ? [h('div.petit', z.Compte.identifiant), h('button.btn.petit', { type: 'button', onclick: () => window.copierAccesZone(z.Compte) }, 'Copier l’accès'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('zoneReinit', { departement: z.Departement, zone: z.ZoneSanitaire }); U.toast('Nouveau mot de passe créé.'); zonesSanitaires(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe')] : '—'), h('td', z.Lien ? boutonLien('Zone sanitaire ' + z.ZoneSanitaire, z.Lien) : '—'))))))
         : h('div.carte.vide', 'Aucun résultat.'));
       if (departements.length) corps.appendChild(h('div.carte', h('h3', 'Liens d’inscription des départements'), departements.map(x => h('p', h('b', x.Departement), ' ', boutonLien('Département ' + x.Departement, x.Lien)))));
       compte.textContent = l.length + ' zone(s) sanitaire(s), ' + zones.filter(z => (valeurs[cle(z)] || '').trim()).length + ' sigle(s) renseigné(s)';
@@ -266,8 +266,15 @@ const Admin = (function () {
     const blocColler = h('details.carte', h('summary', h('b', 'Importer depuis Excel')),
       h('p.petit.muet', 'Téléchargez le tableau, remplissez la colonne Sigle, puis copiez les lignes et collez-les ici. La colonne des formations sanitaires peut rester vide.'),
       h('button.btn.sec.petit', { type: 'button', onclick: modele }, 'Télécharger le tableau'), saisie, h('button.btn.petit', { type: 'button', onclick: coller }, 'Reprendre les sigles'));
+    async function renommer(z) {
+      const n = (window.prompt('Nouveau nom de la zone « ' + z.ZoneSanitaire + ' » (' + z.Departement + ')', z.ZoneSanitaire) || '').trim();
+      if (!n || n === z.ZoneSanitaire) return;
+      if (Object.keys(modifies).length) return U.toast('Enregistrez d’abord les sigles.', true);
+      try { await U.appel('renameZone', { departement: z.Departement, ancien: z.ZoneSanitaire, nouveau: n }); U.toast('Zone renommée.'); zonesSanitaires(zone); }
+      catch (e) { U.toast(e.message, true); }
+    }
     async function enregistrer() {
-      const liste = zones.filter(z => modifies[cle(z)]).map(z => ({ departement: z.Departement, zoneSanitaire: z.ZoneSanitaire, sigle: (valeurs[cle(z)] || '').trim().toUpperCase() }));
+      const liste = zones.filter(z => modifies[cle(z)]).map(z => ({ departement: z.Departement, zoneSanitaire: z.ZoneSanitaire, sigle: (valeurs[cle(z)] || '').trim() }));
       if (!liste.length) return U.toast('Aucune modification à enregistrer.');
       bEnr.disabled = true;
       try { const r = await U.appel('saveZones', { zones: liste }); Object.keys(modifies).forEach(k => delete modifies[k]); U.toast(r.modifies + ' sigle(s) enregistré(s).'); zonesSanitaires(zone); }

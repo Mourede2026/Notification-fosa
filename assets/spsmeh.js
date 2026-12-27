@@ -1,6 +1,6 @@
 // Compte SPSMEH (département) : décès maternels et néonatals, consultation seule
 const Spsmeh = (function () {
-  const TYPES = { deces_maternel: 'Décès maternel', deces_neonatal: 'Décès néonatal' };
+  const TYPES = { deces_maternel: 'Décès maternel', deces_neonatal: 'Décès néonatal', autres_deces: 'Autre décès audité' };
   let sem = null, ouvert = [], zone = null, minuterie = null;
   const lire = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignoré */ } };
