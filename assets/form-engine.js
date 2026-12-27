@@ -38,6 +38,13 @@ const FormEngine = (function () {
   const LIB = { M: 'Masculin', F: 'Féminin' };
   const opt = o => Array.isArray(o) ? o : [o, o];
 
+  // Rapproche la profession saisie de la liste des fiches
+  function professionDe(qualification) {
+    const q = U.norm(qualification || '');
+    if (!q) return '';
+    return /sage/.test(q) ? 'Sage-femme' : /infirm|^ide\b/.test(q) ? 'Infirmier' : /medecin|docteur/.test(q) ? 'Médecin' : /pharma/.test(q) ? 'Pharmacien' : /dentiste/.test(q) ? 'Dentiste' : 'Autre';
+  }
+
   function valeurDefaut(v, ctx) {
     if (typeof v !== 'string' || v[0] !== '@') return v;
     const u = ctx.user || {}, f = ctx.fs || {};
@@ -45,7 +52,12 @@ const FormEngine = (function () {
       case '@today': return U.today();
       case '@user.nom': return ((u.Prenom || '') + ' ' + (u.Nom || '')).trim();
       case '@user.tel': return u.Telephone || '';
-      case '@user.profession': { const q = U.norm(u.Qualification || ''); if (!q) return ''; return /sage/.test(q) ? 'Sage-femme' : /infirm/.test(q) ? 'Infirmier' : /medecin|docteur/.test(q) ? 'Médecin' : /pharma/.test(q) ? 'Pharmacien' : /dentiste/.test(q) ? 'Dentiste' : ''; }
+      case '@user.profession': return professionDe(u.Qualification);
+      case '@user.professionAutre': return professionDe(u.Qualification) === 'Autre' ? u.Qualification : '';
+      case '@user.specialite': return u.Specialite || u.Qualification || '';
+      case '@user.titre': return u.Qualification || '';
+      case '@user.adresse': return u.Adresse || '';
+      case '@user.email': return u.Email || '';
       case '@user.qualif': return u.Qualification || '';
       default: { const m = /^@fs\.(\w+)$/.exec(v); return m ? (f[m[1]] || '') : ''; }
     }

@@ -299,3 +299,14 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## Version 162 : désactiver un agent
 - Menu **Comptes des agents** (responsable de centre ou de service, commune, zone sanitaire, département) : désactiver ou réactiver. Le point focal le fait dans « Mon équipe ».
 - Mise à jour : coller le nouveau `Code.gs`, déployer une nouvelle version, puis redéposer le site.
+
+## Version 163 : comptes et profils
+- **Inscription** sans mot de passe (e-mail et téléphone obligatoires). Le mot de passe provisoire est envoyé par e-mail à la validation, puis changé obligatoirement à la première connexion.
+- **Ancien compte sans e-mail** : à la connexion, la personne associe son e-mail (téléphone, e-mail, mot de passe actuel) et garde son mot de passe.
+- **Mon compte** : photo de profil, profession ou qualification, spécialité, adresse. Ces informations préremplissent les fiches.
+- **Photo et nom** du notificateur dans les listes de notifications et de comptes.
+- Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Modifier > Nouvelle version**, puis redéposer le site.
+
+## Version 164
+- Profession, qualification et titre réunis en un seul champ « Profession ou qualification ».
+- Photo de profil : tous les formats d'image lisibles par le téléphone sont proposés, puis réduits automatiquement.

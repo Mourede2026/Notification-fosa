@@ -353,6 +353,7 @@ const Admin = (function () {
     const NOM_ROLE = { ADMIN: 'Administrateur', FOCAL: 'Point focal', ACTEUR: 'Acteur', ECRAN: 'Affichage' };
     // Mot de passe visible (aussi dans la colonne MotDePasse du Google Sheet)
     function motDePasse(u) {
+      if (u.Actif === 'Attente' && !u.MotDePasse) return h('span.muet.petit', 'Envoyé à la validation');
       if (!u.MotDePasse) return h('span.muet.petit', 'Personnel (choisi par l’utilisateur)');
       const cache = h('code.mdp', '••••••••');
       let visible = false;
@@ -391,7 +392,7 @@ const Admin = (function () {
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Identifiants et mots de passe de tous les comptes. Les modifications faites ici ou directement dans l’onglet « Utilisateurs » du Google Sheet s’appliquent dans les deux sens.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
       users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Identifiant (téléphone)', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),
-        h('tbody', users.map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), u.Role === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Surveillant / chef de service' : 'Agent') : (NOM_ROLE[u.Role] || u.Role))),
+        h('tbody', users.map(u => h('tr', h('td.auteur', U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo)), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), u.Role === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Surveillant / chef de service' : 'Agent') : (NOM_ROLE[u.Role] || u.Role))),
           h('td', focal ? (u.ServiceNom || 'Tout le centre') : (u.FSNom ? u.FSNom + ' (' + u.Commune + ')' + (u.ServiceNom ? ' — ' + u.ServiceNom : '') : '—')),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', u.Actif === 'Attente' ? 'En attente' : 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',
@@ -410,7 +411,7 @@ const Admin = (function () {
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', 'Comptes des agents'), h('p', 'Désactivez le compte d’un agent qui n’est plus à son poste. Vous pouvez le réactiver.'))),
       liste.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Rôle', 'Formation sanitaire', 'Service ou unité', 'État', ''].map(t => h('th', t)))),
-        h('tbody', liste.sort((a, b) => a.FSNom.localeCompare(b.FSNom) || String(a.Nom).localeCompare(String(b.Nom))).map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', String(u.Telephone)), h('td', u.Responsable ? 'Surveillant / chef de service' : 'Agent'), h('td', u.FSNom), h('td', u.ServiceNom || 'Tout le centre'),
+        h('tbody', liste.sort((a, b) => a.FSNom.localeCompare(b.FSNom) || String(a.Nom).localeCompare(String(b.Nom))).map(u => h('tr', h('td.auteur', U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo)), h('td', String(u.Telephone)), h('td', u.Responsable ? 'Surveillant / chef de service' : 'Agent'), h('td', u.FSNom), h('td', u.ServiceNom || 'Tout le centre'),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { type: 'button', onclick: () => changer(u, u.Actif !== 'Oui') }, u.Actif === 'Oui' ? 'Désactiver' : 'Réactiver'))))))) : h('div.carte.vide', 'Aucun compte d’agent.'));
   }

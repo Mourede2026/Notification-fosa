@@ -274,5 +274,18 @@ const U = (function () {
   // Visa d'un document : signature dessous, cachet par-dessus, nom et prénom sous les deux
   const visa = (signature, cachet, nom) => h('div.visa', h('div.visa-images', signature ? h('img.visa-sig', { src: signature, alt: 'Signature' }) : null, cachet ? h('img.visa-cachet', { src: cachet, alt: 'Cachet' }) : null), nom === false ? null : h('div.visa-nom', nom || '………………………………'));
 
-  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad };
+  // Profession, qualification et titre : une seule information, avec des propositions
+  const PROFESSIONS = ['Médecin', 'Pharmacien', 'Dentiste', 'Sage-femme', 'Infirmier', 'Aide-soignant', 'Technicien de laboratoire', 'Relais communautaire'];
+  function champProfession(valeur, surSaisie, obligatoire) {
+    return h('span', { style: 'display:block' }, h('input', { type: 'text', list: 'professions', value: valeur || '', required: !!obligatoire, style: 'width:100%', oninput: e => surSaisie(e.target.value) }),
+      h('datalist', { id: 'professions' }, PROFESSIONS.map(p => h('option', { value: p }))));
+  }
+
+  // Personne : photo ronde (ou initiales) avec le nom dessous
+  function personne(nom, photo) {
+    const initiales = String(nom || '?').trim().split(/\s+/).slice(0, 2).map(m => m.charAt(0)).join('').toUpperCase();
+    return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
+  }
+
+  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession };
 })();

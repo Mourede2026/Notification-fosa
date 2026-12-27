@@ -26,7 +26,7 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
@@ -77,7 +77,7 @@ const ACTIONS_CONNECTE = {
   getDecoupage: getDecoupage_, mesLiens: mesLiens_,
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
-  premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
+  premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, savePhoto: savePhoto_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
   listAgents: listAgents_, setAgentActif: setAgentActif_, declarerDeces: declarerDeces_, annulerDeces: annulerDeces_, cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
@@ -124,6 +124,8 @@ function route_(action, payload, token) {
     if (user.Provisoire !== 'Oui' && user.Email) fail_('Pour changer votre mot de passe, passez par « Mon compte ».');
     return premiereConnexion_(actor, payload || {});
   }
+  // Ancien compte sans e-mail : la personne l'associe sans changer de mot de passe (ouvert à tous les types de compte)
+  if (action === 'associerEmail') return associerEmail_(actor, payload || {});
   if (action === 'analyse') return analyse_(actor, payload || {});
   if (action === 'exportBase') return exportBase_(actor, payload || {});
   if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
@@ -144,7 +146,7 @@ function route_(action, payload, token) {
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
-    const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
+    const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'savePhoto', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
     if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
     if (portee === 'DEPARTEMENT' && action === 'spsmehReinit') return creerSPSMEH_(actor.fs.Departement, true);
     if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
@@ -215,7 +217,7 @@ function feuille_(nom, entetes, fichier) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v14')) return;
+  if (cache.get('migre_v15')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -229,7 +231,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v14', '1', 21600);
+  cache.put('migre_v15', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -472,12 +474,13 @@ function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === 
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
-  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '' };
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '',
+    Photo: u.Photo || '', Profession: u.Profession || '', ProfessionAutre: u.ProfessionAutre || '', Specialite: u.Specialite || '', Titre: u.Titre || '', Adresse: u.Adresse || '' };
 }
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v14');
+  CacheService.getScriptCache().remove('migre_v15');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -538,6 +541,7 @@ function login_(p) {
       ecrireLigne_(SH.USERS, u, u._row);
     }
   }
+  if (u && String(u.Actif) === 'Attente' && !u.Hash && !String(u.MotDePasse || '')) fail_('Votre inscription attend la validation. Vous recevrez ensuite votre mot de passe par e-mail.');
   if (!u || !motDePasseOk_(u, String(p.motDePasse || ''))) {
     cache.put(cle, String(Number(cache.get(cle) || 0) + 1), 600);
     fail_('Téléphone ou mot de passe incorrect.');
@@ -599,6 +603,8 @@ function courriel_(email, sujet, lignes) {
 const mdpProvisoire_ = () => 'Nc-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
 function champsProvisoires_(mdp) { const sel = Utilities.getUuid(); return { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', Secours: '', SecoursFin: '' }; }
 const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Vous devrez le changer à la première connexion.']);
+const envoyerAdmission_ = (u, mdp) => courriel_(u.Email, 'votre compte est accepté', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Votre inscription est validée : vous êtes admis sur la plateforme.', '',
+  'Numéro de téléphone : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Connectez-vous avec ces deux informations ; la plateforme vous demandera de choisir votre mot de passe.']);
 const confirmerChangement_ = u => courriel_(u.Email, 'mot de passe modifié', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Le mot de passe du compte ' + u.Telephone + ' vient d\u2019être modifié.', 'Si ce n\u2019est pas vous, prévenez votre responsable.']);
 
 // Première connexion : nouveau mot de passe, e-mail, signature et cachet
@@ -619,6 +625,24 @@ function premiereConnexion_(a, p) {
     ecrireLigne_(SH.USERS, maj, u._row);
     if (centre && !centre.Cachet && cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     confirmerChangement_(maj);
+    return { ok: true, user: publicUser_(maj) };
+  });
+}
+// Compte créé avant l'obligation de l'e-mail : numéro + mot de passe actuel confirment la personne, qui garde son mot de passe
+function associerEmail_(a, p) {
+  const cache = CacheService.getScriptCache(), cle = 'associer_' + a.raw.ID, essais = Number(cache.get(cle) || 0);
+  if (essais >= 8) fail_('Trop de tentatives. Réessayez dans 10 minutes.');
+  const mdp = String(p.motDePasse || ''), email = emailValide_(p.email);
+  if (normTel_(p.telephone) !== normTel_(a.raw.Telephone) || !motDePasseOk_(a.raw, mdp)) {
+    cache.put(cle, String(essais + 1), 600);
+    fail_('Numéro de téléphone ou mot de passe incorrect.');
+  }
+  return avecVerrou_(() => {
+    const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
+    if (u.Email) fail_('Une adresse e-mail est déjà associée à ce compte.');
+    const maj = Object.assign({}, u, { Email: email }, !u.MotDePasse && u.Role !== 'SPSMEH' ? { Coffre: chiffrer_(mdp) } : {});
+    ecrireLigne_(SH.USERS, maj, u._row);
+    courriel_(email, 'adresse e-mail associée', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Cette adresse est maintenant associée au compte ' + u.Telephone + '.', 'Votre mot de passe ne change pas.']);
     return { ok: true, user: publicUser_(maj) };
   });
 }
@@ -696,7 +720,25 @@ function saveProfile_(a, p) {
   const cachet = p.cachet === undefined || (a.raw.FSId && !estCoord_(a.raw)) ? undefined : imageValide_(p.cachet);
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
-    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, cachet === undefined ? {} : { Cachet: cachet }, p.email ? { Email: emailValide_(p.email) } : {});
+    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, champsMetier_(p), cachet === undefined ? {} : { Cachet: cachet }, p.email ? { Email: emailValide_(p.email) } : {});
+    ecrireLigne_(SH.USERS, maj, u._row);
+    return { ok: true, user: publicUser_(maj) };
+  });
+}
+// Informations reprises dans les fiches ; un champ non envoyé reste tel quel
+function champsMetier_(p) {
+  const out = {};
+  [['profession', 'Profession', 60], ['professionAutre', 'ProfessionAutre', 60], ['specialite', 'Specialite', 80], ['titre', 'Titre', 80], ['adresse', 'Adresse', 160]]
+    .forEach(c => { if (p[c[0]] !== undefined) out[c[1]] = txt_(p[c[0]], c[2]); });
+  return out;
+}
+// Photo de profil : petite vignette carrée préparée par l'application
+function savePhoto_(a, p) {
+  const photo = imageValide_(p.photo);
+  if (photo.length > 20000) fail_('Photo trop volumineuse. Choisissez une autre image.');
+  return avecVerrou_(() => {
+    const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
+    const maj = Object.assign({}, u, { Photo: photo });
     ecrireLigne_(SH.USERS, maj, u._row);
     return { ok: true, user: publicUser_(maj) };
   });
@@ -1129,21 +1171,20 @@ function inscription_(p) {
   const signature = p.signature ? imageValide_(p.signature) : '';
   const cachet = p.cachet ? imageValide_(p.cachet) : '';
   if (!txt_(p.qualification, 80)) fail_('La qualification est obligatoire.');
-  const mdp = mdpProvisoire_();
   const resultat = avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     ecrireLigne_(SH.USERS, Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', DateCreation: maintenant_() }, champsProvisoires_(mdp)));
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
     const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
-  // E-mail envoyé après l'enregistrement : le compte reste à valider avant la première connexion
-  resultat.envoye = courriel_(email, 'votre inscription', ['Bonjour ' + prenom + ' ' + nom + ',', '', 'Nom d\u2019utilisateur : ' + tel, 'Mot de passe provisoire : ' + mdp, '',
-    'Votre inscription doit d\u2019abord être validée par votre responsable. Vous pourrez ensuite vous connecter, et vous devrez changer ce mot de passe.']);
+  // Accusé de réception : le mot de passe provisoire n'est créé et envoyé qu'à la validation
+  resultat.envoye = courriel_(email, 'inscription reçue', ['Bonjour ' + prenom + ' ' + nom + ',', '', 'Votre inscription est enregistrée avec le numéro ' + tel + '.',
+    'Après validation par votre responsable, vous recevrez à cette adresse votre mot de passe provisoire.']);
   return resultat;
 }
 
@@ -1211,7 +1252,7 @@ function setUserActif_(a, p) {
     if (mdp) Object.assign(u, champsProvisoires_(mdp));
     else if (p.actif && enAttente && u.Provisoire === 'Oui') mdp = String(u.MotDePasse || '');
     ecrireLigne_(SH.USERS, u, u._row);
-    return mdp ? { ok: true, identifiant: u.Telephone, mdp: mdp, envoye: envoyerAcces_(u, mdp) } : { ok: true };
+    return mdp ? { ok: true, identifiant: u.Telephone, mdp: mdp, envoye: (enAttente ? envoyerAdmission_ : envoyerAcces_)(u, mdp) } : { ok: true };
   });
 }
 
@@ -1229,7 +1270,7 @@ function listAgents_(a) {
   const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f.Nom; });
   lire_(SH.SERVICES).forEach(s => { svMap[s.ID] = s.Nom; });
-  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
+  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Photo: u.Photo || '', Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
 }
 function setAgentActif_(a, p) {
   return avecVerrou_(() => {
@@ -1652,7 +1693,10 @@ function listFiches_(a, p) {
   if (q) l = l.filter(f => (f.Patient + ' ' + f.Maladie + ' ' + f.ID).toLowerCase().indexOf(q) !== -1);
   l.sort((x, y) => (String(y.DateNotification) + y.DateSaisie).localeCompare(String(x.DateNotification) + x.DateSaisie));
   const total = l.length;
-  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => {
+  const page = l.slice(0, Math.min(5000, Number(p.limite) || 600)), auteurs = {}, photos = {};
+  page.forEach(f => { if (f.CreeParId) auteurs[f.CreeParId] = true; });
+  lire_(SH.USERS).forEach(u => { if (auteurs[u.ID] && u.Photo) photos[u.ID] = u.Photo; });
+  return { ok: true, total: total, photos: photos, fiches: page.map(f => {
     const o = p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f);
     if (f.Deces === 'Oui' && a.raw.Role !== 'ADMIN') o.PeutRetirerDeces = peutRetirerDeces_(a, TYPES_NOTIF_DECES.indexOf(f.Type) !== -1 ? f : ficheDuDeces_(f, toutes));
     return o;

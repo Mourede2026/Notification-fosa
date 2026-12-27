@@ -95,7 +95,9 @@ const Controle = (function () {
     Object.values(champs).forEach(c => {
       if (c.v === undefined || out[c.k] !== undefined) return;
       const m = /^@fs\.(\w+)$/.exec(c.v);
-      const v = c.v === '@today' ? U.today() : c.v === '@user.nom' ? ((u.Prenom || '') + ' ' + (u.Nom || '')).trim() : c.v === '@user.tel' ? u.Telephone : c.v === '@user.qualif' ? u.Qualification : m ? fs[m[1]] : c.v;
+      const v = c.v === '@today' ? U.today() : c.v === '@user.nom' ? ((u.Prenom || '') + ' ' + (u.Nom || '')).trim() : c.v === '@user.tel' ? u.Telephone : c.v === '@user.qualif' ? u.Qualification
+        : c.v === '@user.titre' ? u.Qualification : c.v === '@user.specialite' ? u.Specialite || u.Qualification : c.v === '@user.adresse' ? u.Adresse
+        : c.v === '@user.email' ? u.Email : m ? fs[m[1]] : c.v;
       if (plein(v)) out[c.k] = v;
     });
     const age = FS.ageAns(Object.assign({}, d, { dateNotification: dateDeces }));

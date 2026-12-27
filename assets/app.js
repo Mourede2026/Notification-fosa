@@ -82,14 +82,14 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
-      try { const r = await U.appel('inscription', f); U.toast((r.envoye ? 'Demande envoyée. Votre mot de passe provisoire est dans votre e-mail. ' : 'Demande envoyée, mais l’e-mail n’a pas pu partir : votre mot de passe vous sera renvoyé à la validation. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
+      try { const r = await U.appel('inscription', f); U.toast((r.envoye ? 'Inscription enregistrée. Après validation, votre mot de passe provisoire arrivera par e-mail. ' : 'Inscription enregistrée, mais l’e-mail n’a pas pu partir : vérifiez votre adresse avec votre responsable. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
         fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
         fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
-      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Qualification *', saisie('qualification', 'text', true)),
-      champ('Téléphone * (10 chiffres, commençant par 01)', saisie('telephone', 'tel', true)), champ('Adresse e-mail * (votre mot de passe provisoire y sera envoyé)', saisie('email', 'email', true)),
+      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Profession ou qualification *', U.champProfession('', v => { f.qualification = v; }, true)),
+      champ('Téléphone * (10 chiffres, commençant par 01)', saisie('telephone', 'tel', true)), champ('Adresse e-mail * (le mot de passe y sera envoyé après validation)', saisie('email', 'email', true)),
       btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
     // Le lien désigne un seul service d'une seule formation sanitaire : rien à choisir
@@ -120,6 +120,22 @@
       } }, 'Envoyer')]);
   }
   const aCompleter = () => session.user.Role !== 'ECRAN' && (session.user.Provisoire === 'Oui' || session.user.Email === '');
+  // Ancien compte sans e-mail : on l'associe, le mot de passe reste le même
+  function ecranAssocier() {
+    const h = U.h, u = session.user, f = { telephone: '', email: '', motDePasse: '' };
+    const msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
+    const champ = (lib, k, type, auto) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), h('input', { type, required: true, autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
+    const btn = h('button.btn.bloc', { type: 'submit' }, 'Associer mon e-mail');
+    racine.innerHTML = '';
+    racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
+      e.preventDefault(); msg.hidden = true; btn.disabled = true;
+      try { const r = await U.appel('associerEmail', f); r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); U.toast('Adresse e-mail enregistrée.'); demarrer(); }
+      catch (x) { msg.textContent = x.message; msg.hidden = false; btn.disabled = false; }
+    } }, h('h1', 'Associez un e-mail à votre compte'),
+      h('p', 'Elle vous permettra de recevoir votre mot de passe si vous l’oubliez. Votre mot de passe ne change pas.'), msg,
+      champ('Numéro de téléphone ou identifiant *', 'telephone', 'tel', 'username'), champ('Adresse e-mail *', 'email', 'email', 'email'), champ('Mot de passe actuel *', 'motDePasse', 'password', 'current-password'), btn,
+      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
+  }
   // Première connexion : mot de passe personnel, e-mail, signature et cachet
   function ecranPremiere() {
     const h = U.h, u = session.user, f = { email: u.Email || '', nouveau: '', confirmation: '', signature: '', cachet: '' };
@@ -136,7 +152,7 @@
       if (f.nouveau !== f.confirmation) return dire('La confirmation ne correspond pas au nouveau mot de passe.');
       try { const r = await U.appel('premiereConnexion', f); r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); U.toast('Mot de passe modifié. Un e-mail de confirmation vous est envoyé.'); demarrer(); }
       catch (x) { dire(x.message); }
-    } }, h('h1', 'Changez votre mot de passe'), msg,
+    } }, h('h1', 'Changez votre mot de passe'), h('div.alerte', { role: 'status' }, 'Vous devez changer votre mot de passe provisoire avant de continuer.'), msg,
       champ('Adresse e-mail *', saisie('email', 'email')), champ('Nouveau mot de passe * (6 caractères minimum)', saisie('nouveau', 'password')), champ('Confirmer le mot de passe *', saisie('confirmation', 'password')),
       champ('Ma signature (photo ou dessin)', fichier(async x => signer(await signaturePhoto(x)))), padSignature(signer), apSig,
       champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), apCachet,
@@ -185,7 +201,7 @@
       h('aside.lateral', { id: 'lateral', 'aria-label': 'Menu principal' },
         h('div.lat-marque', h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 36, height: 36 }), h('div.marque.lat-txt', 'Notification des cas', h('small', sousTitre))),
         h('nav', { 'aria-label': 'Navigation' }, nav.map(n => typeof n === 'string' ? h('div.lat-groupe.lat-txt', n) : h('a', { href: n[0], 'data-r': n[0], title: n[1], onclick: fermer, html: icone(n[0]) }, h('span.lat-txt', n[1])))),
-        h('div.lat-pied', h('a.moi-lat', { href: '#/compte', title: 'Mon compte', onclick: fermer }, h('span.avatar-mini', { html: AVATAR_MINI }), h('span.lat-txt', h('b', nom || 'Mon compte'), h('small', estAdmin() ? 'Administrateur' : session.user.Role === 'ACTEUR' ? 'Acteur' : session.user.Role === 'SPSMEH' ? 'SPSMEH' : 'Point focal'))),
+        h('div.lat-pied', h('a.moi-lat', { href: '#/compte', title: 'Mon compte', onclick: fermer }, h('span.avatar-mini', session.user.Photo ? h('img', { src: session.user.Photo, alt: '' }) : h('span', { html: AVATAR_MINI })), h('span.lat-txt', h('b', nom || 'Mon compte'), h('small', estAdmin() ? 'Administrateur' : session.user.Role === 'ACTEUR' ? 'Acteur' : session.user.Role === 'SPSMEH' ? 'SPSMEH' : 'Point focal'))),
           h('button.lat-quitter', { type: 'button', onclick: quitter, title: 'Quitter' }, h('span.lat-txt', 'Quitter')),
           h('button.lat-bascule', { type: 'button', onclick: basculer, title: 'Réduire / agrandir le panneau', 'aria-label': 'Réduire ou agrandir le panneau', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>' }))),
       h('div.voile-lat', { onclick: fermer }),
@@ -205,7 +221,7 @@
     const agir = async (action, donnees) => { try { await U.appel(action, donnees); route(); } catch (e) { U.toast(e.message, true); } };
     contenu.prepend(h('div.alerte', { id: 'demandes', role: 'alert' }, h('b', attente.length + ' demande(s) de création de compte à valider'),
       attente.map(u => h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px' },
-        h('span', (u.Prenom + ' ' + u.Nom).trim() + ' · ' + u.Telephone + ' · ' + (u.ServiceNom || 'sans service') + (u.FSNom ? ' · ' + u.FSNom : '')),
+        U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo), h('span', u.Telephone + ' · ' + (u.ServiceNom || 'sans service') + (u.FSNom ? ' · ' + u.FSNom : '')),
         h('button.btn.petit', { onclick: () => agir('setUserActif', { id: u.ID, actif: true }) }, 'Accepter'),
         h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Refuser et supprimer la demande de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Refuser', true)) agir('deleteUser', { id: u.ID }); } }, 'Refuser')))));
   }
@@ -674,6 +690,7 @@
     }
     return true;
   }
+  const avecPhotos = r => r.fiches.forEach(f => { f.AuteurPhoto = (r.photos || {})[f.CreeParId] || ''; });
   function tableauFiches(fiches, avecFS, onSupprimer, lectureSeule) {
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
@@ -683,7 +700,7 @@
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
         avecDc ? h('td', basculeDeces(f)) : null,
-        h('td', f.CreePar || '—', f.PourCompte ? h('div.petit.muet', f.PourCompte.niveau + (coord() || estMienne(f) ? ' — pour ' + f.FSNom : ' — pour votre structure')) : null),
+        h('td.auteur', f.CreePar ? U.personne(f.CreePar, f.AuteurPhoto) : '—', f.PourCompte ? h('div.petit.muet', f.PourCompte.niveau + (coord() || estMienne(f) ? ' — pour ' + f.FSNom : ' — pour votre structure')) : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
         h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, collecteur() && !estMienne(f) ? 'Consulter' : 'Ouvrir'), f.PeutRetirerDeces && !lectureSeule && !(avecDc && AVEC_DECES.indexOf(f.Type) !== -1) ? [' ', h('button.btn.sec.petit', { type: 'button', onclick: () => retirerDeces(f) }, 'Pas un décès')] : null, onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
   }
@@ -735,6 +752,7 @@
       try {
         const r = await U.appel('listFiches', { annee: e.annee, semaine: e.semaine });
         if (n !== numero) return;
+        avecPhotos(r);
         const l = r.fiches.filter(f => !e.miens || estMienne(f));
         const grouper = (liste, cle) => liste.reduce((g, f) => { const k = cle(f); (g[k] = g[k] || []).push(f); return g; }, {});
         const dossier = (cle, titreDossier, contenu) => h('details.carte', { open: !!e.ouverts[cle], ontoggle: ev => { ev.stopPropagation(); e.ouverts[cle] = ev.target.open; } },
@@ -743,7 +761,8 @@
           h('div', { style: 'max-height:60vh;overflow:auto' }, tableauFiches(fiches, false))));
         // « Mes cas » : un dossier par fiche ; vue du service : un dossier par agent, puis par fiche
         const dossiersSemaine = e.miens ? parType(l, '') : Object.entries(grouper(l, f => coord() ? f.FSNom : focal ? (f.ServiceNom ? 'Service ' + f.ServiceNom : 'Hors service') : estMienne(f) ? '' : nomNet(f.CreePar))).sort(([x], [y]) => x.localeCompare(y)).map(([nom, fiches]) =>
-          dossier('agent:' + nom, (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)', h('div' + (focal ? '.sans-agent' : ''), parType(fiches, nom + ':'))));
+          dossier('agent:' + nom, coord() || focal ? (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)'
+            : h('span.dossier-agent', U.personne(nom || 'Moi', nom ? fiches[0].AuteurPhoto : session.user.Photo), h('span', fiches.length + ' fiche(s)')), h('div' + (focal ? '.sans-agent' : ''), parType(fiches, nom + ':'))));
         corps.replaceChildren(...[avisPourCompte(r.fiches), h('p.muet', l.length + ' fiche(s)'), ...dossiersSemaine].filter(Boolean));
       } catch (x) { if (n === numero) corps.replaceChildren(h('div.alerte', x.reseau ? 'Cette semaine n’a pas encore été chargée sur cet appareil. Reconnectez-vous à Internet pour la voir.' : x.message)); }
     }
@@ -761,7 +780,7 @@
     async function charger() {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
       try {
-        const r = await U.appel('listFiches', etat); derniere = r.fiches;
+        const r = await U.appel('listFiches', etat); avecPhotos(r); derniere = r.fiches;
         compteur.textContent = r.total + ' fiche(s)' + (r.total > r.fiches.length ? ' — affichage limité aux ' + r.fiches.length + ' plus récentes, affinez les filtres' : '');
         corps.innerHTML = ''; corps.appendChild(tableauFiches(r.fiches, admin, admin ? async f => { if (await U.confirmer('Supprimer la fiche ' + f.ID + ' (' + (f.Patient || f.Maladie) + ') ? Le rapport de la semaine sera recalculé.', 'Supprimer', true)) { try { await U.appel('deleteFiche', { id: f.ID }); charger(); } catch (e) { U.toast(e.message, true); } } } : null));
       } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); }
@@ -824,6 +843,26 @@
     });
   }
 
+  // Photo de profil : recadrée au carré, au centre, puis réduite
+  function vignette(fichier) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(fichier), img = new Image();
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Ce fichier n’est pas une image valide.')); };
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const cote = Math.min(img.width, img.height);
+        for (const [taille, qualite] of [[160, .85], [128, .8], [96, .75]]) {
+          const c = document.createElement('canvas'); c.width = c.height = taille;
+          const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, taille, taille);
+          x.drawImage(img, (img.width - cote) / 2, (img.height - cote) / 2, cote, cote, 0, 0, taille, taille);
+          const jpg = c.toDataURL('image/jpeg', qualite); if (jpg.length < 19000) return res(jpg);
+        }
+        rej(new Error('Image trop complexe. Choisissez une autre photo.'));
+      };
+      img.src = url;
+    });
+  }
+
   // Signature : garde seulement l'encre (fond transparent) et recadre
   function encreSeule(src) {
     const c = document.createElement('canvas'), k = Math.min(1, 800 / src.width);
@@ -862,7 +901,8 @@
 
   function compte(zone) {
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
-    const profil = { email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '' };
+    const profil = { email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '',
+      specialite: u.Specialite || '', adresse: u.Adresse || '' };
     let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; }, onchange: k === 'nom' || k === 'prenom' ? e => { profil[k] = e.target.value = U.nomPropre(e.target.value); } : null }));
@@ -877,20 +917,36 @@
       e.target.value = '';
     } });
 
+    const enregistrerPhoto = async photo => {
+      try {
+        const r = await U.appel('savePhoto', { photo });
+        r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
+        U.toast(photo ? 'Photo de profil enregistrée.' : 'Photo de profil retirée.');
+      } catch (x) { U.toast(x.message, true); }
+    };
+    const choixPhoto = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+      const fic = e.target.files[0]; e.target.value = ''; if (!fic) return;
+      try { await enregistrerPhoto(await vignette(fic)); } catch (x) { U.toast(x.message, true); }
+    } });
     zone.append(h('div.titre-page', h('h1', 'Mon compte')),
-      h('div.carte.profil-tete', h('div.avatar', { html: AVATAR }), h('div', h('h2', (u.Prenom + ' ' + u.Nom).trim() || 'Mon profil'),
-        h('p.muet', 'Identifiant : ' + u.Telephone + (coord() ? ' · ' + libelle() : centre ? ' · ' + centre.Nom + ' (' + centre.Commune + ')' : ' · Administrateur')))),
+      h('div.carte.profil-tete', h('div.avatar', u.Photo ? h('img', { src: u.Photo, alt: 'Ma photo de profil' }) : h('span', { html: AVATAR })), h('div', h('h2', (u.Prenom + ' ' + u.Nom).trim() || 'Mon profil'),
+        h('p.muet', 'Identifiant : ' + u.Telephone + (coord() ? ' · ' + libelle() : centre ? ' · ' + centre.Nom + ' (' + centre.Commune + ')' : ' · Administrateur')),
+        h('div.barre', choixPhoto, h('button.btn.sec.petit', { type: 'button', onclick: () => choixPhoto.click() }, u.Photo ? 'Changer ma photo' : 'Ajouter une photo'),
+          u.Photo ? h('button.btn.sec.petit', { type: 'button', onclick: () => enregistrerPhoto('') }, 'Retirer') : null))),
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
         try {
-          const r = await U.appel('saveProfile', { email: profil.email, nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet });
+          const r = await U.appel('saveProfile', { email: profil.email, nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet,
+            specialite: profil.specialite, adresse: profil.adresse });
+          r.user.ServiceNom = u.ServiceNom;
           if (!centre && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
           if (centre && cachetModifie) { const c = await U.appel('saveCachet', { cachet }); session.fs = c.fs; r.user.Cachet = cachet; }
           U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); structure(); route();
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
       } }, h('h2', 'Mes informations'),
-        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Qualification', 'qualification', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
+        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), texte('Spécialité (s’il y en a une)', 'specialite', { w: 2 }), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
+        h('p.note', 'Ces informations préremplissent la partie « Notificateur » et « Investigateur » de vos fiches.'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
           h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
@@ -919,7 +975,7 @@
     // Demande au navigateur de ne pas effacer la session ni les fiches en attente
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
-    if (aCompleter()) return ecranPremiere();
+    if (aCompleter()) return session.user.Provisoire === 'Oui' ? ecranPremiere() : ecranAssocier();
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN' && !dep()) Offline.demarrer();
     if (!dep()) prechauffer();
