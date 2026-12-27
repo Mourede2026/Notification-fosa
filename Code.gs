@@ -93,7 +93,7 @@ const ACTIONS_ADMIN = {
 
 // Pendant une simple lecture, chaque feuille n'est lue qu'une fois
 let MEMO = null;
-const SANS_ECRITURE = ['me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS'];
+const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS'];
 function route_(action, payload, token) {
   MEMO = null;
   migrer_();
@@ -112,7 +112,7 @@ function route_(action, payload, token) {
   // Mot de passe provisoire : rien n'est accessible avant de l'avoir remplacé
   if (user.Provisoire === 'Oui' && ['me', 'premiereConnexion', 'getDecoupage'].indexOf(action) === -1) fail_('Changez d\u2019abord votre mot de passe provisoire.');
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
-  if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports', 'archivesZones'].indexOf(action) !== -1) actor.terr = perimetre_(user);
+  if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports', 'archivesZones', 'analyse'].indexOf(action) !== -1) actor.terr = perimetre_(user);
   if (action === 'lienEcran') {
     if (actor.role === 'ECRAN') fail_('Ce compte sert uniquement à l\u2019affichage.');
     const corps = Utilities.base64EncodeWebSafe(user.ID);
@@ -124,6 +124,7 @@ function route_(action, payload, token) {
     if (user.Provisoire !== 'Oui' && user.Email) fail_('Pour changer votre mot de passe, passez par « Mon compte ».');
     return premiereConnexion_(actor, payload || {});
   }
+  if (action === 'analyse') return analyse_(actor, payload || {});
   if (action === 'exportBase') return exportBase_(actor, payload || {});
   if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
   // SPSMEH : consultation des seules fiches de décès maternels et néonatals de son département
@@ -2463,4 +2464,30 @@ function references_(a, action, p, f, depose) {
     ecrireLigne_(SH.REFERENCES, r, r._row);
     return { ok: true };
   });
+}
+
+// ============================================================
+// ANALYSE DES DONNÉES : lignes du périmètre du compte, sans noms ni contacts
+// ============================================================
+const ANALYSE_MASQUE = /^(nom|prenom|parent|mere|pere|tel|adresse|notif|enq|gps|signature|cachet|labo$)|phone|Tel|Nom$|Prenom/;
+function analyse_(a, p) {
+  if (a.role === 'ECRAN' || estAgent_(a) || estLabo_(a)) fail_('L\u2019analyse n\u2019est pas ouverte \u00e0 ce compte.');
+  const d1 = Number(p.anneeDebut), d2 = Number(p.anneeFin);
+  if (!d1 || !d2 || d2 < d1) fail_('P\u00e9riode invalide.');
+  const dans = r => Number(r.Annee) >= d1 && Number(r.Annee) <= d2;
+  const garder = (r, cles) => cles.reduce((o, k) => { o[k] = r[k]; return o; }, {});
+  const base = ['Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'Commune', 'FSNom'];
+  const mort = a.role === 'SPSMEH';
+  if (p.source === 'rapports') {
+    if (mort) fail_('Ce compte analyse uniquement les d\u00e9c\u00e8s maternels et n\u00e9onatals.');
+    const service = a.role === 'ACTEUR' && a.raw.ServiceId;
+    return { ok: true, lignes: lire_(SH.RAPPORTS).filter(r => dans(r) && statutRapport_(r) === 'Valid\u00e9' && (service || !r.ServiceId) && filtrerFS_(a, {}, r))
+      .map(r => Object.assign(garder(r, base), { Donnees: jsonSur_(r.Donnees, {}) || {} })) };
+  }
+  const visible = f => mort ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) && suiviSPSMEH_(f) : filtrerFS_(a, {}, f);
+  return { ok: true, lignes: lire_(SH.FICHES).filter(f => dans(f) && visible(f)).map(f => {
+    const d = jsonSur_(f.Donnees, {}) || {}, propre = {};
+    Object.keys(d).forEach(k => { if (!ANALYSE_MASQUE.test(k) && (typeof d[k] !== 'object' || Array.isArray(d[k]))) propre[k] = d[k]; });
+    return Object.assign(garder(f, base.concat(['Type', 'Maladie', 'DateNotification', 'ServiceNom', 'Statut', 'Sexe', 'AgeAns', 'Deces'])), { Donnees: propre });
+  }) };
 }
