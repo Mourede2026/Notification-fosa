@@ -39,7 +39,7 @@ const Impression = (function () {
     const l = d.contacts || [], plus = (v, a) => v === 'Autre' && a ? a : v || '';
     return h('table.imp-tab.imp-contacts', h('thead', h('tr', ['N°', 'Nom et prénom', 'Âge', 'Sexe', 'Téléphone', 'Commune / arrondissement', 'Lien avec le patient', 'Dernier contact (jours)', 'Type(s) de contact'].map(t => h('th', t)))),
       h('tbody', Array.from({ length: Math.max(l.length, 8) }, (_, i) => { const c = l[i] || {};
-        return h('tr', [String(i + 1), c.nom, c.age, c.sexe, c.tel, [c.commune, c.arrondissement].filter(x => x).join(' / '), plus(c.lien, c.lienAutre), c.jours, (c.types || []).map(t => plus(t, c.typeAutre)).join(', ')].map(v => h('td', v === undefined || v === null ? '' : String(v)))); })));
+        return h('tr', [String(i + 1), c.nom, c.age, c.sexe, c.tel, [c.commune, c.paysAutre || c.pays, c.arrondissement].filter(x => x).join(' / '), plus(c.lien, c.lienAutre), c.jours, (c.types || []).map(t => plus(t, c.typeAutre)).join(', ')].map(v => h('td', v === undefined || v === null ? '' : String(v)))); })));
   }
   // Liste des contacts d'un cas : document à part, A4 paysage
   function contacts(d, ctx) {

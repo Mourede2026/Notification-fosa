@@ -256,7 +256,7 @@ const FicheSchemas = (function () {
     s.champs = s.champs.filter(c => c.k !== 'adresse');
     s.champs.forEach(c => { if (['village', 'arrondissement'].indexOf(c.k) !== -1) c.r = true; if (c.k === 'village') c.l = 'Ville / village'; if (c.k === 'milieu') c.o = ['Urbain', 'Rural', 'Autres']; });
     const i = s.champs.findIndex(c => c.k === 'village');
-    s.champs.splice(i + 1, 0, txt('hameau', 'Quartier / hameau', { r: true }));
+    s.champs.splice(i + 1, 0, txt('hameau', 'Quartier / hameau (vide : ville / village)'));
     s.champs.splice(s.champs.findIndex(c => c.k === 'milieu') + 1, 0, txt('milieuAutre', 'Autre milieu (ex. périurbain)', { r: true, si: on('milieu', 'Autres') }));
     s.champs.unshift(txt('lieuTravail', 'Lieu de travail / activité', { r: true, w: 2 }), txt('quartierTravail', 'Quartier (lieu de travail)', { r: true, w: 2 }));
     return s;
@@ -286,12 +286,14 @@ const FicheSchemas = (function () {
       sec('Informations biologiques (laboratoire du centre)', [rad('testPalu', 'Test du paludisme réalisé', OUI_NON, { r: AU_LABO }), dat('dateTestPalu', 'Date du test', { r: AU_LABO, si: on('testPalu', 'Oui') }), rad('typeTestPalu', 'Test(s) effectué(s)', ['TDR', 'Goutte épaisse', 'Les deux'], { r: AU_LABO, w: 2, si: on('testPalu', 'Oui') }), sel('tdrPalu', 'Résultat du TDR paludisme', ['Pos', 'Nég'], { r: AU_LABO, si: [on('testPalu', 'Oui'), { k: 'typeTestPalu', in: ['TDR', 'Les deux'] }] }), sel('gePalu', 'Résultat de la goutte épaisse', ['Pos', 'Nég'], { r: AU_LABO, si: [on('testPalu', 'Oui'), { k: 'typeTestPalu', in: ['Goutte épaisse', 'Les deux'] }] }),
         rad('tdrDengue', 'TDR dengue réalisé', OUI_NON, { r: AU_LABO }), dat('dateTdrDengue', 'Date du TDR dengue', { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('marqueTdr', 'Marque du TDR', ['SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), txt('marqueTdrAutre', 'Autre marque (précisez)', { r: AU_LABO, si: [on('tdrDengue', 'Oui'), on('marqueTdr', 'Autre')] }),
         sel('ns1', 'NS1', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('igm', 'IgM', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('igg', 'IgG', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') })]),
-      notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche (= notification)', { copie: 'dateNotification' })]),
+      // Cette fiche ne demande ni la qualification ni le cachet de l'agent
+      (s => Object.assign(s, { champs: s.champs.filter(c => c.k !== 'notifQualif') }))(notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche (= notification)', { copie: 'dateNotification' })])),
       sec('Envoi des échantillons au LNFHV (laboratoire)', [dat('dateEnvoi', 'Date d\u2019envoi'), heu('heureEnvoi', 'Heure d\u2019envoi')]),
       sec('Liste des contacts', [F('contacts', 'contacts', 'Contacts du cas', { w: 4, liens: LIENS, types: TYPES_CONTACT })])
     ],
     completer: d => {
       d.dateReceptionFiche = d.dateNotification;
+      if (!d.hameau && d.village) d.hameau = d.village;
       if (d.contacts && d.contacts.length) d.nbContacts = d.contacts.length;
     },
     meta: d => base(d, { nom: ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), maladie: LIGNE_FHV[d.typeFhv] || 'Autres', deces: d.evolution === 'Décédé', statut: 'Suspect' })
@@ -697,7 +699,8 @@ const FicheSchemas = (function () {
     (type === 'fhv' && d.contacts || []).forEach((c, i) => {
       const vides = [['nom', 'nom et prénom'], ['sexe', 'sexe'], ['lien', 'lien de parenté'], ['jours', 'jours depuis le dernier contact'], ['types', 'type de contact']].filter(x => !nonVide(c[x[0]])).map(x => x[1]);
       if (vides.length) faux('contacts', 'Contact n° ' + (i + 1) + ' : ' + vides.join(', ') + ' à renseigner');
-      if (c.tel && !/^01\d{8}$/.test(c.tel)) faux('contacts', 'Contact n° ' + (i + 1) + ' : téléphone de 10 chiffres commençant par 01');
+      if (c.commune === 'Hors Bénin') { if (c.tel && !/^\+?\d{8,15}$/.test(c.tel)) faux('contacts', 'Contact n° ' + (i + 1) + ' : numéro étranger de 8 à 15 chiffres'); }
+      else if (c.tel && !/^01\d{8}$/.test(c.tel)) faux('contacts', 'Contact n° ' + (i + 1) + ' : téléphone de 10 chiffres commençant par 01');
     });
     if (type === 'pfa' && d.reellementPfa !== 'Non' && d.dSelle1 && d.dSelle2 && d.dSelle2 !== lendemain(d.dSelle1) && !ordre.some(x => x.k === 'dSelle2'))
       faux('dSelle2', 'Le 2ème échantillon doit être prélevé le lendemain du 1er, soit le ' + lendemain(d.dSelle1).split('-').reverse().join('/'));
@@ -741,7 +744,7 @@ const FicheSchemas = (function () {
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
   const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(t) !== -1;
-  return { completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { PAYS_ETR, completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

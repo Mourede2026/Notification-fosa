@@ -269,7 +269,7 @@ const FormEngine = (function () {
       wrap.addEventListener('input', effacer); wrap.addEventListener('change', effacer);
       if (f.t === 'note') { wrap.appendChild(h('p.note', f.l)); return wrap; }
       const lib = h('label', f.l, f.r ? h('span.req', { 'aria-hidden': 'true' }, ' *') : null);
-      const id = 'c_' + f.k;
+      const id = 'c_' + (ctx.prefixe || '') + f.k;
       let ctrl;
       if (nouveau && f.v !== undefined && f.k && etat[f.k] === undefined) etat[f.k] = valeurDefaut(f.v, ctx);
       switch (f.k === 'arrondissement' ? 'text_arr' : f.t) {
@@ -341,15 +341,27 @@ const FormEngine = (function () {
             etat[f.k].forEach((c, i) => {
               const saisie = (k, l, type, o) => {
                 let e;
-                if (o) e = h('select', { onchange: () => { c[k] = e.value; if (k === 'lien') dessiner(); } }, h('option', { value: '' }, '— Choisir —'), o.map(x => h('option', { value: x, selected: c[k] === x }, x)));
+                if (o) e = h('select', { onchange: () => { c[k] = e.value; if (k === 'lien' || k === 'pays') dessiner(); } }, h('option', { value: '' }, '— Choisir —'), o.map(x => h('option', { value: x, selected: c[k] === x }, x)));
                 else e = h('input', { type: type || 'text', min: 0, value: c[k] === undefined ? '' : c[k], oninput: () => { if (type === 'tel') e.value = e.value.replace(/\D/g, '').slice(0, 10); c[k] = e.value; } });
                 return h('div.champ', h('label', l), e);
               };
               if (!Array.isArray(c.types)) c.types = [];
+              const hors = c.commune === 'Hors Bénin';
+              // Commune de résidence : elle décide de la liste des arrondissements (ou du pays, hors du Bénin)
+              const commune = saisie('commune', 'Commune de résidence', null, GEO_BENIN.reduce((l, d) => l.concat(d.c), []).sort().concat(['Hors Bénin']));
+              commune.querySelector('select').addEventListener('change', () => { ['arrondissement', 'pays', 'paysAutre'].forEach(k => delete c[k]); if (c.commune === 'Hors Bénin' || hors) delete c.tel; dessiner(); });
+              const arrondissements = ((DECOUPAGE[c.commune] || {}).a || []).slice();
+              if (c.arrondissement && arrondissements.indexOf(c.arrondissement) === -1) arrondissements.push(c.arrondissement);
+              const lieu = hors ? [saisie('pays', 'Pays', null, FS.PAYS_ETR), c.pays === 'Autre pays' ? saisie('paysAutre', 'Nom du pays') : null, saisie('arrondissement', 'Ville / localité')]
+                : [saisie('arrondissement', c.commune ? 'Arrondissement' : 'Arrondissement (choisir d’abord la commune)', null, arrondissements)];
+              // Téléphone : « 01 » déjà écrit pour le Bénin
+              const tel = h('input', { type: 'tel', inputmode: hors ? 'tel' : 'numeric', value: c.tel || (hors ? '' : '01'),
+                oninput: e => { let n = e.target.value.replace(hors ? /[^\d+]/g : /\D/g, ''); if (!hors && n.startsWith('0101') && n.length > 10) n = n.slice(2); n = n.slice(0, hors ? 16 : 10); e.target.value = n; c.tel = !hors && n === '01' ? '' : n; },
+                onblur: e => { let n = e.target.value; if (!hors && n.length === 8 && !n.startsWith('01')) n = '01' + n; if (!hors && !n) n = '01'; e.target.value = n; c.tel = !hors && n === '01' ? '' : n; } });
               liste.appendChild(h('div.contact',
                 h('div.contact-titre', h('b', 'Contact n° ' + (i + 1)), h('button.btn.danger.petit', { type: 'button', onclick: () => { etat[f.k].splice(i, 1); dessiner(); compter(); } }, 'Retirer')),
-                h('div.grille', saisie('nom', 'Nom et prénom *'), saisie('age', 'Âge (ans)', 'number'), saisie('sexe', 'Sexe *', null, ['M', 'F']), saisie('tel', 'Téléphone', 'tel'),
-                  saisie('commune', 'Commune de résidence', null, GEO_BENIN.reduce((l, d) => l.concat(d.c), []).sort().concat(['Hors Bénin'])), saisie('arrondissement', 'Arrondissement'),
+                h('div.grille', saisie('nom', 'Nom et prénom *'), saisie('age', 'Âge (ans)', 'number'), saisie('sexe', 'Sexe *', null, ['M', 'F']), h('div.champ', h('label', 'Téléphone'), tel),
+                  commune, lieu,
                   saisie('lien', 'Lien avec le patient *', null, f.liens), c.lien === 'Autre' ? saisie('lienAutre', 'Autre lien (précisez)') : null, saisie('jours', 'Dernier contact : il y a (jours) *', 'number')),
                 h('div.champ', h('span.lib', 'Type(s) de contact *'), h('div.choix', f.types.map(t => h('label', h('input', { type: 'checkbox', checked: c.types.indexOf(t) !== -1, onchange: e => { c.types = c.types.filter(x => x !== t); if (e.target.checked) c.types.push(t); if (t === 'Autre') dessiner(); } }), t)))),
                 c.types.indexOf('Autre') !== -1 ? saisie('typeAutre', 'Autre type de contact (précisez)') : null));

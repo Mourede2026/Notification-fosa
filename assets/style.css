@@ -598,3 +598,8 @@ td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c000
 @media print { .page-impression.format-contacts { page: contacts; font-size: 10pt; }
   .format-contacts .imp-contacts { width: 100%; border-collapse: collapse; }
   .format-contacts .imp-contacts th, .format-contacts .imp-contacts td { border: 1px solid #000; padding: 4px; height: 20px; } }
+
+/* Notification de décès liée à un cas, alerte doublon */
+.voile.voile-deces { z-index: 60; place-items: start center; }
+.voile-deces .modale { max-width: 900px; }
+.voile-deces .formulaire:not(.tout-voir) .repris { display: none; }

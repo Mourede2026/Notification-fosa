@@ -73,8 +73,10 @@ const Offline = (function () {
     let envoyees = 0, erreurs = 0, coupure = false, expire = false;
     try {
       for (const it of await mesFiches()) {
+        if (it.doublon) continue;   // en attente de la décision de la personne
         try {
-          await U.envoyer('saveFiche', { clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe });
+          const r = await U.envoyer('saveFiche', { controleDoublon: true, confirme: it.confirme, deces: it.deces, decesExistant: it.decesExistant, clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe, cible: it.cible ? { fsId: it.cible.fsId, serviceId: it.cible.serviceId } : undefined });
+          if (r.doublons) { it.doublon = true; it.erreur = 'Doublon possible : ouvrez la fiche puis « Enregistrer » pour décider.'; await mettre(it); erreurs++; continue; }
           await retirer(it.cid); envoyees++;
         } catch (e) {
           if (e.reseau) { coupure = true; break; }
@@ -108,7 +110,7 @@ const Offline = (function () {
     return h('div.carte.attente', h('div.carte-tete', h('h2', 'Fiches récemment enregistrées (' + l.length + ')')),
       h('div.defil', h('table.liste', h('thead', h('tr', ['Date', 'Fiche', 'Maladie / événement', 'Patient', 'État', ''].map(t => h('th', t)))),
         h('tbody', l.map(it => h('tr', h('td', U.fmtDate(it.data && it.data.dateNotification)), h('td', nomType(it.type)), h('td', lib(it)), h('td', (it.meta && it.meta.nom) || '—'),
-          h('td', it.erreur ? h('span.badge.rouge', { title: it.erreur }, 'Refusée') : h('span.badge', 'Enregistrée'), it.erreur ? h('div.petit.muet', it.erreur) : null),
+          h('td', it.erreur ? h('span.badge.rouge', { title: it.erreur }, it.doublon ? 'Doublon ?' : 'Refusée') : h('span.badge', 'Enregistrée'), it.erreur ? h('div.petit.muet', it.erreur) : null),
           h('td.droite', h('a.btn.sec.petit', { href: '#/fiche/local/' + it.cid }, 'Ouvrir'), ' ',
             h('button.btn.danger.petit', { type: 'button', onclick: async () => { if (await U.confirmer('Supprimer cette fiche ? Elle sera définitivement perdue.', 'Supprimer', true)) { await supprimer(it.cid); window.dispatchEvent(new Event('donnees-maj')); } } }, 'Supprimer'))))))));
   }

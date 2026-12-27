@@ -270,3 +270,10 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - 05_BJ : test du paludisme = TDR, goutte épaisse ou les deux (au moins un), avec le résultat de chaque test fait.
 - 05_BJ : écritures écartées du texte imprimé de la fiche.
 - Mise à jour : redéposer le site ; coller le nouveau `Code.gs`, puis nouvelle version du déploiement.
+
+## Doublons et notification de décès (version 155)
+- **Doublons** : à l'enregistrement d'une nouvelle fiche, le serveur cherche dans tout le pays un cas de la même maladie (ou un décès), de même sexe, d'âge proche, au nom ressemblant, notifié à moins de 90 jours. La personne voit qui l'a notifié, puis répond « C'est un doublon » (rien n'est enregistré) ou « Ce n'est pas un doublon » (la fiche est enregistrée et comptée, la confirmation est tracée dans `doublonEcarte`).
+- **Cas décédé** : avant l'enregistrement, la notification de décès s'ouvre, préremplie : 0 à 28 jours = décès néonatal (4_BJ), sinon autre décès (02_BJ) ; pour une femme de 10 à 55 ans, une question permet de choisir le décès maternel (3_BJ). Les deux fiches sont envoyées ensemble et liées (`ficheDecesId`, `ficheOrigineId`).
+- Hors connexion, les doublons sont vérifiés à l'envoi : une fiche suspecte reste en attente jusqu'à la décision.
+- Supprimer un cas, ou le repasser à « Vivant », ne supprime pas sa notification de décès : l'administrateur la supprime à part.
+- Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Nouvelle version**, puis redéposer le site. Réglage du délai : `DOUBLON_JOURS`.

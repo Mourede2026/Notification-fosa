@@ -76,7 +76,7 @@ const FichePapier = (function () {
 
   // Ce que chaque fiche demande à l'emplacement du visa : 's' signature seule, 'sc' signature et cachet, absent = rien.
   // Jamais de nom sous le visa : les fiches ont leurs propres lignes « Nom et prénom ».
-  const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 'sc', f06: 'sc', f07: 'sc', f08: 'sc', f10: 'sc', f11: 'sc' };
+  const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 's', f06: 'sc', f07: 'sc', f08: 'sc', f10: 'sc', f11: 'sc' };
   // Le laboratoire fait foi pour l'aspect du LCR ; les résultats partent le jour où il remplit la fiche
   function avecLabo(d) {
     const l = d && d.labo; if (!l) return d || {};
@@ -87,7 +87,7 @@ const FichePapier = (function () {
   }
   // La signature se pose sur la ligne « Signature », juste après le libellé : [début, milieu de la ligne] en points.
   // Les fiches sans libellé « Signature » gardent leur emplacement.
-  const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f07: [426, 172], f08: [389, 576, 52], f10: [173, 661], f11: [224, 745] };
+  const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f05: [371, 357, 36], f07: [426, 172], f08: [389, 576, 52], f10: [173, 661], f11: [224, 745] };
   const EXPOSANT = { dx: 36, dy: -2.5 };   // place du type d'hépatite par rapport à la case
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
@@ -106,15 +106,16 @@ const FichePapier = (function () {
     if (d.aspectLcr === 'Autre' && d.aspectLcrAutre) d.aspectLcr = d.aspectLcrAutre;
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     // PFA : l'enquêteur est le notificateur, adresse = commune de notification
-    if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
+    if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: d.pourCompte && d.pourCompte.niveau !== 'Point focal' ? d.pourCompte.niveau : (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
     // PFA : sur le papier, le contact s'écrit entre parenthèses après le nom du parent
     if (id === 'pfa' && d.parent && d.telParent) d.parent = d.parent + ' (' + d.telParent + ')';
     // Bas des fiches de décès : ce sont les informations du notificateur, avec sa structure
     if (!c.vierge && /deces/.test(id)) Object.assign(d, { auditNom: d.notifNom, auditTitre: d.notifQualif, auditTel: d.notifTel, auditStructure: (c.fs || {}).Nom || d.auditStructure });
-    if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
     const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10, a: 'start' });
     const EXTRA = { f02: [t('@nomVisa', 340, 807, 175)], f04: [t('@nomVisa', 345, 749, 170)] };
     lay.f.concat(EXTRA[FICHES[id]] || []).forEach(f => {
+      // 05_BJ : « Nom et prénom et signature de l'agent » sur une seule ligne : le nom, puis la signature devant
+      if (FICHES[id] === 'f05' && f.k === 'notifNom') f = Object.assign({}, f, { w: 68 });
       const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
       if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
@@ -187,8 +188,8 @@ const FichePapier = (function () {
       const page = document.createElement('div'); page.className = 'fp-page'; page.appendChild(svg); return page;
     });
   }
-  // Épaissit le trait d'une signature jusqu'à celui de l'écriture (les signatures déjà assez épaisses ne changent pas)
-  const TRAIT = 1.4;   // points
+  // Ramène le trait d'une signature à une épaisseur fine et régulière : un trait trop maigre est renforcé, un trait trop gros est aminci
+  const TRAIT = .9;   // points : baisser pour une signature plus fine
   function epaissir(noeud) {
     const img = new Image();
     img.onload = () => {
@@ -201,10 +202,12 @@ const FichePapier = (function () {
       let aire = 0, bord = 0;
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (plein(i, j)) { aire++; if (!plein(i - 1, j) || !plein(i + 1, j) || !plein(i, j - 1) || !plein(i, j + 1)) bord++; }
       if (!aire || aire > W * H * .4) return;   // vide, ou image avec un fond
-      const r = Math.max(0, (TRAIT * K - 2 * aire / bord) / 2);
+      const largeur = 2 * aire / bord, r = Math.max(0, (TRAIT * K - largeur) / 2);
+      const retrait = Math.min(largeur * .15, Math.max(0, (largeur - TRAIT * K) / 2));   // jamais plus de 15 %, pour ne pas couper le trait
       const res = toile(), c = res.getContext('2d'); c.drawImage(base, 0, 0);
       if (r > 0) for (let n = 0; n < 16; n++) c.drawImage(base, r * Math.cos(n * Math.PI / 8), r * Math.sin(n * Math.PI / 8));
-      const d = c.getImageData(0, 0, W, H); for (let i = 3; i < d.data.length; i += 4) d.data[i] = Math.min(255, d.data[i] * 1.6);   // encre franche
+      if (retrait > 0) { c.globalCompositeOperation = 'destination-in'; for (let n = 0; n < 8; n++) c.drawImage(base, retrait * Math.cos(n * Math.PI / 4), retrait * Math.sin(n * Math.PI / 4)); c.globalCompositeOperation = 'source-over'; }
+      const d = c.getImageData(0, 0, W, H); for (let i = 3; i < d.data.length; i += 4) d.data[i] = Math.min(255, d.data[i] * (retrait > 0 ? 1.7 : 1.2));   // encre franche
       c.putImageData(d, 0, 0);
       noeud.setAttribute('href', res.toDataURL('image/png'));
     };
