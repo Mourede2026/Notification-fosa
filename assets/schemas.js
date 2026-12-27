@@ -41,6 +41,7 @@ const FicheSchemas = (function () {
   const residenceGen = () => {
     const s = residence(), ici = { k: 'pays', pas: PAYS_ETR }, ailleurs = { k: 'pays', in: PAYS_ETR };
     s.champs = s.champs.map(c => c.k === 'pays' ? sel('pays', 'Pays de résidence', ['Bénin'].concat(PAYS_ETR), { r: true, v: 'Bénin' }) : ['depResidence', 'comResidence', 'arrondissement'].indexOf(c.k) !== -1 ? Object.assign(c, { si: ici }) : c.k === 'village' ? Object.assign(c, { l: 'Village / quartier' }) : c);
+    s.champs.forEach(c => { if (c.k === 'adresse') c.l = 'Adresse — vide : M/nom de famille'; });
     s.champs.splice(1, 0, txt('paysAutre', 'Nom du pays', { r: true, si: { k: 'pays', eq: 'Autre pays' } }), txt('regionEtr', 'Région / département (pays de résidence)', { r: true, si: ailleurs }), txt('communeEtr', 'Commune / district (pays de résidence)', { r: true, si: ailleurs }), txt('arrEtr', 'Arrondissement / localité (pays de résidence)', { si: ailleurs }));
     return s;
   };
@@ -115,6 +116,8 @@ const FicheSchemas = (function () {
         txt('labAutres', 'Autres résultats', { w: 2 }), dat('labReceptionZS', 'Date de réception des résultats à la ZS'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')
       ], { repli: true, si: on('maladie', 'Méningite') })
     ].concat([notificateur()]),
+    // Adresse laissée vide : « M/ » suivi du nom de famille du patient, comme sur les autres fiches
+    completer: d => { if (!d.adresse && d.nom) d.adresse = 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase(); },
     meta: d => base(d, { maladie: d.maladie === 'Autre' ? (d.maladieAutre || '') : (LIGNE_GEN[d.maladie] || d.maladie || ''), deces: d.evolution === 'Décédé', statut: confirme(d.classification) ? 'Confirmé' : 'Suspect' })
   };
 

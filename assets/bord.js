@@ -629,6 +629,9 @@ const Bord = (function () {
   }
 
   // ------------------------------------------------------------ Archives
+  // Seul endroit d'où une fiche de notification s'imprime
+  const boutonImprimer = f => U.h('button.btn.petit', { type: 'button', onclick: () => window.ouvrirPapier(f.ID, true) }, 'Aperçu / imprimer');
+
   async function archives(zone) {
     const portee = U.Session.get().user.Portee;
     if (role() === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) return archivesZones(zone);
@@ -644,7 +647,7 @@ const Bord = (function () {
     }
     function lienRapport(x) { return '#/rapport/' + x.Annee + '/' + x.Semaine + '/' + (r0 === 'ADMIN' ? x.FSId : '_') + '/' + (x.ServiceId || ''); }
     const ligneRapport = x => h('div.ligne-archive', h('span', (x.ServiceNom ? 'Service ' + x.ServiceNom : 'Rapport du centre') + ' — ', x.Statut === 'Validé' ? h('span.badge.vert', 'Validé le ' + Rapport.dateHeure(x.DateValidation)) : h('span.badge.ocre', 'Brouillon')), h('a.btn.sec.petit', { href: lienRapport(x) }, 'Ouvrir / imprimer'));
-    const ligneFiche = f => h('div.ligne-archive', h('span', h('b', (FicheSchemas.SCHEMAS[f.Type] || {}).court || f.Type), ' · ', f.Maladie || '', f.Patient ? ' · ' + f.Patient : '', ' · ' + U.fmtDate(f.DateNotification), f.NumEpid ? h('span.badge.bleu', 'EPID ' + f.NumEpid) : null, f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null), h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir'));
+    const ligneFiche = f => h('div.ligne-archive', h('span', h('b', (FicheSchemas.SCHEMAS[f.Type] || {}).court || f.Type), ' · ', f.Maladie || '', f.Patient ? ' · ' + f.Patient : '', ' · ' + U.fmtDate(f.DateNotification), f.NumEpid ? h('span.badge.bleu', 'EPID ' + f.NumEpid) : null, f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null), h('span', boutonImprimer(f), ' ', h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, 'Ouvrir')));
 
     function section(titreSec, items, cleDossier, ligne, vide) {
       const contenu = !items.length ? h('p.muet', vide) : cleDossier
@@ -692,14 +695,22 @@ const Bord = (function () {
     async function charger() {
       const an = annee;
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Chargement…'));
-      let r;
-      try { r = await U.appel('archivesZones', { annee: an }); } catch (e) { if (an === annee) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); } return; }
+      let r, lf;
+      try { [r, lf] = await Promise.all([U.appel('archivesZones', { annee: an }), U.appel('listFiches', { annee: an, limite: 5000 })]); } catch (e) { if (an === annee) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); } return; }
       if (an !== annee) return;   // une autre année a été choisie entre-temps
       corps.innerHTML = '';
-      if (!r.zones || !r.zones.length) return corps.appendChild(h('div.carte.vide', 'Aucun rapport validé en ' + an + '.'));
+      // Fiches : toutes celles de la zone pour la zone sanitaire ; ses propres notifications pour la commune et le département
+      const parFs = {};
+      lf.fiches.forEach(f => { (parFs[f.FSId] = parFs[f.FSId] || []).push(f); });
+      const dossiersFiches = Object.values(parFs).sort((a, b) => a[0].FSNom.localeCompare(b[0].FSNom)).map(l => h('details.dossier', h('summary', '📁 ' + l[0].FSNom, h('span.badge', String(l.length))),
+        h('div.contenu-dossier', l.map(f => h('div.ligne-archive', h('span', h('b', (FicheSchemas.SCHEMAS[f.Type] || {}).court || f.Type), ' · S' + f.Semaine, f.Patient ? ' · ' + f.Patient : '', ' · ' + U.fmtDate(f.DateNotification)), boutonImprimer(f))))));
+      const blocFiches = h('div.carte', h('h2', 'Fiches de notification'), lf.total > lf.fiches.length ? h('div.alerte', 'Seules les ' + lf.fiches.length + ' fiches les plus récentes sont affichées (sur ' + lf.total + ').') : null,
+        dossiersFiches.length ? dossiersFiches : h('p.muet', 'Aucune fiche en ' + an + '.'));
+      if (!r.zones || !r.zones.length) return corps.append(h('div.carte.vide', 'Aucun rapport validé en ' + an + '.'), blocFiches);
       corps.appendChild(h('div.carte', r.zones.map(z => h('details.dossier', { open: r.zones.length === 1 }, h('summary', '📁 Zone sanitaire ' + z.nom, h('span.badge', z.semaines.length + ' semaine(s)')), h('div.contenu-dossier', z.semaines.map(w => semaine(z, w)))))));
+      corps.appendChild(blocFiches);
     }
-    zone.append(h('div.titre-page', h('div', h('h1', 'Archives'), h('p', 'Rapports validés, par zone sanitaire puis par semaine épidémiologique. La plus récente en premier.')),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Archives'), h('p', 'Rapports validés, par zone sanitaire puis par semaine ; fiches de notification par formation sanitaire. La plus récente en premier.')),
       choixAnnee(annee, a => { annee = a; charger(); })), corps);
     await charger();
   }

@@ -39,7 +39,7 @@ const Controle = (function () {
   }
 
   // 1re étape : date du décès, d'où le type de notification
-  function choisirType(d, meta, avant) {
+  function choisirType(d, meta, avant, declaration) {
     return new Promise(res => {
       const f = fenetre('Cas décédé : notification de décès', '.voile-deces');
       const date = h('input', { type: 'date', max: U.today(), value: (avant && avant.data.dateDeces) || d.dateDeces || '' });
@@ -66,7 +66,7 @@ const Controle = (function () {
       date.onchange = () => { nouveauNe = ''; enceinte = ''; maj(true); };
       f.corps.append(h('div.champ', h('label', 'Date du décès'), date), zone);
       suite.onclick = () => { f.fermer(); res({ type, dateDeces: date.value }); };
-      f.pied.append(h('button.btn.sec', { type: 'button', onclick: () => { f.fermer(); res(null); } }, 'Revenir à la fiche du cas'), suite);
+      f.pied.append(h('button.btn.sec', { type: 'button', onclick: () => { f.fermer(); res(null); } }, declaration ? 'Annuler' : 'Revenir à la fiche du cas'), suite);
       maj(true);
     });
   }
@@ -118,7 +118,7 @@ const Controle = (function () {
       f.corps.append(h('p', 'Les informations de la fiche du cas sont déjà reprises. Complétez ce qui manque, dont la cause du décès.'), voir, erreurs, moteur.el);
       moteur.el.addEventListener('change', sections);
       setTimeout(sections);
-      f.pied.append(h('button.btn.sec', { type: 'button', onclick: () => { f.fermer(); res(null); } }, 'Revenir à la fiche du cas'),
+      f.pied.append(h('button.btn.sec', { type: 'button', onclick: () => { f.fermer(); res(null); } }, ctx.declaration ? 'Annuler' : 'Revenir à la fiche du cas'),
         h('button.btn', { type: 'button', onclick: () => {
           const v = moteur.valider();
           if (v.manque.length) {
@@ -128,14 +128,14 @@ const Controle = (function () {
             return moteur.allerAuPremierEnDefaut();
           }
           f.fermer(); res(v.donnees);
-        } }, 'Enregistrer les deux fiches'));
+        } }, ctx.declaration ? 'Enregistrer le décès' : 'Enregistrer les deux fiches'));
     });
   }
 
   // Renvoie { type, data, meta, clientId } ou null si la personne revient à la fiche du cas
   async function notifierDeces(schema, d, meta, ctx, avant, modification) {
     for (;;) {
-      const choix = await choisirType(d, meta, avant);
+      const choix = await choisirType(d, meta, avant, ctx.declaration);
       if (!choix) return null;
       const s = FS.SCHEMAS[choix.type];
       const depart = preremplir(s, d, meta, ctx, choix.dateDeces, modification);

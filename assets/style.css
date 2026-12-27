@@ -603,3 +603,6 @@ td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c000
 .voile.voile-deces { z-index: 60; place-items: start center; }
 .voile-deces .modale { max-width: 900px; }
 .voile-deces .formulaire:not(.tout-voir) .repris { display: none; }
+
+/* Aperçu sans impression (hors Archives) : non imprimé, même par le menu du navigateur */
+@media print { .voile-papier { display: none !important; } }

@@ -399,6 +399,22 @@ const Admin = (function () {
               h('button.btn.danger.petit', { onclick: async () => { if (await U.confirmer('Supprimer définitivement le compte de ' + u.Prenom + ' ' + u.Nom + ' ?', 'Supprimer', true)) { try { await U.appel('deleteUser', { id: u.ID }); comptes(zone, opt); } catch (e) { U.toast(e.message, true); } } } }, 'Supprimer')])))))) : h('div.carte.vide', 'Aucun compte.'));
   }
 
+  // ------------------------------------------------------------------ Comptes des agents : désactiver / réactiver
+  async function agents(zone) {
+    const { agents: liste } = await U.appel('listAgents', {});
+    const changer = async (u, actif) => {
+      const nom = (u.Prenom + ' ' + u.Nom).trim();
+      if (!actif && !await U.confirmer('Désactiver le compte de ' + nom + ' ? Il ne pourra plus se connecter ni envoyer de fiche. Ses fiches déjà envoyées sont conservées.', 'Désactiver', true)) return;
+      try { await U.envoyer('setAgentActif', { id: u.ID, actif }); U.toast(actif ? 'Compte réactivé.' : 'Compte désactivé.'); await agents(zone); } catch (e) { U.toast(e.message, true); }
+    };
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Comptes des agents'), h('p', 'Désactivez le compte d’un agent qui n’est plus à son poste. Vous pouvez le réactiver.'))),
+      liste.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Rôle', 'Formation sanitaire', 'Service ou unité', 'État', ''].map(t => h('th', t)))),
+        h('tbody', liste.sort((a, b) => a.FSNom.localeCompare(b.FSNom) || String(a.Nom).localeCompare(String(b.Nom))).map(u => h('tr', h('td', h('b', (u.Prenom + ' ' + u.Nom).trim())), h('td', String(u.Telephone)), h('td', u.Responsable ? 'Surveillant / chef de service' : 'Agent'), h('td', u.FSNom), h('td', u.ServiceNom || 'Tout le centre'),
+          h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', 'Désactivé')),
+          h('td.droite', h('button.btn.sec.petit', { type: 'button', onclick: () => changer(u, u.Actif !== 'Oui') }, u.Actif === 'Oui' ? 'Désactiver' : 'Réactiver'))))))) : h('div.carte.vide', 'Aucun compte d’agent.'));
+  }
+
   // ------------------------------------------------------------------ Synthèse
   async function synthese(zone) {
     const ses = U.Session.get(), admin = ses.user.Role === 'ADMIN';
@@ -449,5 +465,5 @@ const Admin = (function () {
     charger();
   }
 
-  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, synthese, selecteurSemaine, filtres };
+  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, agents, synthese, selecteurSemaine, filtres };
 })();

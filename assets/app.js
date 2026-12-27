@@ -51,6 +51,7 @@
     synthese: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
     fs: '<path d="M4 21V5l8-2 8 2v16M2 21h20M12 8v6M9 11h6"/>',
     zones: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    agents: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M17 8h5"/>',
     comptes: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'
   };
   const icone = href => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[href.replace('#/', '')] || '') + '</svg>';
@@ -170,7 +171,7 @@
   // ---------------------------------------------------------------- Structure
   function structure() {
     if (session.user.Role === 'ECRAN') return;
-    let nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR : NAV_FOCAL;
+    let nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/archives', 'Archives'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR.concat([['#/agents', 'Comptes des agents']]) : NAV_FOCAL;
     if (!labo() && !collecteur()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/analyse', 'Analyse des données']); }
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle() : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
@@ -228,7 +229,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => [['#/notifier', 'Notifier un cas']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
+  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']], zs() ? [] : [['#/fiches', 'Mes notifications']]));
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -348,7 +349,7 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche'], dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
       else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
       else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
@@ -377,6 +378,7 @@
       else if (page === 'courbes') { pret(); await Bord.courbes(zone); }
       else if (page === 'investigations' && admin) { pret(); await Investigation.liste(zone); }
       else if (page === 'investigation' && admin) { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
+      else if (page === 'agents' && (coord() || (session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP'))) { pret(); await Admin.agents(zone); }
       else if (page === 'equipe' && session.user.Role === 'FOCAL') { pret(); await Admin.equipe(zone); }
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2], p[3], p[4]); }
@@ -385,7 +387,7 @@
       else if (page === 'compte') { pret(); compte(zone); }
       else { redirige = true; location.hash = '#/' + defaut; }
       if (!redirige) montrer();
-      alerteDemandes(); alerteInvestigations();
+      alerteDemandes(); alerteInvestigations(); alertePourCompte();
     } catch (e) { if (moi !== numRoute) return; affichee = true; contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
   }
 
@@ -490,7 +492,7 @@
   }
 
   // ---------------------------------------------------------------- Point focal et niveaux supérieurs : structure concernée
-  const peutChoisirCible = () => session.user.Role === 'FOCAL' && (coord() || !session.user.Portee);
+  const peutChoisirCible = () => session.user.Role === 'FOCAL' ? coord() || !session.user.Portee : session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP' && !session.user.ServiceId;
   async function choixCible(zone, type) {
     const schema = FS.SCHEMAS[type];
     zone.append(h('div.titre-page', h('div', h('h1', 'Pour quelle structure ?'), h('p', schema.court + ' : le cas sera compté dans le rapport de la formation sanitaire et du service choisis.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
@@ -498,19 +500,20 @@
     if (!liste.length) { zone.append(h('div.alerte.rouge', 'Aucune formation sanitaire active dans votre ressort.')); return; }
     const sel = (lib, el) => h('div.champ', h('label', lib), el);
     const options = (el, l) => el.replaceChildren(h('option', { value: '' }, '— Choisir —'), ...l.map(([v, t]) => h('option', { value: v }, t)));
-    const zs_ = h('select', { 'aria-label': 'Zone sanitaire' }), centre = h('select', { 'aria-label': 'Formation sanitaire' }), service = h('select', { 'aria-label': 'Service' });
-    const champZone = sel('Zone sanitaire concernée', zs_), champService = sel('Service concerné', service);
+    const zs_ = h('select', { 'aria-label': 'Zone sanitaire' }), centre = h('select', { 'aria-label': 'Formation sanitaire' }), service = h('select', { 'aria-label': 'Service ou unité' });
+    const champZone = sel('Zone sanitaire concernée', zs_), champService = sel('Service ou unité concerné(e)', service);
     const choisie = () => liste.find(x => x.fs.ID === centre.value);
-    const centres = () => { options(centre, liste.filter(x => !dep() || x.fs.ZoneSanitaire === zs_.value).sort((a, b) => a.fs.Nom.localeCompare(b.fs.Nom)).map(x => [x.fs.ID, x.fs.Nom + ' (' + x.fs.Commune + ')'])); services(); };
+    const centres = () => { options(centre, liste.filter(x => x.fs.ZoneSanitaire === zs_.value).sort((a, b) => a.fs.Nom.localeCompare(b.fs.Nom)).map(x => [x.fs.ID, x.fs.Nom + ' (' + x.fs.Commune + ')'])); services(); };
     const services = () => { const c = choisie(); champService.hidden = !c || !c.services.length; options(service, c ? c.services.map(s => [s.ID, s.Nom]) : []); };
-    champZone.hidden = !dep();
-    options(zs_, Array.from(new Set(liste.map(x => x.fs.ZoneSanitaire))).sort().map(z => [z, z]));
+    const zones = Array.from(new Set(liste.map(x => x.fs.ZoneSanitaire))).sort();
+    options(zs_, zones.map(z => [z, z]));
+    if (zones.length === 1) zs_.value = zones[0];
     zs_.onchange = centres; centre.onchange = services; centres();
     if (liste.length === 1) { centre.value = liste[0].fs.ID; services(); }
     zone.append(h('div.carte', h('div.grille', champZone, sel('Formation sanitaire concernée', centre), champService), h('button.btn', { onclick: () => {
       const c = choisie();
       if (!c) return U.toast('Choisissez la formation sanitaire.', true);
-      if (c.services.length && !service.value) return U.toast('Choisissez le service concerné.', true);
+      if (c.services.length && !service.value) return U.toast('Choisissez le service ou l’unité concerné(e).', true);
       location.hash = '#/fiche/new/' + type + '/' + c.fs.ID + '/' + (service.value || '_');
     } }, 'Continuer')));
   }
@@ -585,7 +588,7 @@
       c.querySelectorAll('input,select').forEach(e => e.disabled = true); c.querySelectorAll('.req').forEach(e => e.remove());
       if (!i) c.appendChild(h('p.note', 'Tests et envoi des échantillons : renseignés par le laboratoire.'));
     });
-    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, saisies(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, saisies(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
+    zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, saisies(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
       h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '') + (fsCtx.Type ? ' · ' + fsCtx.Type + (fsCtx.Secteur ? ', secteur ' + fsCtx.Secteur.toLowerCase() : '') : '')),
       local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
@@ -603,23 +606,24 @@
     const c = Object.assign(ctxPapier(ctx, vierge ? null : info), { vierge: !!vierge });
     if (!FichePapier.imprimer(schema.id, vierge ? {} : donnees, c)) Impression.imprimer(schema, donnees, ctx);
   }
-  function apercuPapier(schema, donnees, ctx, info) {
+  function apercuPapier(schema, donnees, ctx, info, imprimable) {   // imprimable : ouvert depuis les Archives
     const c = ctxPapier(ctx, info), page = FichePapier.document_(schema.id, donnees, c);
     if (!page) return U.toast('Aperçu papier indisponible pour cette fiche.', true);
     const fond = h('div.voile-papier', { onclick: e => { if (e.target === fond) fond.remove(); } },
       h('div.boite-papier', h('div.barre-papier', h('b', 'Fiche ' + schema.code + ' — aperçu tel qu’imprimé'),
-        h('div.barre', h('button.btn', { onclick: () => imprimerFiche(schema, donnees, ctx, info, false) }, 'Imprimer'), h('button.btn.sec', { onclick: () => fond.remove() }, 'Fermer'))), Audit.reference(info, donnees), h('div.feuilles-papier', page)));
+        h('div.barre', imprimable ? h('button.btn', { onclick: () => imprimerFiche(schema, donnees, ctx, info, false) }, 'Imprimer') : null, h('button.btn.sec', { onclick: () => fond.remove() }, 'Fermer'))), Audit.reference(info, donnees), h('div.feuilles-papier', page)));
     document.body.appendChild(fond); FichePapier.ajuster(page);
   }
-  // Ouvre une fiche enregistrée directement en aperçu papier (archives, consultation)
-  window.ouvrirPapier = id => ouvrirPapier(id);
-  async function ouvrirPapier(id) {
+  // Ouvre une fiche enregistrée en aperçu papier ; l'impression n'est proposée que depuis les Archives
+  window.ouvrirPapier = (id, imprimable) => ouvrirPapier(id, imprimable);
+  async function ouvrirPapier(id, imprimable) {
     try {
-      const r = await U.appel('getFiche', { id }), info = r.fiche, schema = FS.SCHEMAS[info.Type];
+      // Pour imprimer, la fiche est relue sur le serveur : un résultat du laboratoire déjà saisi y figure forcément
+      const r = await (imprimable ? U.envoyer : U.appel)('getFiche', { id }), info = r.fiche, schema = FS.SCHEMAS[info.Type];
       const fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: info.FSType || (session.fs && session.fs.ID === info.FSId ? session.fs.Type : ''), Secteur: info.FSSecteur || (session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : ''), ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement };
       const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
-      if (!FichePapier.dispo(schema.id)) { location.hash = '#/fiche/' + id; return; }
-      apercuPapier(schema, r.data, ctx, info);
+      if (!FichePapier.dispo(schema.id)) { if (imprimable) imprimerFiche(schema, r.data, ctx, info, false); else location.hash = '#/fiche/' + id; return; }
+      apercuPapier(schema, r.data, ctx, info, imprimable);
     } catch (e) { U.toast(e.message, true); }
   }
 
@@ -637,17 +641,51 @@
   // ---------------------------------------------------------------- Liste des fiches
   const nomNet = t => String(t || '').replace(/\s+/g, ' ').trim();
   const estMienne = f => f.CreeParId ? f.CreeParId === session.user.ID : nomNet(f.CreePar).toLowerCase() === nomNet((session.user.Prenom || '') + ' ' + (session.user.Nom || '')).toLowerCase();
+  // Agent de garde : bascule « Décédé » sur les cas notifiés par d'autres
+  const AVEC_DECES = ['maladie', 'fhv', 'mpox', 'rage', 'tetanos_neonatal', 'pfa', 'mapi'];
+  async function retirerDeces(f) {
+    if (!await U.confirmer('Confirmer que ce n’est pas un décès (' + (f.Patient || f.ID) + ') ? La notification de décès sera retirée de la plateforme.', 'Retirer le décès', true)) return false;
+    try { await U.envoyer('annulerDeces', { id: f.ID }); } catch (e) { U.toast(e.message, true); return false; }
+    U.toast('Décès retiré.'); route(); return true;
+  }
+  function basculeDeces(f) {
+    if (AVEC_DECES.indexOf(f.Type) === -1 || (estMienne(f) && f.Deces !== 'Oui')) return null;
+    const c = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Décédé : ' + (f.Patient || f.ID), checked: f.Deces === 'Oui', disabled: f.Deces === 'Oui' && !f.PeutRetirerDeces, onchange: async () => {
+      c.disabled = true;
+      if (!c.checked) { if (!await retirerDeces(f)) { c.checked = true; c.disabled = false; } return; }
+      let fait = false;
+      try { fait = await declarerDeces(f.ID); } catch (e) { U.toast(e.message, true); }
+      if (fait) { U.toast('Notification de décès enregistrée.'); route(); } else { c.checked = false; c.disabled = false; }
+    } });
+    return h('label.bascule', h('span', 'Non'), c, h('i'), h('span', 'Oui'));
+  }
+  async function declarerDeces(id) {
+    const r = await U.envoyer('getFiche', { id }), info = r.fiche, schema = FS.SCHEMAS[info.Type];
+    const meta = FS.meta(schema.id, r.data), ctx = { user: session.user, fs: session.fs || {}, pfaCases: [], declaration: true };
+    const d = await Controle.notifierDeces(schema, r.data, meta, ctx, null, true);
+    if (!d) return false;
+    const envoi = { id, type: d.type, data: d.data, meta: d.meta, clientId: d.clientId };
+    let rep = await U.envoyer('declarerDeces', envoi);
+    if (rep.doublons) {
+      const est = await Controle.doublon(rep.doublons, true);
+      if (est === null) return false;
+      if (est) envoi.decesExistant = rep.doublons[0].id; else envoi.confirme = true;
+      rep = await U.envoyer('declarerDeces', envoi);
+    }
+    return true;
+  }
   function tableauFiches(fiches, avecFS, onSupprimer, lectureSeule) {
     if (!fiches.length) return h('div.vide', 'Aucune fiche.');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
-    const avecSv = fiches.some(f => f.ServiceNom);
-    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État', 'Notifié par'].concat(avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
+    const avecSv = fiches.some(f => f.ServiceNom), avecDc = collecteur() && !lectureSeule;
+    return h('div.defil', h('table.liste', h('thead', h('tr', ['Semaine', 'Date', 'Fiche', 'Maladie / événement', 'N° EPID', 'Patient', 'Sexe', 'Âge', 'État'].concat(avecDc ? ['Décédé'] : [], ['Notifié par'], avecFS ? ['Formation sanitaire'] : [], avecSv ? ['Service'] : [], ['']).map(t => h('th', t)))),
       h('tbody', fiches.map(f => h('tr', h('td', 'S' + f.Semaine), h('td', U.fmtDate(f.DateNotification)), h('td', nomType(f.Type)), h('td', f.Maladie || (f.DecesType ? 'Décès' : '—'), f.LaboRecu ? [' ', h('span.badge.vert', 'Résultats labo')] : null), h('td', f.NumEpid || '—'), h('td', f.Patient || '—'), h('td', f.Sexe || '—'),
         h('td', f.AgeAns === '' ? '—' : (Number(f.AgeAns) < 1 ? Math.round(Number(f.AgeAns) * 12) + ' mois' : Math.floor(Number(f.AgeAns)) + ' ans')),
         h('td', f.Statut === 'Confirmé' ? h('span.badge.bleu', 'Confirmé') : f.Statut === 'Exclu' ? h('span.badge', 'Exclu') : h('span.badge.ocre', 'Suspect'), ' ', f.Deces === 'Oui' ? h('span.badge.rouge', 'Décès') : null),
+        avecDc ? h('td', basculeDeces(f)) : null,
         h('td', f.CreePar || '—', f.PourCompte ? h('div.petit.muet', f.PourCompte.niveau + (coord() || estMienne(f) ? ' — pour ' + f.FSNom : ' — pour votre structure')) : null),
         avecFS ? h('td', f.FSNom + ' (' + f.Commune + ')') : null, avecSv ? h('td', f.ServiceNom || '—') : null,
-        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, collecteur() && !estMienne(f) ? 'Consulter' : 'Ouvrir'), onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
+        h('td.droite', FichePapier.dispo(f.Type) ? h('button.btn.sec.petit', { title: 'Voir la fiche comme sur le papier', onclick: () => ouvrirPapier(f.ID) }, 'Papier') : null, ' ', lectureSeule ? null : h('a.btn.sec.petit', { href: '#/fiche/' + f.ID }, collecteur() && !estMienne(f) ? 'Consulter' : 'Ouvrir'), f.PeutRetirerDeces && !lectureSeule && !(avecDc && AVEC_DECES.indexOf(f.Type) !== -1) ? [' ', h('button.btn.sec.petit', { type: 'button', onclick: () => retirerDeces(f) }, 'Pas un décès')] : null, onSupprimer ? [' ', h('button.btn.danger.petit', { onclick: () => onSupprimer(f) }, 'Supprimer')] : null))))));
   }
 
   // Cas de la semaine notifiés par quelqu'un d'autre pour ma structure : signalés aux responsables des rapports
@@ -657,9 +695,32 @@
       h('ul', l.map(f => h('li', (f.Patient || f.Maladie || f.ID) + ' — notifié par ' + f.PourCompte.par + ' (' + f.PourCompte.niveau + ')' + (f.ServiceNom ? ', service ' + f.ServiceNom : ''))))) : null;
   }
 
+  // Unité concernée : avis dès qu'un autre compte notifie un cas pour elle. Simple information, sans acceptation ni refus.
+  async function alertePourCompte() {
+    if (!session || ['FOCAL', 'ACTEUR'].indexOf(session.user.Role) === -1 || coord() || labo()) return;
+    const cur = U.semaineEpi(U.today()), cle = 'notif_pour_compte_vus:' + session.user.ID;
+    let l = [], vus = [];
+    try {
+      for (const annee of cur.semaine <= 2 ? [cur.annee, cur.annee - 1] : [cur.annee]) l = l.concat((await U.appel('listFiches', { annee })).fiches);
+    } catch (e) { return; }
+    try { vus = JSON.parse(localStorage.getItem(cle)) || []; } catch (e) { /* première fois */ }
+    const contenu = document.getElementById('contenu'); if (!contenu) return;
+    const ancien = document.getElementById('avis-pour-compte'); if (ancien) ancien.remove();
+    const depuis = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+    const neufs = l.filter(f => f.PourCompte && !estMienne(f) && String(f.DateSaisie).slice(0, 10) >= depuis && vus.indexOf(f.ID) === -1);
+    if (!neufs.length) return;
+    const boite = U.h('div.alerte', { id: 'avis-pour-compte', role: 'alert' }, U.h('b', neufs.length + ' nouveau(x) cas notifié(s) pour votre unité, déjà compté(s) dans votre rapport :'),
+      U.h('ul', neufs.map(f => U.h('li', (f.Patient || f.Maladie || f.ID) + ' — semaine S' + f.Semaine + ', par ' + f.PourCompte.par + ' (' + f.PourCompte.niveau + ')' + (f.ServiceNom ? ', ' + f.ServiceNom : '')))),
+      U.h('a.btn.sec.petit', { href: '#/fiches' }, 'Voir les notifications'), ' ',
+      U.h('button.btn.petit', { type: 'button', onclick: () => { try { localStorage.setItem(cle, JSON.stringify(vus.concat(neufs.map(f => f.ID)).slice(-1000))); } catch (e) { /* stockage indisponible */ } boite.remove(); } }, 'Vu'));
+    contenu.prepend(boite);
+  }
+  setInterval(() => { if (!document.hidden) alertePourCompte(); }, 60000);
+
   async function dossiers(zone) {
     const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: session.user.Role !== 'FOCAL', ouverts: {} });
     const rcse = zs(), focal = session.user.Role === 'FOCAL' && !coord();
+    if (collecteur()) Object.assign(e, { annee: cur.annee, semaine: cur.semaine });   // l'agent voit la semaine en cours
     const corps = h('div'), titre = h('h2'), onglets = h('div.barre'), semaines = h('div.barre');
     const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
     let numero = 0;
@@ -667,7 +728,7 @@
       const n = ++numero, enCours = e.annee === cur.annee && e.semaine === cur.semaine, b = U.bornes(e.annee, e.semaine);
       titre.textContent = 'Semaine ' + e.semaine + ' de ' + e.annee + (enCours ? ' (en cours)' : '');
       const aller = (lib, vers, off) => h('button.btn.sec', { type: 'button', disabled: off, onclick: () => { const w = vers(e.annee, e.semaine); e.annee = w.annee; e.semaine = w.semaine; charger(); } }, lib);
-      semaines.replaceChildren(aller('Semaine précédente', U.semainePrec, false), aller('Semaine suivante', U.semaineSuiv, enCours));
+      if (!collecteur()) semaines.replaceChildren(aller('Semaine précédente', U.semainePrec, false), aller('Semaine suivante', U.semaineSuiv, enCours));
       onglets.replaceChildren(...(coord() ? [] : [[true, 'Mes cas'], [false, focal ? 'Par service' : session.user.ServiceId ? 'Tout mon service' : 'Toute ma formation sanitaire']].map(([v, lib]) =>
         h('button.btn.petit' + (e.miens === v ? '' : '.sec'), { type: 'button', 'aria-pressed': String(e.miens === v), onclick: () => { e.miens = v; charger(); }, html: icone(v ? 'compte' : 'equipe') }, h('span', ' ' + lib)))));
       corps.replaceChildren(h('p.chargement', 'Chargement…'));

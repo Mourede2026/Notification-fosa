@@ -106,7 +106,7 @@ const FichePapier = (function () {
     if (d.aspectLcr === 'Autre' && d.aspectLcrAutre) d.aspectLcr = d.aspectLcrAutre;
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     // PFA : l'enquêteur est le notificateur, adresse = commune de notification
-    if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: d.pourCompte && d.pourCompte.niveau !== 'Point focal' ? d.pourCompte.niveau : (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
+    if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: d.pourCompte && ['Point focal', 'Responsable du centre de santé'].indexOf(d.pourCompte.niveau) === -1 ? d.pourCompte.niveau : (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
     // PFA : sur le papier, le contact s'écrit entre parenthèses après le nom du parent
     if (id === 'pfa' && d.parent && d.telParent) d.parent = d.parent + ' (' + d.telParent + ')';
     // Bas des fiches de décès : ce sont les informations du notificateur, avec sa structure

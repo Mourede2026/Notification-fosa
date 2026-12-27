@@ -80,7 +80,7 @@ const ACTIONS_CONNECTE = {
   premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, saveCachet: saveCachet_,
   listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
-  cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
+  listAgents: listAgents_, setAgentActif: setAgentActif_, declarerDeces: declarerDeces_, annulerDeces: annulerDeces_, cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
@@ -93,7 +93,7 @@ const ACTIONS_ADMIN = {
 
 // Pendant une simple lecture, chaque feuille n'est lue qu'une fois
 let MEMO = null;
-const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles'];
+const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents'];
 function route_(action, payload, token) {
   MEMO = null;
   migrer_();
@@ -131,6 +131,7 @@ function route_(action, payload, token) {
   if (actor.role === 'SPSMEH') {
     if (action === 'me') return ACTIONS_CONNECTE.me(actor, payload);
     if (action === 'spsmehListe') return spsmehListe_(actor, payload || {});
+    if (action === 'spsmehArchives') return spsmehArchives_(actor, payload || {});
     if (action === 'spsmehCompte') return spsmehCompte_(actor, payload);
     if (action === 'getFiche') {
       const dep = cleDep_(actor.fs.Departement), f = lire_(SH.FICHES).find(x => x.ID === payload.id);
@@ -147,6 +148,10 @@ function route_(action, payload, token) {
     if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
     if (portee === 'DEPARTEMENT' && action === 'spsmehReinit') return creerSPSMEH_(actor.fs.Departement, true);
     if (lecture.indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
+    // Désactivation d'un agent qui n'est plus à son poste
+    if (action === 'listAgents' || action === 'setAgentActif') return ACTIONS_CONNECTE[action](actor, payload);
+    // Retrait d'un décès par la personne qui l'a notifié
+    if (action === 'annulerDeces') { actor.terr = perimetre_(user); return ACTIONS_CONNECTE[action](actor, payload); }
     // Notification d'un cas pour le compte d'une formation sanitaire couverte
     if (action === 'cibles' || (action === 'saveFiche' && !payload.id)) return ACTIONS_CONNECTE[action](actor, payload);
     // Commune et département : relisent et corrigent seulement les cas qu'ils ont eux-mêmes notifiés
@@ -1210,6 +1215,32 @@ function setUserActif_(a, p) {
   });
 }
 
+// Comptes d'agents qu'un responsable peut désactiver (agent muté ou parti) :
+// point focal, commune, zone, département : les acteurs de leur ressort ; responsable de centre ou de service : ses agents
+function agentsGeres_(a) {
+  const resp = a.role === 'ACTEUR' && a.raw.Portee === 'RESP';
+  if (a.role !== 'FOCAL' && !resp) fail_('Action réservée aux responsables.');
+  const ids = resp ? [a.raw.FSId] : couvertes_(a.raw).map(f => f.ID);
+  const labos = lire_(SH.SERVICES).filter(s => estNomLabo_(s.Nom)).map(s => s.ID);
+  return lire_(SH.USERS).filter(u => u.Role === 'ACTEUR' && u.ID !== a.raw.ID && String(u.Actif) !== 'Attente' && ids.indexOf(u.FSId) !== -1 && labos.indexOf(u.ServiceId) === -1
+    && (!resp || (u.Portee !== 'RESP' && (!a.raw.ServiceId || u.ServiceId === a.raw.ServiceId))));
+}
+function listAgents_(a) {
+  const fsMap = {}, svMap = {};
+  lire_(SH.FS).forEach(f => { fsMap[f.ID] = f.Nom; });
+  lire_(SH.SERVICES).forEach(s => { svMap[s.ID] = s.Nom; });
+  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
+}
+function setAgentActif_(a, p) {
+  return avecVerrou_(() => {
+    const u = agentsGeres_(a).find(x => x.ID === p.id);
+    if (!u) fail_('Compte introuvable.');
+    u.Actif = p.actif ? 'Oui' : 'Non';
+    ecrireLigne_(SH.USERS, u, u._row);
+    return { ok: true };
+  });
+}
+
 function deleteUser_(a, p) {
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === p.id);
@@ -1286,13 +1317,15 @@ const estAgent_ = a => a.role === 'ACTEUR' && a.raw.Portee !== 'RESP';
 const niveauSup_ = a => a.role === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(a.raw.Portee) !== -1;
 const coordSansCorrection_ = a => niveauSup_(a) && a.raw.Portee !== 'ZONE';
 const servicesNotifiables_ = fsId => lire_(SH.SERVICES).filter(s => s.FSId === fsId && String(s.Actif) === 'Oui' && !estNomLabo_(s.Nom)).map(s => ({ ID: s.ID, Nom: s.Nom }));
+// Responsable d'un centre à plusieurs divisions : surveillant / chef de service sans service particulier
+const respCentre_ = a => a.role === 'ACTEUR' && a.raw.Portee === 'RESP' && !a.raw.ServiceId;
 function cibles_(a) {
-  if (a.role !== 'FOCAL') fail_('Action réservée au point focal et aux niveaux supérieurs.');
+  if (a.role !== 'FOCAL' && !respCentre_(a)) fail_('Action réservée au point focal et aux niveaux supérieurs.');
   return { ok: true, fs: couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ fs: publicFS_(f), services: servicesNotifiables_(f.ID) })) };
 }
 // Formation sanitaire et service choisis par le notificateur, contrôlés côté serveur
 function cibleNotification_(a, p) {
-  if (a.role !== 'FOCAL' || !p.cible) {
+  if ((a.role !== 'FOCAL' && !respCentre_(a)) || !p.cible) {
     if (niveauSup_(a)) fail_('Choisissez la formation sanitaire et le service concernés.');
     return null;
   }
@@ -1450,6 +1483,10 @@ function preparerFiche_(a, p, lien) {
       if (!p.id && Object.keys(data).every(k => k === 'labo' || JSON.stringify(data[k]) === JSON.stringify(recu[k]))) return verification ? null : { ok: true, id: existante.ID, annee: existante.Annee, semaine: existante.Semaine };
       fail_(MSG_CLOS);
     }
+    // Décès verrouillé : une modification ne peut l'effacer que si elle vient de la personne qui l'a notifié
+    const retrait = !!existante && existante.Deces === 'Oui' && meta.Deces === 'Non' && !!CHAMP_DECES[existante.Type];
+    const decesNotifie = retrait ? ficheDuDeces_(existante, lire_(SH.FICHES)) : null;
+    if (retrait && !peutRetirerDeces_(a, decesNotifie)) fail_('Ce cas est notifié décédé : seule la personne qui a notifié le décès peut le retirer.');
     // Doublon : seulement pour une nouvelle fiche, tant que la personne n'a pas confirmé que ce n'en est pas un
     if (verification) {
       if (existante || p.confirme === true) return null;
@@ -1464,13 +1501,15 @@ function preparerFiche_(a, p, lien) {
     if (p.type === 'fhv' && estHopital_(fs)) CHAMPS_LABO_FHV.forEach(k => { delete d2[k]; if (av[k] !== undefined) d2[k] = av[k]; });
     // Mention « notifié pour le compte de » : posée par le serveur à la création, puis conservée
     delete d2.pourCompte;
+    delete d2.decesDeclare; if (av.decesDeclare) d2.decesDeclare = av.decesDeclare;
     if (existante) { if (av.pourCompte) d2.pourCompte = av.pourCompte; }
-    else if (pourQui) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : 'Point focal' };
+    else if (pourQui) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : respCentre_(a) ? 'Responsable du centre de santé' : 'Point focal' };
     // Liens entre le cas et sa notification de décès, et trace du « ce n'est pas un doublon » : posés ici puis conservés
     delete d2.ficheDecesId; delete d2.ficheOrigineId; delete d2.doublonEcarte;
     const decesDeja = /^F-[0-9A-F]{8}$/.test(String(p.decesExistant || '')) ? p.decesExistant : '';
     const liens = { ficheDecesId: av.ficheDecesId || lien.ficheDecesId || decesDeja, ficheOrigineId: av.ficheOrigineId || lien.ficheOrigineId,
       doublonEcarte: av.doublonEcarte || (p.confirme === true ? 'Confirmé non-doublon par ' + (a.user.Prenom + ' ' + a.user.Nom).trim() + ' le ' + maintenant_() : '') };
+    if (retrait) { liens.ficheDecesId = ''; delete d2.decesDeclare; }
     Object.keys(liens).forEach(k => { if (liens[k]) d2[k] = liens[k]; });
     if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
     const ligne = Object.assign({
@@ -1489,8 +1528,87 @@ function preparerFiche_(a, p, lien) {
     // Tient à jour les rapports déjà soumis (parties automatiques)
     rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
     if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
+    if (retrait && TYPES_NOTIF_DECES.indexOf(decesNotifie.Type) !== -1) retirerDeces_(decesNotifie.ID);
     return { ok: true, id: id, annee: sem.annee, semaine: sem.semaine };
   };
+}
+
+// Un cas notifié par quelqu'un d'autre décède : la personne de garde remplit la notification de décès.
+// La fiche de décès est à son nom ; la fiche du cas garde son auteur et passe seulement à « décédé ».
+const CHAMP_DECES = { maladie: ['evolution', 'Décédé'], fhv: ['evolution', 'Décédé'], mpox: ['evolution', 'Décédé'], rage: ['evolution', 'Décédé'], tetanos_neonatal: ['decede', 'Oui'], pfa: ['resultatSuivi', 'Décès avant le suivi'], mapi: ['evolution', 'Décès'] };
+function declarerDeces_(a, p) {
+  if ((a.role !== 'ACTEUR' && a.role !== 'FOCAL') || niveauSup_(a)) fail_('Action réservée aux notificateurs de la formation sanitaire.');
+  const lireCas = () => {
+    const f = lire_(SH.FICHES).find(x => x.ID === p.id);
+    if (!f || !peutVoirFiche_(a, f)) fail_('Fiche du cas introuvable.');
+    if (!CHAMP_DECES[f.Type]) fail_('Cette fiche ne permet pas de déclarer un décès.');
+    return f;
+  };
+  lireCas();
+  const idDeces = txt_(p.clientId, 20), existant = /^F-[0-9A-F]{8}$/.test(String(p.decesExistant || '')) ? p.decesExistant : '';
+  if (!existant && (TYPES_NOTIF_DECES.indexOf(p.type) === -1 || !/^F-[0-9A-F]{8}$/.test(idDeces) || idDeces === p.id)) fail_('Notification de décès non valide.');
+  const deces = existant ? null : preparerFiche_(a, { type: p.type, data: p.data, meta: p.meta, clientId: idDeces, confirme: p.confirme }, { ficheOrigineId: p.id, parentId: p.id });
+  return avecVerrou_(() => {
+    let cas = lireCas();
+    const d = jsonSur_(cas.Donnees, {}) || {};
+    if (cas.Deces === 'Oui' || d.ficheDecesId) {
+      if (d.ficheDecesId === idDeces) return { ok: true, id: cas.ID };   // réponse perdue puis renvoi
+      fail_('Ce cas est déjà déclaré décédé.');
+    }
+    if (deces) { const x = deces(true, [cas.ID]); if (x) return x; deces(false); }
+    cas = lireCas();
+    const champ = CHAMP_DECES[cas.Type];
+    d[champ[0]] = champ[1];
+    d.ficheDecesId = existant || idDeces;
+    d.decesDeclare = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), le: maintenant_() };
+    Object.assign(cas, { Deces: 'Oui', Donnees: JSON.stringify(d), ModifiePar: d.decesDeclare.par, DateModification: d.decesDeclare.le });
+    ecrireLigne_(SH.FICHES, cas, cas._row);
+    ecrireFicheDetail_(cas.Type, cas.ID, Object.assign({ fsNom: cas.FSNom, commune: cas.Commune, annee: cas.Annee, semaine: cas.Semaine }, d), reperer_(cas._row).fichier);
+    rafraichirTout_(cas.FSId, Number(cas.Annee), Number(cas.Semaine), cas.ServiceId || '');
+    return { ok: true, id: cas.ID };
+  });
+}
+
+// Un décès notifié est verrouillé : seule la personne qui l'a notifié peut le retirer (l'administrateur garde la main).
+// Le notificateur du décès est l'auteur de la notification de décès liée ; à défaut, l'auteur de la fiche du cas.
+const donneesDe_ = f => jsonSur_(f.Donnees, {}) || {};
+function ficheDuDeces_(cas, fiches) {
+  const id = donneesDe_(cas).ficheDecesId;
+  return (id && fiches.find(f => f.ID === id)) || cas;
+}
+const peutRetirerDeces_ = (a, deces) => a.raw.Role === 'ADMIN' || (estAuteur_(a, deces) && modifiable_(a, deces.Annee, deces.Semaine));
+function remettreVivant_(cas) {
+  const d = donneesDe_(cas), champ = CHAMP_DECES[cas.Type];
+  if (champ) { if (cas.Type === 'tetanos_neonatal') d[champ[0]] = 'Non'; else if (cas.Type === 'pfa' || cas.Type === 'mapi') delete d[champ[0]]; else d[champ[0]] = 'Vivant'; }
+  if (cas.Type === 'mapi' && Array.isArray(d.gravite)) d.gravite = d.gravite.filter(x => x !== 'Décès');
+  delete d.ficheDecesId; delete d.decesDeclare;
+  Object.assign(cas, { Deces: 'Non', Donnees: JSON.stringify(d), DateModification: maintenant_() });
+  ecrireLigne_(SH.FICHES, cas, cas._row);
+  ecrireFicheDetail_(cas.Type, cas.ID, Object.assign({ fsNom: cas.FSNom, commune: cas.Commune, annee: cas.Annee, semaine: cas.Semaine }, d), reperer_(cas._row).fichier);
+  rafraichirTout_(cas.FSId, Number(cas.Annee), Number(cas.Semaine), cas.ServiceId || '');
+}
+// Retire une notification de décès de la plateforme ; les cas qui y étaient liés redeviennent vivants
+function retirerDeces_(id) {
+  lire_(SH.FICHES).filter(f => donneesDe_(f).ficheDecesId === id).forEach(remettreVivant_);
+  const f = lire_(SH.FICHES).find(x => x.ID === id);
+  if (!f) return;
+  supprimerLigne_(SH.FICHES, f._row);
+  supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
+  rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
+}
+function annulerDeces_(a, p) {
+  if (a.role !== 'ACTEUR' && a.role !== 'FOCAL') fail_('Action réservée à la personne qui a notifié le décès.');
+  return avecVerrou_(() => {
+    const fiches = lire_(SH.FICHES), f = fiches.find(x => x.ID === p.id);
+    const estNotifDeces = !!f && TYPES_NOTIF_DECES.indexOf(f.Type) !== -1;
+    if (!f) fail_('Fiche introuvable.');
+    if (!estNotifDeces && f.Deces !== 'Oui') return { ok: true };
+    const deces = estNotifDeces ? f : ficheDuDeces_(f, fiches);
+    if (!estAuteur_(a, deces)) fail_('Seule la personne qui a notifié ce décès peut le retirer.');
+    if (!modifiable_(a, deces.Annee, deces.Semaine)) fail_(MSG_CLOS);
+    if (TYPES_NOTIF_DECES.indexOf(deces.Type) !== -1) retirerDeces_(deces.ID); else remettreVivant_(f);
+    return { ok: true };
+  });
 }
 
 function deleteFiche_(a, p) {
@@ -1498,6 +1616,7 @@ function deleteFiche_(a, p) {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
     if (!f) fail_('Fiche introuvable.');
     if (!modifiable_(a, f.Annee, f.Semaine)) fail_(MSG_CLOS);
+    if (TYPES_NOTIF_DECES.indexOf(f.Type) !== -1) { retirerDeces_(f.ID); return { ok: true }; }
     supprimerLigne_(SH.FICHES, f._row);
     supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
     rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
@@ -1523,7 +1642,8 @@ function filtrerFS_(a, p, o) {
 
 function listFiches_(a, p) {
   const q = txt_(p.q, 60).toLowerCase();
-  let l = lire_(SH.FICHES).filter(f => filtrerFS_(a, p, f));
+  const toutes = lire_(SH.FICHES);
+  let l = toutes.filter(f => filtrerFS_(a, p, f));
   // Commune et département : leurs propres notifications (et les cas PFA d'un centre, pour rattacher un contact)
   if (coordSansCorrection_(a) && !(p.type === 'pfa' && p.fsId)) l = l.filter(f => estAuteur_(a, f));
   if (p.annee) l = l.filter(f => Number(f.Annee) === Number(p.annee));
@@ -1532,7 +1652,11 @@ function listFiches_(a, p) {
   if (q) l = l.filter(f => (f.Patient + ' ' + f.Maladie + ' ' + f.ID).toLowerCase().indexOf(q) !== -1);
   l.sort((x, y) => (String(y.DateNotification) + y.DateSaisie).localeCompare(String(x.DateNotification) + x.DateSaisie));
   const total = l.length;
-  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f)) };
+  return { ok: true, total: total, fiches: l.slice(0, Math.min(5000, Number(p.limite) || 600)).map(f => {
+    const o = p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f);
+    if (f.Deces === 'Oui' && a.raw.Role !== 'ADMIN') o.PeutRetirerDeces = peutRetirerDeces_(a, TYPES_NOTIF_DECES.indexOf(f.Type) !== -1 ? f : ficheDuDeces_(f, toutes));
+    return o;
+  }) };
 }
 
 // Style des cartes et courbes : réglé par l'administrateur, appliqué à tous
@@ -2472,6 +2596,14 @@ function spsmehListe_(a, p) {
     .filter(x => x.fiches.length).sort((x, y) => String(x.nom).localeCompare(String(y.nom))) }));
   const recents = toutes.sort((x, y) => String(x.DateSaisie).localeCompare(String(y.DateSaisie))).slice(-200).map(f => ({ id: f.ID, type: f.Type, fs: f.FSNom, zs: f.ZoneSanitaire, semaine: f.Semaine }));
   return { ok: true, departement: cleDep_(dep), courante: { annee: cur.annee, semaine: cur.semaine }, zones: zones, recents: recents };
+}
+// Archives SPSMEH : toutes les notifications de décès suivies du département pour une année
+function spsmehArchives_(a, p) {
+  const dep = cleDep_(a.fs.Departement), annee = Number(p.annee) || semaineEpi_(aujourdhui_()).annee;
+  const fiches = lire_(SH.FICHES).filter(f => suiviSPSMEH_(f) && cleDep_(f.Departement) === dep && Number(f.Annee) === annee)
+    .sort((x, y) => String(y.DateNotification).localeCompare(String(x.DateNotification)))
+    .map(f => ({ id: f.ID, type: f.Type, patient: f.Patient, date: f.DateNotification, semaine: Number(f.Semaine), fs: f.FSNom, zs: f.ZoneSanitaire }));
+  return { ok: true, departement: dep, annee: annee, fiches: fiches };
 }
 function spsmehCompte_(a, p) {
   if (!motDePasseOk_(a.raw, String(p.ancien || ''))) fail_('Mot de passe actuel incorrect.');

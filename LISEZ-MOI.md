@@ -277,3 +277,25 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Hors connexion, les doublons sont vérifiés à l'envoi : une fiche suspecte reste en attente jusqu'à la décision.
 - Supprimer un cas, ou le repasser à « Vivant », ne supprime pas sa notification de décès : l'administrateur la supprime à part.
 - Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Nouvelle version**, puis redéposer le site. Réglage du délai : `DOUBLON_JOURS`.
+
+## Version 159
+- **Impression des fiches de notification** : uniquement depuis les **Archives** (« Aperçu / imprimer »). La saisie et les listes permettent seulement de voir. La fiche vierge reste imprimable.
+- Département, zone sanitaire et commune : les Archives contiennent maintenant les fiches de notification.
+- **Fiche 1_BJ** : adresse laissée vide = « M/NOM DE FAMILLE ».
+- **Notification par la hiérarchie** : choix de la zone sanitaire, de la formation sanitaire puis du service ou de l'unité. L'unité reçoit un avis ; le cas entre directement dans ses notifications et son rapport.
+- Mise à jour : redéposer le site dans GitHub ; `Code.gs` ne change pas.
+
+## Version 160
+- **SPSMEH** : nouveau menu **Archives** (décès du département, par année, zone, formation et semaine, avec totaux et impression).
+- **Agent** : voit la semaine en cours ; bascule **Décédé Non / Oui** sur les cas notifiés par d'autres. La notification de décès est à son nom, le cas garde son auteur. Connexion requise.
+- **Fiche vierge** supprimée. À l'impression, la fiche est relue sur le serveur : les résultats du laboratoire déjà saisis y figurent.
+- **Responsable du centre de santé** : compte « Surveillant / chef de service » avec « Aucun : tout le centre » ; il choisit le service ou l'unité à chaque notification.
+- Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Modifier > Nouvelle version**, puis redéposer le site.
+
+## Version 161 : décès verrouillé
+- Un décès notifié ne peut être retiré que par la personne qui l'a notifié (bascule sur « Non » ou bouton « Pas un décès »), dans son délai de correction. La notification de décès quitte la plateforme et le cas redevient vivant. L'administrateur garde la suppression.
+- Mise à jour : coller le nouveau `Code.gs`, déployer une nouvelle version, puis redéposer le site.
+
+## Version 162 : désactiver un agent
+- Menu **Comptes des agents** (responsable de centre ou de service, commune, zone sanitaire, département) : désactiver ou réactiver. Le point focal le fait dans « Mon équipe ».
+- Mise à jour : coller le nouveau `Code.gs`, déployer une nouvelle version, puis redéposer le site.

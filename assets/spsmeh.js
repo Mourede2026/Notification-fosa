@@ -49,9 +49,26 @@ const Spsmeh = (function () {
       } }, 'Enregistrer')));
   }
 
+  async function archives(annee) {
+    const h = U.h, cur = U.semaineEpi(U.today()).annee, an = annee || cur;
+    const r = await U.appel('spsmehArchives', { annee: an });
+    const grouper = (l, k) => l.reduce((g, f) => { (g[f[k]] = g[f[k]] || []).push(f); return g; }, {});
+    const compter = l => Object.keys(TYPES).map(t => TYPES[t] + ' : ' + l.filter(f => f.type === t).length).join(' · ');
+    const dossier = (titre, l, contenu) => h('details.dossier', h('summary', '📁 ' + titre, h('span.badge', String(l.length))), h('div.contenu-dossier', contenu));
+    const ligne = f => h('div.ligne-archive', h('span', h('b', TYPES[f.type]), ' · ' + (f.patient || '—') + ' · ' + U.fmtDate(f.date)), h('button.btn.petit', { type: 'button', onclick: () => window.ouvrirPapier(f.id, true) }, 'Aperçu / imprimer'));
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Archives'), h('p', 'Notifications de décès du département ' + r.departement + ', par zone sanitaire, formation sanitaire et semaine.')),
+      h('select', { 'aria-label': 'Année', onchange: e => archives(+e.target.value).catch(x => U.toast(x.message, true)) }, [0, 1, 2].map(i => h('option', { value: cur - i, selected: cur - i === an }, String(cur - i))))),
+      h('p', h('b', 'Total ' + an + ' : ' + r.fiches.length), ' — ' + compter(r.fiches)),
+      r.fiches.length ? h('div.carte', Object.entries(grouper(r.fiches, 'zs')).sort().map(([zs, lz]) => dossier('Zone sanitaire ' + zs, lz, [h('p.petit.muet', compter(lz)),
+        ...Object.entries(grouper(lz, 'fs')).sort().map(([fs, lf]) => dossier(fs, lf, Object.entries(grouper(lf, 'semaine')).sort((x, y) => y[0] - x[0]).map(([s, l]) => h('div', h('h3', 'S' + s), l.map(ligne)))))])))
+        : h('div.carte.vide', 'Aucune notification de décès en ' + an + '.'));
+  }
+
   async function page(z, p) {
     zone = z; clearInterval(minuterie);
     if (p === 'compte') return compte();
+    if (p === 'archives') return archives();
     minuterie = setInterval(() => {
       if (!U.Session.get() || !document.body.contains(zone)) return clearInterval(minuterie);
       if (!document.querySelector('.voile-papier')) dessiner().catch(() => { /* hors connexion */ });
