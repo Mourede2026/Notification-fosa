@@ -80,7 +80,7 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
-      try { await U.appel('inscription', f); U.toast('Demande envoyée. ' + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
+      try { const r = await U.appel('inscription', f); U.toast((r.envoye ? 'Demande envoyée. Votre mot de passe provisoire est dans votre e-mail. ' : 'Demande envoyée, mais l’e-mail n’a pas pu partir : votre mot de passe vous sera renvoyé à la validation. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
@@ -104,10 +104,17 @@
   }
 
   function oublie() {
-    const champ = U.h('input', { type: 'text', autocomplete: 'email', style: 'width:100%' });
-    U.modale('Mot de passe oublié', U.h('div', U.h('p', 'Saisissez votre numéro de téléphone ou votre adresse e-mail.'), champ),
-      fermer => [U.h('button.btn.sec', { onclick: fermer }, 'Annuler'), U.h('button.btn', { onclick: async () => {
-        try { await U.appel('oubli', { identifiant: champ.value }); fermer(); U.toast('Si un compte correspond, un mot de passe provisoire vient d’être envoyé à son adresse e-mail.'); } catch (e) { U.toast(e.message, true); }
+    const tel = U.h('input', { type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '01XXXXXXXX', style: 'width:100%' });
+    const mail = U.h('input', { type: 'email', autocomplete: 'email', style: 'width:100%' });
+    U.modale('Mot de passe oublié', U.h('div', U.h('p', 'Saisissez le numéro de téléphone et l’adresse e-mail enregistrés sur votre compte. Les deux sont obligatoires.'),
+      U.h('div.champ', { style: 'margin-bottom:10px' }, U.h('label', 'Téléphone (10 chiffres, avec le 01)'), tel), U.h('div.champ', U.h('label', 'Adresse e-mail'), mail)),
+      fermer => [U.h('button.btn.sec', { onclick: fermer }, 'Annuler'), U.h('button.btn', { onclick: async e => {
+        if (!tel.value.trim() || !mail.value.trim()) return U.toast('Saisissez le numéro et l’e-mail.', true);
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          const r = await U.appel('oubli', { telephone: tel.value, email: mail.value }); fermer();
+          U.toast(r.provisoire ? 'Un mot de passe provisoire vient d’être envoyé à votre e-mail.' : 'Votre mot de passe vient d’être envoyé à votre e-mail.');
+        } catch (x) { b.disabled = false; U.toast(x.message, true); }
       } }, 'Envoyer')]);
   }
   const aCompleter = () => session.user.Role !== 'ECRAN' && (session.user.Provisoire === 'Oui' || session.user.Email === '');
@@ -407,7 +414,7 @@
         const r = recus[w.annee + '-' + w.semaine], bb = U.bornes(w.annee, w.semaine);
         return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
       }))))),
-      attenteAccueil,
+      attenteAccueil || '',
       h('div.carte', h('div.carte-tete', h('h2', 'Cas notifiés cette semaine'), h('a.btn.sec.petit', { href: '#/fiches' }, 'Toutes mes notifications')), tableauFiches(lf.fiches, false)));
   }
 

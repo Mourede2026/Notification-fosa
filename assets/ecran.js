@@ -156,7 +156,7 @@ const Ecran = (function () {
     const redessiner = () => { zone.innerHTML = ''; reglages(zone); };
     const admin = U.Session.get().user.Role === 'ADMIN';
     zone.append(h('h1', 'Affichage'), h('p', h('a.btn', { href: '#/boucle' }, 'Lancer l’affichage en boucle')),
-      !admin ? null : h('form.carte', { style: 'max-width:460px', onsubmit: async e => { e.preventDefault();
+      !admin ? '' : h('form.carte', { style: 'max-width:460px', onsubmit: async e => { e.preventDefault();
         try { await U.appel('saveUser', { role: 'ECRAN', nom: f.nom, telephone: f.tel, motDePasse: f.mdp }); U.toast('Compte d’affichage créé.'); e.target.reset(); } catch (x) { U.toast(x.message, true); } } },
         h('h2', 'Créer un compte d’affichage'), h('p.petit.muet', 'Lecture seule. Il se gère ensuite dans « Comptes ».'),
         champ('Nom du compte', 'nom'), champ('Téléphone (identifiant)', 'tel', 'tel'), champ('Mot de passe', 'mdp', 'password'), h('button.btn', { type: 'submit', style: 'margin-top:12px' }, 'Créer')),

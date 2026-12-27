@@ -26,7 +26,7 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 
 const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References' };
 const COLS = {
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
@@ -205,7 +205,7 @@ function feuille_(nom, entetes, fichier) {
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
 function migrer_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v13')) return;
+  if (cache.get('migre_v14')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
@@ -219,7 +219,7 @@ function migrer_() {
     sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
     sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
   });
-  cache.put('migre_v13', '1', 21600);
+  cache.put('migre_v14', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -467,7 +467,7 @@ function publicUser_(u) {
 
 function installer() {
   secret_();
-  CacheService.getScriptCache().remove('migre_v13');
+  CacheService.getScriptCache().remove('migre_v14');
   Object.keys(COLS).forEach(n => feuille_(n));
   migrer_();
   creerAdminSiVide_();
@@ -533,6 +533,14 @@ function login_(p) {
     fail_('Téléphone ou mot de passe incorrect.');
   }
   u = synchroniserCompte_(u, String(p.motDePasse));
+  // Mot de passe choisi avant cette version : sa copie chiffrée est créée à la connexion
+  if (!u.MotDePasse && u.Role !== 'SPSMEH' && String(u.Actif) === 'Oui' && !dechiffrer_(u)) {
+    const coffre = chiffrer_(String(p.motDePasse));
+    avecVerrou_(() => {
+      const frais = lire_(SH.USERS).find(x => x.ID === u.ID);
+      if (frais && frais.Hash === u.Hash) ecrireLigne_(SH.USERS, Object.assign({}, frais, { Coffre: coffre }), frais._row);
+    });
+  }
   if (String(u.Actif) === 'Attente') fail_('Votre inscription attend la validation du point focal ou de l\u2019administrateur.');
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
@@ -597,25 +605,52 @@ function premiereConnexion_(a, p) {
   if (centre && !centre.Cachet && !cachet && !collectif) fail_('Le cachet du centre est obligatoire.');
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID), sel = Utilities.getUuid();
-    const maj = Object.assign({}, u, { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: '', Provisoire: '', Email: email, Signature: signature, Secours: '', SecoursFin: '' }, cachet && !centre ? { Cachet: cachet } : {});
+    const maj = Object.assign({}, u, { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: '', Coffre: u.Role === 'SPSMEH' ? '' : chiffrer_(mdp), Provisoire: '', Email: email, Signature: signature, Secours: '', SecoursFin: '' }, cachet && !centre ? { Cachet: cachet } : {});
     ecrireLigne_(SH.USERS, maj, u._row);
     if (centre && !centre.Cachet && cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     confirmerChangement_(maj);
     return { ok: true, user: publicUser_(maj) };
   });
 }
+// Copie chiffrée du mot de passe personnel : illisible dans le Sheet, elle permet seulement de le renvoyer à son propriétaire.
+function masque_(iv, octets) {
+  let cle = [];
+  for (let i = 0; cle.length < octets.length; i++) cle = cle.concat(Utilities.computeHmacSha256Signature('coffre|' + iv + '|' + i, secret_()));
+  return octets.map((b, i) => b ^ cle[i]);
+}
+function chiffrer_(mdp) { const iv = Utilities.getUuid(); return iv + ':' + Utilities.base64EncodeWebSafe(masque_(iv, Utilities.newBlob(mdp).getBytes())); }
+// Renvoie '' si la copie manque ou ne correspond plus au mot de passe actuel
+function dechiffrer_(u) {
+  const c = String(u.Coffre || '').split(':');
+  if (c.length !== 2) return '';
+  try {
+    const mdp = Utilities.newBlob(masque_(c[0], Utilities.base64DecodeWebSafe(c[1]))).getDataAsString();
+    return hash_(u.Sel, mdp) === u.Hash ? mdp : '';
+  } catch (e) { return ''; }
+}
+// Mot de passe oublié : le numéro (avec le 01) ET l'e-mail doivent être ceux du même compte
 function oubli_(p) {
-  const saisi = txt_(p.identifiant, 120).toLowerCase(), tel = normTel_(saisi);
-  const cache = CacheService.getScriptCache(), cle = 'oubli_' + saisi, essais = Number(cache.get(cle) || 0);
-  if (saisi && essais < 3) {
-    cache.put(cle, String(essais + 1), 3600);
-    avecVerrou_(() => lire_(SH.USERS).filter(u => String(u.Actif) === 'Oui' && u.Email && (saisi.indexOf('@') > 0 ? String(u.Email).toLowerCase() === saisi : normTel_(u.Telephone) === tel)).slice(0, 5).forEach(u => {
-      const mdp = mdpProvisoire_(), sel = Utilities.getUuid();
-      ecrireLigne_(SH.USERS, Object.assign({}, u, { Secours: sel + ':' + hash_(sel, mdp), SecoursFin: String(Date.now() + 3600000) }), u._row);
-      courriel_(u.Email, 'mot de passe oublié', ['Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire (valable 1 heure) : ' + mdp, '', 'Si vous n\u2019avez rien demandé, ignorez ce message : votre mot de passe reste inchangé.']);
-    }));
+  const tel = String(p.telephone || '').replace(/[\s.\-()]/g, '').replace(/^(\+|00)?229(?=01)/, '');
+  if (!/^01\d{8}$/.test(tel)) fail_('Saisissez votre numéro à 10 chiffres, commençant par 01.');
+  const email = emailValide_(p.email);
+  const cache = CacheService.getScriptCache(), cle = 'oubli_' + tel, essais = Number(cache.get(cle) || 0);
+  if (essais >= 5) fail_('Trop de tentatives. Réessayez dans une heure.');
+  cache.put(cle, String(essais + 1), 3600);
+  const u = lire_(SH.USERS).find(x => (String(x.Actif) === 'Oui' || (String(x.Actif) === 'Attente' && String(x.MotDePasse || '') !== '')) && normTel_(x.Telephone) === tel && String(x.Email || '').trim().toLowerCase() === email);
+  if (!u) fail_('Ce numéro et cet e-mail ne correspondent pas à un même compte. Vérifiez-les ou contactez votre responsable.');
+  const bas = ['', 'Si vous n\u2019avez rien demandé, prévenez votre responsable.'];
+  let mdp = String(u.MotDePasse || '') || dechiffrer_(u);
+  const provisoire = !mdp;
+  if (provisoire) {   // ancien mot de passe non récupérable : un provisoire, sans annuler l'actuel
+    mdp = mdpProvisoire_();
+    const sel = Utilities.getUuid();
+    avecVerrou_(() => {
+      const frais = lire_(SH.USERS).find(x => x.ID === u.ID);
+      ecrireLigne_(SH.USERS, Object.assign({}, frais, { Secours: sel + ':' + hash_(sel, mdp), SecoursFin: String(Date.now() + 3600000) }), frais._row);
+    });
   }
-  return { ok: true };   // même réponse que le compte existe ou non
+  if (!courriel_(u.Email, 'mot de passe oublié', ['Nom d\u2019utilisateur : ' + u.Telephone, (provisoire ? 'Mot de passe provisoire (valable 1 heure) : ' : 'Votre mot de passe : ') + mdp].concat(bas))) fail_('L\u2019e-mail n\u2019a pas pu être envoyé. Réessayez plus tard.');
+  return { ok: true, provisoire: provisoire };
 }
 function changePassword_(a, p) {
   const u = a.raw;
@@ -623,7 +658,7 @@ function changePassword_(a, p) {
   motDePasseValide_(p.nouveau);
   return avecVerrou_(() => {
     const sel = Utilities.getUuid();
-    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)), MotDePasse: '', Provisoire: '' }), u._row);
+    ecrireLigne_(SH.USERS, Object.assign({}, u, { Sel: sel, Hash: hash_(sel, String(p.nouveau)), MotDePasse: '', Coffre: u.Role === 'SPSMEH' ? '' : chiffrer_(String(p.nouveau)), Provisoire: '' }), u._row);
     confirmerChangement_(u);
     return { ok: true };
   });
@@ -1084,17 +1119,22 @@ function inscription_(p) {
   const signature = p.signature ? imageValide_(p.signature) : '';
   const cachet = p.cachet ? imageValide_(p.cachet) : '';
   if (!txt_(p.qualification, 80)) fail_('La qualification est obligatoire.');
-  return avecVerrou_(() => {
+  const mdp = mdpProvisoire_();
+  const resultat = avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
-    ecrireLigne_(SH.USERS, { Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', Sel: '', Hash: '', MotDePasse: '', DateCreation: maintenant_() });
+    ecrireLigne_(SH.USERS, Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', DateCreation: maintenant_() }, champsProvisoires_(mdp)));
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
     const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
+  // E-mail envoyé après l'enregistrement : le compte reste à valider avant la première connexion
+  resultat.envoye = courriel_(email, 'votre inscription', ['Bonjour ' + prenom + ' ' + nom + ',', '', 'Nom d\u2019utilisateur : ' + tel, 'Mot de passe provisoire : ' + mdp, '',
+    'Votre inscription doit d\u2019abord être validée par votre responsable. Vous pourrez ensuite vous connecter, et vous devrez changer ce mot de passe.']);
+  return resultat;
 }
 
 function listUsers_(a) {
@@ -1155,9 +1195,11 @@ function setUserActif_(a, p) {
     const u = lire_(SH.USERS).find(x => x.ID === p.id);
     if (!u || !peutGererUser_(a, u)) fail_('Compte introuvable.');
     if (u.ID === a.raw.ID) fail_('Vous ne pouvez pas désactiver votre propre compte.');
+    const enAttente = String(u.Actif) === 'Attente';
     u.Actif = p.actif ? 'Oui' : 'Non';
-    const mdp = p.actif && !u.Hash && !u.MotDePasse ? mdpProvisoire_() : '';
+    let mdp = p.actif && !u.Hash && !u.MotDePasse ? mdpProvisoire_() : '';
     if (mdp) Object.assign(u, champsProvisoires_(mdp));
+    else if (p.actif && enAttente && u.Provisoire === 'Oui') mdp = String(u.MotDePasse || '');
     ecrireLigne_(SH.USERS, u, u._row);
     return mdp ? { ok: true, identifiant: u.Telephone, mdp: mdp, envoye: envoyerAcces_(u, mdp) } : { ok: true };
   });

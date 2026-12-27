@@ -233,3 +233,28 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - CIM-10 (autres décès) : les propositions s'affichent de nouveau pendant la saisie, avec un message quand rien ne correspond ; liste complète disponible hors connexion.
 - E-mail obligatoire pour tout nouveau compte. Expéditeur : anssp.gouv.bj@gmail.com (déployer le script avec ce compte, qui doit pouvoir modifier le classeur).
 - Si l'onglet `Utilisateurs` est vidé (garder la ligne de titres), l'administrateur est recréé et reçoit son mot de passe provisoire par e-mail.
+
+## Version 140 : mot de passe oublié
+- Il faut le numéro (10 chiffres, avec le 01) **et** l'e-mail du même compte.
+- Le mot de passe actuel est envoyé par e-mail. Pour un mot de passe choisi avant cette version et pas utilisé depuis, un provisoire (1 heure) est envoyé.
+- Nouvelle colonne `Coffre` (copie chiffrée, ne pas modifier). Redéployer `Code.gs` (nouvelle version du déploiement).
+
+## Version 141 : mot de passe provisoire dès l'inscription
+- Le mot de passe provisoire est créé et envoyé par e-mail dès l'inscription. La connexion reste bloquée jusqu'à la validation du compte, qui renvoie ce même mot de passe.
+- Mise à jour : collez le nouveau `Code.gs` dans Apps Script, puis Déployer > Gérer les déploiements > Modifier > Nouvelle version. Publiez ensuite les fichiers du site.
+
+
+## Version 142 : guides utilisateurs 1.1
+- Les neuf guides précisent le rôle sur chaque module et la nouvelle procédure de mot de passe.
+
+
+## Version 143 : guides
+- Police étroite (équivalent d’Arial Narrow) et PDF protégés contre la modification.
+
+
+## Version 144 : mise en page des guides
+- Guides en portrait, modules regroupés par page, table des matières cliquable.
+
+
+## Version 145 : couverture des guides
+- En-tête du ministère de la Santé et coordonnées du concepteur.
