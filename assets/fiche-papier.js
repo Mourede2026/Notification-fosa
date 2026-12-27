@@ -107,6 +107,8 @@ const FichePapier = (function () {
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
     // PFA : l'enquêteur est le notificateur, adresse = commune de notification
     if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
+    // PFA : sur le papier, le contact s'écrit entre parenthèses après le nom du parent
+    if (id === 'pfa' && d.parent && d.telParent) d.parent = d.parent + ' (' + d.telParent + ')';
     // Bas des fiches de décès : ce sont les informations du notificateur, avec sa structure
     if (!c.vierge && /deces/.test(id)) Object.assign(d, { auditNom: d.notifNom, auditTitre: d.notifQualif, auditTel: d.notifTel, auditStructure: (c.fs || {}).Nom || d.auditStructure });
     if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';

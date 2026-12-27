@@ -125,10 +125,35 @@ const FormEngine = (function () {
         else if (el && etat.classification === ecarte) etat.classification = el.value = '';
       }
       rafraichir();
+      pfaAuto();
       alerteNeonatal();
       deduire(k);
       chrono();
     }
+    // 09_BJ : asymétrie calculée d'après les sites ; source = Carte dès qu'une date de vaccin est saisie
+    let sourceAuto = false;
+    function pfaAuto() {
+      if (schema.id !== 'pfa') return;
+      const ligne = k => lignes.find(x => x.f.k === k);
+      const asym = ligne('asymetrique');
+      if (asym) {
+        etat.asymetrique = FS.asymetrie(etat.sitesParalysie);
+        asym.el.querySelectorAll('input').forEach(i => { i.checked = i.value === etat.asymetrique; i.disabled = true; });
+        if (etat.asymetrique) { asym.el.classList.remove('invalide'); const e = asym.el.querySelector('.erreur'); if (e) e.remove(); }
+      }
+      const source = ligne('sourceVacc'), liste = source && source.el.querySelector('select');
+      if (!liste) return;
+      const datee = FS.DATES_VACCIN.some(k => { const l = ligne(k); return etat[k] && l && !l.el.hidden; });
+      if (datee) { etat.sourceVacc = liste.value = 'Carte'; sourceAuto = true; }
+      else if (sourceAuto) { etat.sourceVacc = liste.value = ''; sourceAuto = false; }
+      liste.disabled = datee;
+    }
+    // Durée d'un séjour : répartie en mois et jours quand l'agent quitte la case
+    racine.addEventListener('change', e => {
+      const l = lignes.find(x => x.el.contains(e.target)), m = l && schema.id === 'pfa' && /^jours(\d)$/.exec(l.f.k);
+      if (!m || !FS.repartirDuree(etat, m[1])) return;
+      ['mois', 'jours'].forEach(p => { const x = lignes.find(y => y.f.k === p + m[1]); if (x) x.el.querySelector('input').value = etat[p + m[1]]; });
+    });
     // Plus de 28 jours : ce n'est pas un décès néonatal
     function alerteNeonatal() {
       if (schema.id !== 'deces_neonatal') return;
@@ -342,8 +367,23 @@ const FormEngine = (function () {
           break;
         }
         case 'gps': {
-          const lon = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Longitude', value: etat.gpsLon || '', oninput: e => maj('gpsLon', e.target.value), 'aria-label': 'Longitude' });
-          const lat = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Latitude', value: etat.gpsLat || '', oninput: e => maj('gpsLat', e.target.value), 'aria-label': 'Latitude' });
+          if (schema.id === 'pfa') {
+            const auto = {}, cases = {};
+            FS.completerGps(etat, auto);
+            const afficher = sauf => Object.keys(cases).forEach(k => { if (k !== sauf) cases[k].value = etat[k] || ''; });
+            const saisir = (k, v) => { etat[k] = v; FS.completerGps(etat, auto, k); afficher(k); maj(k, etat[k]); };
+            const creer = (k, ex) => (cases[k] = h('input', { type: 'text', 'data-gps': k, placeholder: ex, value: etat[k] || '', 'aria-label': ex, oninput: e => saisir(k, e.target.value) }));
+            const colonne = (titre, k, exD, exG) => h('div', { style: 'display:grid;gap:6px;align-content:start' }, h('span', titre), creer(k, exD), creer(k + 'Dms', exG));
+            ctrl = h('div', h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' },
+              colonne('Longitude', 'gpsLon', 'Décimale : 2.3912', 'Degrés : 2°23\'28" E'), colonne('Latitude', 'gpsLat', 'Décimale : 6.3654', 'Degrés : 6°21\'55" N')),
+              h('button.btn.sec', { type: 'button', style: 'margin-top:8px', onclick: () => {
+                if (!navigator.geolocation) return U.toast('La position n’est pas disponible sur cet appareil.', true);
+                navigator.geolocation.getCurrentPosition(p => { etat.gpsLonDms = etat.gpsLatDms = ''; saisir('gpsLon', p.coords.longitude.toFixed(6)); saisir('gpsLat', p.coords.latitude.toFixed(6)); afficher(); }, () => U.toast('Position refusée ou indisponible.', true), { enableHighAccuracy: true, timeout: 15000 });
+              } }, 'Ma position'));
+            break;
+          }
+          const lon = h('input', { type: 'text', placeholder: 'Longitude (2,3912 ou 2°23\'28" E)', value: etat.gpsLon || '', oninput: e => maj('gpsLon', e.target.value), 'aria-label': 'Longitude' });
+          const lat = h('input', { type: 'text', placeholder: 'Latitude (6,3654 ou 6°21\'55" N)', value: etat.gpsLat || '', oninput: e => maj('gpsLat', e.target.value), 'aria-label': 'Latitude' });
           ctrl = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr auto;gap:8px' }, lon, lat,
             h('button.btn.sec', { type: 'button', onclick: () => {
               if (!navigator.geolocation) return U.toast('La position n’est pas disponible sur cet appareil.', true);
@@ -412,13 +452,14 @@ const FormEngine = (function () {
       lignes.forEach(l => { l.el.hidden = !FS.cond(l.f.si, etat); const etoile = typeof l.f.r === 'function' && l.el.querySelector('.req'); if (etoile) etoile.hidden = !l.f.r(etat); });
     }
     rafraichir();
+    pfaAuto();
     chrono(); // fiche rouverte : les incohérences déjà enregistrées s'affichent tout de suite
 
     function donneesVisibles() {
       const out = {};
       lignes.forEach(l => {
         if (l.f.t === 'note' || !FS.cond(l.sec.si, etat) || !FS.cond(l.f.si, etat)) return;
-        const cles = l.f.t === 'gps' ? ['gpsLon', 'gpsLat'] : l.f.t === 'ouinon' ? [l.f.k, l.f.k + 'Non'] : [l.f.k];
+        const cles = l.f.t === 'gps' ? (schema.id === 'pfa' ? ['gpsLon', 'gpsLat', 'gpsLonDms', 'gpsLatDms'] : ['gpsLon', 'gpsLat']) : l.f.t === 'ouinon' ? [l.f.k, l.f.k + 'Non'] : [l.f.k];
         cles.forEach(k => {
           let v = etat[k];
           if (l.f.t === 'contacts') v = (v || []).filter(c => Object.keys(c).some(x => [].concat(c[x]).join('').trim()));
@@ -440,7 +481,7 @@ const FormEngine = (function () {
       lignes.forEach(l => { l.el.classList.remove('invalide'); const e = l.el.querySelector('.erreur'); if (e) e.remove(); });
       const manque = FS.manquantsDetail(schema.id, d);
       manque.forEach(m => {
-        const l = lignes.find(x => x.f.k === m.k || (x.f.t === 'gps' && m.k === 'gpsLon'));
+        const l = lignes.find(x => x.f.k === m.k || (x.f.t === 'gps' && /^gps/.test(m.k)));
         if (l) { l.el.classList.add('invalide'); if (!m.chrono) l.el.appendChild(h('span.erreur', m.erreur ? m.l : 'À renseigner')); }
         if (m.k === 'ageAns') ['dateNaissance', 'ageAns'].forEach(k => { const x = lignes.find(y => y.f.k === k); if (x) x.el.classList.add('invalide'); });
       });

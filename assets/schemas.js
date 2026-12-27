@@ -371,31 +371,83 @@ const FicheSchemas = (function () {
 
   // ==================== 09_BJ — Paralysie flasque aiguë (PFA) ====================
   const OUI_NON_9 = ['Oui', 'Non', 'Inconnu'];
-  const lieux = [1, 2, 3, 4].reduce((a, i) => a.concat([txt('lieu' + i, 'Endroit ' + i + ' visité pour le traitement'), num('mois' + i, 'Durée : mois', { min: 0 }), num('jours' + i, 'Durée : jours', { min: 0 })]), []);
+  // Durée d'un séjour : à partir de 30 jours, on répartit en mois et jours. Renvoie true si la durée a changé.
+  function repartirDuree(d, i) {
+    const j = Number(d['jours' + i]);
+    if (!(j >= 30)) return false;
+    d['mois' + i] = String((Number(d['mois' + i]) || 0) + Math.floor(j / 30));
+    d['jours' + i] = String(j % 30);
+    return true;
+  }
+  // Symétrique = deux membres paralysés opposés horizontalement ou verticalement ; sinon (un seul, ou diagonale) asymétrique
+  function asymetrie(sites) {
+    if (!Array.isArray(sites) || !sites.length) return '';
+    const paire = [['BG', 'BD'], ['JG', 'JD'], ['BG', 'JG'], ['BD', 'JD']].some(p => p.every(x => sites.indexOf(x) !== -1));
+    return paire ? 'Non' : 'Oui';
+  }
+  // Coordonnées : une valeur décimale et la même en degrés (N/S, E/W) ; l'une se calcule à partir de l'autre
+  function lireDegres(v, lettres) {
+    const t = String(v || '').trim(), L = '[' + lettres + ']';
+    const c = '(\\d{1,3}(?:[.,]\\d+)?)\\s*°(?:\\s*([0-5]?\\d)\\s*[\'’′](?:\\s*([0-5]?\\d(?:[.,]\\d+)?)\\s*(?:["”″]|\'\'))?)?';
+    const m = new RegExp('^(?:(' + L + ')\\s*' + c + '|' + c + '\\s*(' + L + '))$', 'i').exec(t);
+    if (!m) return null;
+    const n = x => Number(String(x || 0).replace(',', '.')), p = m[1] ? m.slice(2, 5) : m.slice(5, 8), lettre = (m[1] || m[8]).toUpperCase();
+    return (/[SWO]/.test(lettre) ? -1 : 1) * (n(p[0]) + n(p[1]) / 60 + n(p[2]) / 3600);
+  }
+  const lireDecimal = v => /^-?\d{1,3}([.,]\d+)?$/.test(String(v || '').trim()) ? Number(String(v).trim().replace(',', '.')) : null;
+  function enDegres(x, pos, neg) {
+    const t = Math.round(Math.abs(x) * 36000), d = Math.floor(t / 36000), m = Math.floor(t % 36000 / 600), s = (t % 600) / 10;
+    return d + '°' + m + '\'' + s + '" ' + (x < 0 ? neg : pos);
+  }
+  // Complète la valeur manquante ; auto retient les cases calculées, pour les recalculer si l'autre change
+  function completerGps(d, auto, saisie) {
+    [['gpsLon', 'E', 'W', 'EOW'], ['gpsLat', 'N', 'S', 'NS']].forEach(([k, pos, neg, lettres]) => {
+      const dms = k + 'Dms';
+      if (lireDegres(d[k], lettres) !== null && !d[dms]) { d[dms] = d[k]; d[k] = ''; } // ancienne saisie en degrés dans la case décimale
+      if (saisie === k || saisie === dms) delete auto[saisie];
+      const calc = (cible, source, valeur) => {
+        if (d[cible] && !auto[cible]) return;
+        if (valeur !== null) { d[cible] = valeur; auto[cible] = true; }
+        else if (auto[cible] && saisie === source) { d[cible] = ''; delete auto[cible]; }
+      };
+      const dec = lireDecimal(d[k]), deg = lireDegres(d[dms], lettres);
+      if (!auto[k]) calc(dms, k, dec === null ? null : enDegres(dec, pos, neg));
+      if (!auto[dms]) calc(k, dms, deg === null ? null : String(Number(deg.toFixed(6))));
+    });
+  }
+  const DATES_VACCIN = ['dVpoNaiss', 'dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere', 'dateVpoAvs', 'dateVpiAvs'];
+  // Date de la dose i demandée seulement si au moins i doses de routine sont déclarées (99 = inconnu : aucune date)
+  const dateDose = i => ({ r: true, si: [{ k: 'vpoRoutine', gte: i }, { k: 'vpoRoutine', ne: 99 }] });
+  const campagne = k => ({ r: true, si: [{ k, gt: 0 }, { k, ne: 99 }] });
+  const jourIso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  const lendemain = v => { const p = String(v).split('-').map(Number); return jourIso(new Date(p[0], p[1] - 1, p[2] + 1)); };
+  const lieux = [1, 2, 3, 4].reduce((a, i) => a.concat([txt('lieu' + i, 'Endroit ' + i + ' visité pour le traitement' + (i === 1 ? ' (écrire « Aucun » si aucun)' : ''), { r: i === 1 }), num('mois' + i, 'Durée : mois', { min: 0 }), num('jours' + i, 'Durée : jours', { min: 0 })]), []);
   SCHEMAS.pfa = {
     id: 'pfa', code: '09_BJ', court: 'PFA (paralysie flasque aiguë)', titre: 'Investigation d\u2019un cas de paralysie flasque aiguë', aide: 'Tout enfant de moins de 15 ans avec une paralysie flasque aiguë, ou toute personne avec une paralysie évoquant une poliomyélite.',
     sections: [
-      sec('Identification', [txt('nom', 'Nom(s) du malade', { r: true, w: 2 }), txt('parent', 'Prénom du père ou de la mère', { r: true, w: 2 }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (ans, si date inconnue)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois)', { min: 0, max: 24 }), rad('sexe', 'Sexe', SEXE, { r: true }),
+      sec('Identification', [txt('nom', 'Nom(s) du malade', { r: true, w: 2 }), txt('parent', 'Prénom du père ou de la mère', { r: true, w: 2 }), tel('telParent', 'Téléphone du père ou de la mère', { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (ans, si date inconnue)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois)', { min: 0, max: 24 }), rad('sexe', 'Sexe', SEXE, { r: true }),
         F('geoDep', 'depResidence', 'Département de résidence', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune de résidence', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('arrondissement', 'Arrondissement', { r: true }), txt('village', 'Village', { r: true }), txt('ville', 'Ville (= commune)', { copie: 'comResidence' }),
         F('select', 'fsProche', 'Formation sanitaire la plus proche (publique)', { w: 2, o: [], src: 'fsProches', r: d => fsProches(d).length > 0 }), txt('adresse', 'Adresse — vide : M/nom de famille'), gps()]),
       notificateur([dat('dateEnquete', 'Date de l\u2019enquête (= notification)', { copie: 'dateNotification' })]),
       sec('Hospitalisation', [rad('hospitalise', 'Hospitalisé(e)', OUI_NON, { r: true }), dat('dateAdmission', 'Date d\u2019admission', { r: true, si: on('hospitalise', 'Oui') }), txt('numHospit', 'Numéro d\u2019hospitalisation', { si: on('hospitalise', 'Oui') }), txt('hopital', 'Nom / adresse de l\u2019hôpital', { r: true, w: 2, si: on('hospitalise', 'Oui') })]),
-      sec('Histoire de la maladie', [dat('dateDebutParalysie', 'Date de début de la paralysie', { r: true }), rad('fievre', 'Fièvre au début de la paralysie', OUI_NON_9, { r: true }), rad('paralysieProgressive', 'Paralysie progressive (0 à 3 jours)', OUI_NON_9, { r: true }), rad('paralysieFlasque', 'Paralysie flasque et aiguë', OUI_NON_9, { r: true }), rad('asymetrique', 'Paralysie asymétrique', OUI_NON_9, { r: true }),
-        mul('sitesParalysie', 'Site de la paralysie (BG bras gauche · BD bras droit · JG jambe gauche · JD jambe droite)', ['BG', 'BD', 'JG', 'JD'], { r: true }), rad('sensibleDouleur', 'Membre(s) paralysé(s) sensibles à la douleur', OUI_NON, { r: true }), rad('injection', 'Injection intramusculaire avant la paralysie', OUI_NON, { r: true }),
+      sec('Histoire de la maladie', [dat('dateDebutParalysie', 'Date de début de la paralysie', { r: true }), rad('fievre', 'Fièvre au début de la paralysie', OUI_NON_9, { r: true }), rad('paralysieProgressive', 'Paralysie progressive (0 à 3 jours)', OUI_NON_9, { r: true }), rad('paralysieFlasque', 'Paralysie flasque et aiguë', OUI_NON_9, { r: true }), mul('sitesParalysie', 'Site de la paralysie (BG bras gauche · BD bras droit · JG jambe gauche · JD jambe droite)', ['BG', 'BD', 'JG', 'JD'], { r: true }), rad('asymetrique', 'Paralysie asymétrique (calculée d’après le site)', OUI_NON, { r: true }),
+        rad('sensibleDouleur', 'Membre(s) paralysé(s) sensibles à la douleur', OUI_NON, { r: true }), rad('injection', 'Injection intramusculaire avant la paralysie', OUI_NON, { r: true }),
         mul('injectionSites', 'Site d\u2019injection', ['Droit : bras', 'Droit : avant-bras', 'Droit : fesse', 'Droit : cuisse', 'Droit : jambe', 'Gauche : bras', 'Gauche : avant-bras', 'Gauche : fesse', 'Gauche : cuisse', 'Gauche : jambe'], { r: true, si: on('injection', 'Oui') }),
-        txt('diagnostic', 'Diagnostic probable', { w: 4, v: 'Suspicion de poliomyélite' })].concat(lieux.map(f => { const m = /^(mois|jours)(\d)$/.exec(f.k); return m ? Object.assign({}, f, { r: d => !!d['lieu' + m[2]] && ['mois', 'jours'].every(x => !d[x + m[2]] && d[x + m[2]] !== 0) && m[1] === 'jours' }) : f; }))),
+        txt('diagnostic', 'Diagnostic probable', { w: 4, v: 'Suspicion de poliomyélite' })].concat(lieux.map(f => { const m = /^(mois|jours)(\d)$/.exec(f.k); return m ? Object.assign({}, f, { r: d => !!d['lieu' + m[2]] && !/^\s*aucun/i.test(d['lieu' + m[2]]) && ['mois', 'jours'].every(x => !d[x + m[2]] && d[x + m[2]] !== 0) && m[1] === 'jours' }) : f; }))),
       sec('Après enquête, était-ce réellement un cas de PFA ?', [rad('reellementPfa', 'Réellement un cas de PFA', OUI_NON, { r: true }), note('Si « Non », laissez le reste du formulaire vide.')]),
-      sec('Antécédents vaccinaux', [dat('dVpoNaiss', 'VPO : naissance'), dat('dVpo1', 'VPO : 1ère dose'), dat('dVpo2', 'VPO : 2ème dose'), dat('dVpo3', 'VPO : 3ème dose'), dat('dVpo4', 'VPO : 4ème dose'), dat('dVpoDerniere', 'Date de la dernière dose (si plus de 4)'),
-        num('vpoRoutine', 'Doses de VPO en routine, hors naissance (99 = inconnu)', { min: 0, w: 2 }), num('vpoAvs', 'Doses de VPO en campagne (99 = inconnu)', { min: 0 }), dat('dateVpoAvs', 'Date dernière dose VPO (campagne)'), num('vpiAvs', 'Doses de VPI en campagne (99 = inconnu)', { min: 0 }), num('vpiRoutine', 'Doses de VPI en routine (99 = inconnu)', { min: 0 }), dat('dateVpiAvs', 'Date dernière dose VPI (campagne)'), sel('sourceVacc', 'Source d\u2019information (Carte d\u2019office si une date est saisie)', ['Carte', 'Histoire'])], { si: on('reellementPfa', 'Oui') }),
-      sec('Prélèvement des selles', [dat('dSelle1', 'Date du 1er échantillon'), dat('dSelle2', 'Date du 2ème échantillon')], { si: on('reellementPfa', 'Oui') })
+      sec('Antécédents vaccinaux', [dat('dVpoNaiss', 'VPO : naissance', { r: true }),
+        num('vpoRoutine', 'Doses de VPO en routine, hors naissance (99 = inconnu)', { r: true, min: 0, w: 2 }), dat('dVpo1', 'VPO : 1ère dose', dateDose(1)), dat('dVpo2', 'VPO : 2ème dose', dateDose(2)), dat('dVpo3', 'VPO : 3ème dose', dateDose(3)), dat('dVpo4', 'VPO : 4ème dose', dateDose(4)), dat('dVpoDerniere', 'Date de la dernière dose (au-delà de 4)', dateDose(5)),
+        num('vpoAvs', 'Doses de VPO en campagne (99 = inconnu)', { r: true, min: 0 }), dat('dateVpoAvs', 'Date dernière dose VPO (campagne)', campagne('vpoAvs')), num('vpiAvs', 'Doses de VPI en campagne (99 = inconnu)', { r: true, min: 0 }), dat('dateVpiAvs', 'Date dernière dose VPI (campagne)', campagne('vpiAvs')), num('vpiRoutine', 'Doses de VPI en routine (99 = inconnu)', { r: true, min: 0 }), sel('sourceVacc', 'Source d\u2019information (Carte d\u2019office si une date est saisie)', ['Carte', 'Histoire'], { r: true })], { si: on('reellementPfa', 'Oui') }),
+      sec('Prélèvement des selles', [dat('dSelle1', 'Date du 1er échantillon', { r: true }), dat('dSelle2', 'Date du 2ème échantillon (le lendemain du 1er)', { r: d => !d.dSelle1 || d.dSelle1 < jourIso(new Date()) })], { si: on('reellementPfa', 'Oui') })
     ],
     completer: d => {
       d.dateEnquete = d.dateNotification; d.ville = d.comResidence;
       if (!d.adresse && d.nom) d.adresse = 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase();
-      const dates = ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].filter(k => d[k]).length;
+      [1, 2, 3, 4].forEach(i => repartirDuree(d, i));
+      completerGps(d, {});
+      if (d.sitesParalysie) d.asymetrique = asymetrie(d.sitesParalysie);
       const vide = v => v === undefined || v === null || v === '';
-      if (vide(d.vpoRoutine) && dates) d.vpoRoutine = String(dates);
-      if (dates || d.dVpoNaiss) d.sourceVacc = 'Carte';
+      if (DATES_VACCIN.some(k => d[k])) d.sourceVacc = 'Carte';
       // Total = VPO + VPI, campagne et routine ; 99 dès qu'une valeur est inconnue
       const v = ['vpoAvs', 'vpoRoutine', 'vpiAvs', 'vpiRoutine'].map(k => d[k]).filter(x => !vide(x)).map(Number);
       d.nbDosesVpo = !v.length ? '' : String(v.indexOf(99) !== -1 ? 99 : v.reduce((a, b) => a + b, 0));
@@ -536,6 +588,8 @@ const FicheSchemas = (function () {
     const com = l.filter(x => net(x.c) === net(d.comResidence)), arr = com.filter(x => net(x.a) === net(d.arrondissement));
     return (arr.length ? arr : com).map(x => x.n).sort();
   };
+  // 09_BJ : hospitalisation et notificateur entièrement obligatoires
+  SCHEMAS.pfa.sections.forEach(s => s.champs.forEach(f => { if (['numHospit', 'notifQualif', 'notifTel'].indexOf(f.k) !== -1) f.r = true; }));
   // 08_BJ : tout est obligatoire, sauf les exceptions
   const RAGE = SCHEMAS.rage.sections;
   RAGE.forEach(s => {
@@ -645,14 +699,30 @@ const FicheSchemas = (function () {
       if (vides.length) faux('contacts', 'Contact n° ' + (i + 1) + ' : ' + vides.join(', ') + ' à renseigner');
       if (c.tel && !/^01\d{8}$/.test(c.tel)) faux('contacts', 'Contact n° ' + (i + 1) + ' : téléphone de 10 chiffres commençant par 01');
     });
+    if (type === 'pfa' && d.reellementPfa !== 'Non' && d.dSelle1 && d.dSelle2 && d.dSelle2 !== lendemain(d.dSelle1) && !ordre.some(x => x.k === 'dSelle2'))
+      faux('dSelle2', 'Le 2ème échantillon doit être prélevé le lendemain du 1er, soit le ' + lendemain(d.dSelle1).split('-').reverse().join('/'));
+    // Coordonnées GPS : en décimales (sans lettre) ou en degrés avec N/S pour la latitude, E/O pour la longitude
     if (type === 'pfa') {
-      // Chaque dose de routine déclarée doit avoir sa date (jusqu'à la 4e ; au-delà, la dernière)
-      const n = Number(d.vpoRoutine);
-      if (n && n !== 99) ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].slice(0, Math.min(n, 5)).forEach((k, i) => { if (!d[k]) faux(k, 'VPO : ' + n + ' dose(s) déclarée(s), indiquez la date ' + (i === 4 ? 'de la dernière dose' : 'de la dose ' + (i + 1))); });
-      if (n === 99 && ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].some(k => d[k])) faux('vpoRoutine', 'VPO en routine : 99 (inconnu) signifie qu\u2019aucune date de dose n\u2019est connue. Effacez les dates ou indiquez le nombre de doses.');
-      // Coordonnées : degrés décimaux, ou degrés minutes secondes
-      const coord = /^\s*(-?\d{1,3}([.,]\d+)?°?|\d{1,3}°\s*\d{1,2}['’′]\s*(\d{1,2}([.,]\d+)?\s*(["”″]|''))?)\s*[NSEOW]?\s*$/i;
-      ['gpsLon', 'gpsLat'].forEach(k => { if (d[k] && !coord.test(d[k])) faux(k, 'Coordonnées : en décimales (2,3912) ou en degrés (2°23\'28" E)'); });
+      [['gpsLon', 'Longitude', 'EOW', 180, '2,3912', '2°23\'28" E'], ['gpsLat', 'Latitude', 'NS', 90, '6,3654', '6°21\'55" N']].forEach(([k, nom, lettres, max, exD, exG]) => {
+        const dec = lireDecimal(d[k]), deg = lireDegres(d[k + 'Dms'], lettres);
+        if (d[k] && (dec === null || Math.abs(dec) > max)) faux(k, nom + ' décimale : par exemple ' + exD);
+        if (d[k + 'Dms'] && (deg === null || Math.abs(deg) > max)) faux(k + 'Dms', nom + ' en degrés : par exemple ' + exG);
+        if (dec !== null && deg !== null && Math.abs(dec - deg) > 0.001) faux(k + 'Dms', nom + ' : la valeur décimale et la valeur en degrés ne désignent pas le même point');
+      });
+      if (!!(d.gpsLon || d.gpsLonDms) !== !!(d.gpsLat || d.gpsLatDms)) faux(d.gpsLat || d.gpsLatDms ? 'gpsLon' : 'gpsLat', 'Coordonnées : indiquez la longitude et la latitude');
+    } else if (S.sections.some(sec => sec.champs.some(f => f.t === 'gps')) && (d.gpsLon || d.gpsLat)) {
+      const lire = (v, lettres) => {
+        const t = String(v || '').trim();
+        let m = /^-?(\d{1,3})([.,]\d+)?$/.exec(t);
+        if (m) return { format: 'décimal', deg: +m[1] };
+        const degres = '(\\d{1,3})([.,]\\d+)?\\s*°(?:\\s*[0-5]?\\d\\s*[\'’′](?:\\s*[0-5]?\\d(?:[.,]\\d+)?\\s*(?:["”″]|\'\'))?)?';
+        m = new RegExp('^' + degres + '\\s*[' + lettres + ']$', 'i').exec(t) || new RegExp('^[' + lettres + ']\\s*' + degres + '$', 'i').exec(t);
+        return m ? { format: 'degrés', deg: +m[1] } : null;
+      };
+      const lat = lire(d.gpsLat, 'NS'), lon = lire(d.gpsLon, 'EOW');
+      if (!lat || lat.deg > 90) faux('gpsLat', 'Latitude : en décimales (6,3654) ou en degrés avec N (6°21\'55" N)');
+      if (!lon || lon.deg > 180) faux('gpsLon', 'Longitude : en décimales (2,3912) ou en degrés avec E (2°23\'28" E)');
+      if (lat && lon && lat.format !== lon.format) faux('gpsLat', 'Latitude et longitude doivent être dans le même format');
     }
     [['dateDebut', 'dateConsultation', 'La date de début des symptômes ne peut pas être après la date de consultation'],
      ['dateConsultation', 'datePrelevement', 'La date de prélèvement ne peut pas être avant la date de consultation'],
@@ -671,7 +741,7 @@ const FicheSchemas = (function () {
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
   const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(t) !== -1;
-  return { estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

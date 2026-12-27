@@ -1,6 +1,6 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v149';
+const VERSION = 'notif-v153';
 const COQUILLE = [
   './',
   './index.html',
@@ -11,14 +11,14 @@ const COQUILLE = [
   './assets/config.js?v=130',
   './assets/geo.js?v=130',
   './assets/api.js?v=147',
-  './assets/schemas.js?v=130',
-  './assets/form-engine.js?v=130',
+  './assets/schemas.js?v=153',
+  './assets/form-engine.js?v=153',
   './assets/canevas.js?v=130',
   './assets/rapport.js?v=130',
   './assets/cim-data.js?v=130',
   './assets/cim.js?v=130',
-  './assets/layouts.js?v=139',
-  './assets/fiche-papier.js?v=139',
+  './assets/layouts.js?v=153',
+  './assets/fiche-papier.js?v=151',
   './assets/impression.js?v=130',
   './assets/labo.js?v=130',
   './assets/bord.js?v=130',
