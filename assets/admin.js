@@ -241,7 +241,7 @@ const Admin = (function () {
       const l = zones.filter(z => (!etat.departement || z.Departement === etat.departement) && (!q || U.norm(z.ZoneSanitaire).indexOf(q) !== -1 || U.norm(valeurs[cle(z)]).indexOf(q) !== -1));
       corps.innerHTML = '';
       corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle', 'Compte de la zone', 'Inscription'].map(t => h('th', t)))),
-        h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => renommer(z) }, 'Modifier le nom')), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
+        h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => renommer(z) }, 'Modifier le nom'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => supprimer(z) }, 'Supprimer')), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
           h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })), h('td', z.Compte ? [h('div.petit', z.Compte.identifiant), h('button.btn.petit', { type: 'button', onclick: () => window.copierAccesZone(z.Compte) }, 'Copier l’accès'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('zoneReinit', { departement: z.Departement, zone: z.ZoneSanitaire }); U.toast('Nouveau mot de passe créé.'); zonesSanitaires(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe')] : '—'), h('td', z.Lien ? boutonLien('Zone sanitaire ' + z.ZoneSanitaire, z.Lien) : '—'))))))
         : h('div.carte.vide', 'Aucun résultat.'));
       if (departements.length) corps.appendChild(h('div.carte', h('h3', 'Liens d’inscription des départements'), departements.map(x => h('p', h('b', x.Departement), ' ', boutonLien('Département ' + x.Departement, x.Lien)))));
@@ -271,6 +271,11 @@ const Admin = (function () {
       if (!n || n === z.ZoneSanitaire) return;
       if (Object.keys(modifies).length) return U.toast('Enregistrez d’abord les sigles.', true);
       try { await U.appel('renameZone', { departement: z.Departement, ancien: z.ZoneSanitaire, nouveau: n }); U.toast('Zone renommée.'); zonesSanitaires(zone); }
+      catch (e) { U.toast(e.message, true); }
+    }
+    async function supprimer(z) {
+      if (!window.confirm('Supprimer la zone « ' + z.ZoneSanitaire + ' » (' + z.Departement + ') ? Son compte sera désactivé.')) return;
+      try { await U.appel('deleteZone', { departement: z.Departement, zoneSanitaire: z.ZoneSanitaire }); U.toast('Zone supprimée.'); zonesSanitaires(zone); }
       catch (e) { U.toast(e.message, true); }
     }
     async function enregistrer() {

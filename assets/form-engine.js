@@ -98,7 +98,15 @@ const FormEngine = (function () {
       if (v !== c.value) { c.value = v; maj(l.f.k, v); }
     });
     // Rubriques recopiées d'une autre (grisées)
-    const recopier = () => lignes.forEach(l => { const i = l.f.copie && l.el.querySelector('input'); if (!i) return; etat[l.f.k] = etat[l.f.copie] || ''; i.value = etat[l.f.k]; i.readOnly = true; l.el.classList.add('estime'); });
+    const recopier = () => lignes.forEach(l => {
+      const liste = l.f.src === 'fsProches' && l.el.querySelector('select');
+      if (liste) {
+        const noms = FicheSchemas.fsProches(etat);
+        if (etat[l.f.k] && noms.indexOf(etat[l.f.k]) === -1) etat[l.f.k] = '';
+        liste.innerHTML = ''; [''].concat(noms).forEach(n => liste.appendChild(h('option', { value: n }, n || '— Choisir —'))); if (noms.length === 1) etat[l.f.k] = noms[0];
+        liste.value = etat[l.f.k] || '';
+      }
+      const i = l.f.copie && l.el.querySelector('input'); if (!i) return; etat[l.f.k] = etat[l.f.copie] || ''; i.value = etat[l.f.k]; i.readOnly = true; l.el.classList.add('estime'); });
     setTimeout(recopier, 0);
     function maj(k, v) {
       etat[k] = v;
@@ -143,8 +151,8 @@ const FormEngine = (function () {
         const liste = typeof DECOUPAGE === 'object' ? DECOUPAGE : {}, com = PAYS_HORS(etat.pays) ? '' : Object.keys(liste).find(k => net(k) === net(etat.comResidence));
         zone.readOnly = !PAYS_HORS(etat.pays);
         if (com) {
-          const z = liste[com].z, parties = z.split('-');
-          mettre('zoneSanitaire', /^deces_(maternel|neonatal)$/.test(schema.id) ? (parties.length > 1 ? parties.map(x => x.charAt(0)).join('').toUpperCase() : z) : z);
+          const z = liste[com].z;
+          mettre('zoneSanitaire', FicheSchemas.sigleZone(z));
         } else if (zone.readOnly && source === 'comResidence') mettre('zoneSanitaire', '');
       }
       const mere = schema.id === 'deces_neonatal' ? 'nomMere' : schema.id === 'deces_maternel' ? 'nom' : '';

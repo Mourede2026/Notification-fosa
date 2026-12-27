@@ -85,7 +85,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
-  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, renameZone: renameZone_, zoneReinit: zoneReinit_,
+  saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, renameZone: renameZone_, deleteZone: deleteZone_, zoneReinit: zoneReinit_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
   uploadFichierInv: uploadFichierInv_, getFichierInv: getFichierInv_, deleteFichierInv: deleteFichierInv_
@@ -770,7 +770,12 @@ function siglesZones_() {
 function getDecoupage_() {
   const p = PropertiesService.getScriptProperties().getProperties(), communes = {};
   Object.keys(p).filter(c => c.indexOf('DEC_') === 0).forEach(c => { communes[c.slice(4)] = JSON.parse(p[c]); });
-  return { ok: true, communes: communes };
+  // Sigle de chaque zone, avec ses majuscules et minuscules (retrouvé aussi sous un ancien nom)
+  const net = s => String(s || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, ''), sigles = {};
+  lire_(SH.ZONES).forEach(z => { if (String(z.Sigle || '').trim()) sigles[net(z.ZoneSanitaire)] = String(z.Sigle).trim(); });
+  jsonSur_(p.ZONES_RENOMMEES, []).reverse().forEach(([d, ancien, n]) => { if (n && sigles[net(n)]) sigles[net(ancien)] = sigles[net(n)]; });
+  const fs = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && /^pub/i.test(String(f.Secteur))).map(f => ({ n: f.Nom, c: f.Commune, a: f.Arrondissement }));
+  return { ok: true, communes: communes, sigles: sigles, fsPubliques: fs };
 }
 function saveDecoupage_(a, p) {
   if (a.role !== 'ADMIN') fail_('Réservé à l\u2019administrateur.');
@@ -841,10 +846,30 @@ function renameZone_(a, p) {
     return { ok: true };
   });
 }
+// Suppression d'une zone sans formation sanitaire ni fiche : son compte est désactivé
+function deleteZone_(a, p) {
+  if (a.role !== 'ADMIN') fail_('Réservé à l\u2019administrateur.');
+  const dep = txt_(p.departement, 60), zs = txt_(p.zoneSanitaire, 80), k = cleZS_(dep, zs);
+  if (!zs) fail_('Zone non précisée.');
+  return avecVerrou_(() => {
+    const ici = x => x.ZoneSanitaire && cleZS_(x.Departement, x.ZoneSanitaire) === k;
+    if (lire_(SH.FS).some(ici)) fail_('Cette zone a des formations sanitaires : elle ne peut pas être supprimée.');
+    if (lire_(SH.FICHES).some(ici) || lire_(SH.RAPPORTS).some(ici)) fail_('Cette zone a des fiches ou des rapports : elle ne peut pas être supprimée.');
+    lire_(SH.USERS).forEach(u => {
+      const m = String(u.FSId || '').match(/^ZS:([^|]+)\|(.+)$/);
+      if (m && cleZS_(m[1], m[2]) === k) ecrireLigne_(SH.USERS, Object.assign({}, u, { Actif: 'Non' }), u._row);
+    });
+    lire_(SH.ZONES).filter(ici).map(x => x._row).sort((x, y) => y - x).forEach(r => feuille_(SH.ZONES).deleteRow(r));
+    const pr = PropertiesService.getScriptProperties(), l = jsonSur_(pr.getProperty('ZONES_RENOMMEES'), []);
+    l.push([cleDep_(dep), zs, null]); pr.setProperty('ZONES_RENOMMEES', JSON.stringify(l));
+    appliquerRenommages_(); SIGLES_ZONES_ = null;
+    return { ok: true };
+  });
+}
 function appliquerRenommages_() {
   jsonSur_(PropertiesService.getScriptProperties().getProperty('ZONES_RENOMMEES'), []).forEach(([dep, a, n]) => {
     const l = ZONES_PAYS[dep] || [], i = l.indexOf(a);
-    if (i !== -1) l[i] = n;
+    if (i !== -1) { if (n) l[i] = n; else l.splice(i, 1); }
   });
 }
 

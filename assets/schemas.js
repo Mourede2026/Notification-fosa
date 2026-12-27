@@ -61,8 +61,7 @@ const FicheSchemas = (function () {
     rad('sexe', 'Sexe', SEXE, { r: true })
   ];
   const audit = () => [
-    dat('dateAudit', 'Date de l\u2019audit', { si: on('decesAudite', 'Oui') }), txt('auditNom', 'Nom et prénom (audit)', { si: on('decesAudite', 'Oui') }),
-    txt('auditTitre', 'Titre', { si: on('decesAudite', 'Oui') }), txt('auditStructure', 'Structure', { si: on('decesAudite', 'Oui') }), tel('auditTel', 'Téléphone', { si: on('decesAudite', 'Oui') })
+    dat('dateAudit', 'Date de l\u2019audit', { si: on('decesAudite', 'Oui') })
   ];
   const vaccTd = () => sec('Vaccination de la mère (Td / VAT)', [
     rad('vaccTd', 'Mère vaccinée avec le vaccin Td ?', OUI_NON_INC), rad('carteVue', 'Carte de vaccination vue ?', OUI_NON), num('nbDosesTd', 'Nombre de doses reçues', { min: 0, max: 10, si: on('vaccTd', 'Oui') }),
@@ -125,7 +124,7 @@ const FicheSchemas = (function () {
     id: 'autres_deces', code: '02_BJ', court: 'Autre décès', titre: 'Notification des autres décès', aide: 'Tout décès en dehors des décès maternels et néonatals.',
     sections: [
       sec('Identification du défunt', [txt('nom', 'Nom et prénoms du défunt(e)', { r: true, w: 2 }), txt('nomProche', 'Nom d\u2019un parent ou proche', { w: 2 }), tel('telProche', 'Téléphone d\u2019un parent ou proche'), dat('dateDeces', 'Date de décès', { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge au décès (années)', { min: 0, max: 120 }), rad('sexe', 'Sexe', SEXE, { r: true })]),
-      residence([txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSigle' }), txt('adresseParent', 'Adresse parent (hameau et maison)', { w: 2 })]), socio(),
+      residence([txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSigle' }), txt('adresseParent', 'Adresse parent (hameau et maison) — vide : M/nom de famille', { w: 2 })]), socio(),
       notificateur([dat('dateEnquete', 'Date de l\u2019enquête (= notification)', { copie: 'dateNotification' })]),
       sec('Antécédents médico-chirurgicaux', [mul('antecedents', 'Antécédents', ANT_CHIR), txt('antecedentsAutre', 'Autre antécédent (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autre' } }),
         mul('autresAnt', 'Autres antécédents', ['Tabagisme', 'Alcoolisme', 'Allergie', 'Traitement chronique', 'Autre']), txt('autresAntPrecise', 'Précisez', { w: 4, si: { k: 'autresAnt', inclut: 'Autre' } })]),
@@ -134,12 +133,17 @@ const FicheSchemas = (function () {
         F('cim', 'causePrincipale', 'Principale cause du décès (code CIM)', { r: true, w: 2 }), F('cim', 'causeSecondaire', 'Cause secondaire du décès (code CIM)', { w: 2 })]),
       sec('Enquête', [rad('decesConfirme', 'Décès confirmé', OUI_NON), rad('autopsieVerbale', 'Autopsie verbale réalisée', OUI_NON), rad('decesAudite', 'Décès audité', OUI_NON)].concat(audit()))
     ],
-    completer: d => { d.dateEnquete = d.dateNotification; },
+    completer: d => {
+      d.dateEnquete = d.dateNotification;
+      const m = d.nom ? 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase() : '';
+      if (!d.adresse) d.adresse = m;
+      if (!d.adresseParent) d.adresseParent = d.adresse;
+    },
     meta: d => base(d, { nom: d.nom || '', deces: true, decesType: 'autre', statut: 'Confirmé' })
   };
 
   // 02_BJ : tout est obligatoire, sauf les antécédents, le proche, le GPS et l'adresse des parents
-  SCHEMAS.autres_deces.sections.forEach(s => { if (!/^Ant/.test(s.titre)) s.champs.forEach(f => { if (f.k && ['nomProche', 'telProche', 'gps', 'adresseParent'].indexOf(f.k) === -1) f.r = true; }); });
+  SCHEMAS.autres_deces.sections.forEach(s => { if (!/^Ant/.test(s.titre)) s.champs.forEach(f => { if (f.k && ['nomProche', 'telProche', 'gps', 'adresse', 'adresseParent', 'causeSecondaire'].indexOf(f.k) === -1) f.r = true; }); });
 
   // ==================== 3_BJ — Décès maternels ====================
   const R = { r: true }, ACC = ['GU', 'Accouchement prématuré', 'Accouchement à terme'];
@@ -155,11 +159,13 @@ const FicheSchemas = (function () {
     s.champs.splice(s.champs.length - 1, 0, txt('zoneSanitaire', 'Zone sanitaire (sigle, selon la commune)', { v: '@fs.ZoneSigle' }), txt('adresseParent', 'Adresse des parents (hameau et maison) — vide : M/nom de famille', { w: 2 }));
     return s;
   };
+  // Sigle paramétré d'une zone (casse conservée), à défaut son nom
+  const sigleZone = z => { try { return JSON.parse(localStorage.getItem('notif_sigles'))[String(z || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '')] || z; } catch (e) { return z; } };
   // Valeurs déduites à l'enregistrement
   const completerMaternel = d => {
     const fr = v => String(v || '').split('-').reverse().join('/');
     const com = Object.keys(typeof DECOUPAGE === 'object' ? DECOUPAGE : {}).find(k => k.replace(/[^A-Z]/g, '') === String(d.comResidence || '').normalize('NFD').toUpperCase().replace(/[^A-Z]/g, ''));
-    if (com) { const z = DECOUPAGE[com].z.split('-'); d.zoneSanitaire = z.length > 1 ? z.map(x => x.charAt(0)).join('').toUpperCase() : z[0]; }
+    if (com) { const z = DECOUPAGE[com].z.split('-'); d.zoneSanitaire = sigleZone(DECOUPAGE[com].z); }
     if (!d.adresseParent && d.nom) d.adresseParent = 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase();
     d.dateEnquete = d.dateNotification;
     d.auditNom = d.notifNom; d.auditTitre = d.notifQualif; d.auditTel = d.notifTel;
@@ -206,7 +212,7 @@ const FicheSchemas = (function () {
   const completerNeonatal = d => {
     const fr = v => String(v || '').split('-').reverse().join('/');
     const com = Object.keys(typeof DECOUPAGE === 'object' ? DECOUPAGE : {}).find(k => k.replace(/[^A-Z]/g, '') === String(d.comResidence || '').normalize('NFD').toUpperCase().replace(/[^A-Z]/g, ''));
-    if (com) { const z = DECOUPAGE[com].z.split('-'); d.zoneSanitaire = z.length > 1 ? z.map(x => x.charAt(0)).join('').toUpperCase() : z[0]; }
+    if (com) { const z = DECOUPAGE[com].z.split('-'); d.zoneSanitaire = sigleZone(DECOUPAGE[com].z); }
     if (!d.adresseParent && d.nomMere) d.adresseParent = 'M/' + String(d.nomMere).trim().split(/\s+/)[0].toUpperCase();
     if (!d.nom && d.nomMere) d.nom = 'Bébé ' + String(d.nomMere).trim().split(/\s+/)[0].toUpperCase();
     d.dateEnquete = d.dateNotification;
@@ -273,7 +279,7 @@ const FicheSchemas = (function () {
   SCHEMAS.tetanos_neonatal = {
     id: 'tetanos_neonatal', code: '06_BJ', court: 'Tétanos néonatal', titre: 'Investigation d\u2019un cas de tétanos néonatal', aide: 'Un cas = un nouveau-né qui a pleuré et sucé normalement les 2 premiers jours puis a présenté raideur ou spasmes entre 3 et 28 jours.',
     sections: [
-      sec('Identification', [txt('nom', 'Nom du patient', { r: true, w: 2 }), rad('sexe', 'Sexe', SEXE, { r: true }), txt('mere', 'Mère', { w: 2 }), txt('pere', 'Père'), tel('tel', 'Téléphone'), txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSanitaire' }),
+      sec('Identification', [txt('nom', 'Nom du patient', { r: true, w: 2 }), rad('sexe', 'Sexe', SEXE, { r: true }), txt('mere', 'Mère', { w: 2 }), txt('pere', 'Père'), tel('tel', 'Téléphone'), txt('zoneSanitaire', 'Zone sanitaire', { v: '@fs.ZoneSigle' }),
         F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('ville', 'Ville'), txt('village', 'Village / quartier'), txt('fsProche', 'Formation sanitaire la plus proche du village'), txt('adresse', 'Adresse', { w: 2 }), gps()]),
       notificateur([dat('dateEnquete', 'Date d\u2019enquête')]),
       vaccTd(),
@@ -316,21 +322,23 @@ const FicheSchemas = (function () {
     id: 'rage', code: '08_BJ', court: 'Rage / morsure', titre: 'Notification de la rage et des morsures', aide: 'Morsure, griffure ou léchage par un animal ; cas de rage humaine ; envenimation (serpent, insectes).',
     sections: [
       sec('Type de notification', [sel('typeCas', 'Que notifiez-vous ?', ['Morsure / exposition (sans signe de rage)', 'Cas de rage humaine (signes de rage)'], { r: true, w: 2 })]),
-      sec('Identification du patient', identite('Prénom(s) et nom du patient').concat([txt('fsProche', 'Formation sanitaire la plus proche', { w: 2 })])), residence(), socio(),
+      sec('Identification du patient', identite('Prénom(s) et nom du patient').concat([F('select', 'fsProche', 'Formation sanitaire la plus proche (publique)', { w: 2, o: [], src: 'fsProches' })])), residence(), socio(),
       sec('Histoire de la maladie', [dat('dateExposition', 'Date d\u2019exposition (morsure, griffure, léchage)', { r: true }), dat('dateDebut', 'Date de début des symptômes', { si: on('typeCas', 'Cas de rage humaine (signes de rage)') }), dat('dateConsultation', 'Date de consultation'),
-        sel('localisation', 'Localisation de la morsure', ['Tête et cou', 'Tronc', 'Membres thoraciques', 'Membres pelviens']),
-        mul('priseEnCharge', 'Prise en charge à l\u2019exposition', ['Soins locaux', 'Sérum antirabique', 'Vaccin antirabique', 'Sérum antitétanique', 'Autre traitement']), txt('priseEnChargeAutre', 'Autre traitement (précisez)', { w: 4, si: { k: 'priseEnCharge', inclut: 'Autre traitement' } }),
+        mul('localisation', 'Localisation de la morsure', ['Tête et cou', 'Tronc', 'Membres thoraciques', 'Membres pelviens']),
+        mul('priseEnCharge', 'Prise en charge à l\u2019exposition', ['Soins locaux', 'Sérum antirabique', 'Vaccin antirabique', 'Sérum antitétanique', 'Autre traitement', 'Aucune']), txt('priseEnChargeAutre', 'Autre traitement (précisez)', { w: 4, si: { k: 'priseEnCharge', inclut: 'Autre traitement' } }),
         mul('symptomes', 'Symptômes présentés si rage', ['Fièvre', 'Hallucinations', 'Agitation', 'Comportements agressifs', 'Peur de l\u2019eau', 'Céphalée', 'Faiblesse musculaire', 'Paralysie grave', 'Altération de la conscience', 'Coma', 'Salivation excessive', 'Photophobie', 'Pupille dilatée', 'Anxiété', 'Irritation', 'Perte d\u2019appétit', 'Autres'], { si: on('typeCas', 'Cas de rage humaine (signes de rage)') }),
         txt('symptomesAutres', 'Autres symptômes (précisez)', { w: 4, si: [on('typeCas', 'Cas de rage humaine (signes de rage)'), { k: 'symptomes', inclut: 'Autres' }] }),
         rad('consultation', 'Type de consultation', ['Externe', 'Hospitalisé']), rad('evolution', 'Évolution', ['Vivant', 'Décédé', 'Inconnu'], { r: true })]),
       sec('Animal', [sel('animal', 'Nature de l\u2019animal', ['Chien', 'Chat', 'Singe', 'Serpent', 'Scorpion', 'Insectes', 'Autre'], { r: true }), txt('animalAutre', 'Autre animal (précisez)', { si: on('animal', 'Autre') }), rad('animalVacc', 'Animal vacciné', OUI_NON), num('animalDoses', 'Nombre de doses', { min: 0, si: on('animalVacc', 'Oui') }), dat('animalDerniereDose', 'Date de la dernière dose', { si: on('animalVacc', 'Oui') }),
         rad('animalIsole', 'Animal isolé', OUI_NON), rad('animalType', 'Animal', ['À domicile', 'Errant']), rad('animalDevenir', 'Devenir de l\u2019animal', ['Vivant', 'Décédé', 'Inconnu']), rad('animalTraite', 'Si vivant, a-t-il été traité ?', OUI_NON, { si: on('animalDevenir', 'Vivant') })]),
       notificateur(),
-      sec('Prélèvement et laboratoire', [mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'Tête de l\u2019animal', 'Cerveau de l\u2019animal'], { unique: true }), dat('datePrelevement', 'Date de prélèvement'), heu('heurePrelevement', 'Heure de prélèvement'), dat('dateEnvoi', 'Date d\u2019envoi au laboratoire de santé animale'), heu('heureEnvoi', 'Heure d\u2019envoi'),
-        dat('labReception', 'Date de réception au laboratoire'), heu('labHeure', 'Heure de réception'), sel('labEchantillon', 'Échantillon', ['Adéquat', 'Non adéquat']),
-        rad('elisa', 'ELISA réalisé', OUI_NON), sel('elisaResultat', 'Résultat ELISA', ['Positif', 'Négatif'], { si: on('elisa', 'Oui') }), rad('pcr', 'PCR qualitative réalisée', OUI_NON), sel('pcrResultat', 'Résultat PCR', ['Positif', 'Négatif'], { si: on('pcr', 'Oui') }),
-        rad('autreTest', 'Autre test réalisé', OUI_NON), sel('autreTestResultat', 'Résultat autre test', ['Positif', 'Négatif'], { si: on('autreTest', 'Oui') }), dat('labResultatsZS', 'Date de réception des résultats à la zone sanitaire'), dat('labEnvoiClinicien', 'Date d\u2019envoi des résultats au clinicien')], { repli: true })
+      sec('Prélèvement et laboratoire', [mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'Tête de l\u2019animal', 'Cerveau de l\u2019animal'], { unique: true }), dat('datePrelevement', 'Date de prélèvement', { r: true, si: { k: 'prelevements', nonVide: true } }), heu('heurePrelevement', 'Heure de prélèvement', { si: { k: 'prelevements', nonVide: true } }), dat('dateEnvoi', 'Date d\u2019envoi au laboratoire de santé animale', { si: { k: 'prelevements', nonVide: true } }), heu('heureEnvoi', 'Heure d\u2019envoi', { si: { k: 'prelevements', nonVide: true } })], { repli: true })
     ],
+    completer: d => {
+      if (d.village) d.quartier = d.village;
+      if (Array.isArray(d.priseEnCharge) && d.priseEnCharge.length > 1) d.priseEnCharge = d.priseEnCharge.filter(x => x !== 'Aucune');
+      if (!d.adresse && d.nom) d.adresse = 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase();
+    },
     meta: d => {
       const env = ['Serpent', 'Scorpion', 'Insectes'].indexOf(d.animal) !== -1, rageHumaine = d.typeCas === 'Cas de rage humaine (signes de rage)';
       const ligne = env ? 'Envenimation' : rageHumaine ? 'Rage' : 'Morsure de chien'; // chien, chat, singe, autre
@@ -344,23 +352,31 @@ const FicheSchemas = (function () {
   SCHEMAS.pfa = {
     id: 'pfa', code: '09_BJ', court: 'PFA (paralysie flasque aiguë)', titre: 'Investigation d\u2019un cas de paralysie flasque aiguë', aide: 'Tout enfant de moins de 15 ans avec une paralysie flasque aiguë, ou toute personne avec une paralysie évoquant une poliomyélite.',
     sections: [
-      sec('Identification', [txt('nom', 'Nom(s) du malade', { r: true, w: 2 }), txt('parent', 'Père / mère', { w: 2 }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (ans, si date inconnue)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois)', { min: 0, max: 24 }), rad('sexe', 'Sexe', SEXE, { r: true }),
-        txt('zoneSanitaire', 'District de santé / zone sanitaire', { v: '@fs.ZoneSanitaire' }), F('geoDep', 'depResidence', 'Département (province)', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }),
-        txt('fsProche', 'Formation sanitaire la plus proche'), txt('adresse', 'Adresse'), txt('village', 'Village'), txt('ville', 'Ville'), gps()]),
-      sec('Notification et enquête', [txt('notifNom', 'Cas notifié par', { v: '@user.nom', w: 2 }), dat('dateNotification', 'Date de notification', { r: true, v: '@today' }), dat('dateEnquete', 'Date de l\u2019enquête')]),
-      sec('Hospitalisation', [rad('hospitalise', 'Hospitalisé(e)', OUI_NON), dat('dateAdmission', 'Date d\u2019admission', { si: on('hospitalise', 'Oui') }), txt('numHospit', 'Numéro d\u2019hospitalisation', { si: on('hospitalise', 'Oui') }), txt('hopital', 'Nom / adresse de l\u2019hôpital', { w: 2, si: on('hospitalise', 'Oui') })]),
-      sec('Histoire de la maladie', [dat('dateDebutParalysie', 'Date de début de la paralysie', { r: true }), rad('fievre', 'Fièvre au début de la paralysie', OUI_NON_9), rad('paralysieProgressive', 'Paralysie progressive (0 à 3 jours)', OUI_NON_9), rad('paralysieFlasque', 'Paralysie flasque et aiguë', OUI_NON_9), rad('asymetrique', 'Paralysie asymétrique', OUI_NON_9),
-        mul('sitesParalysie', 'Site de la paralysie (BG bras gauche · BD bras droit · JG jambe gauche · JD jambe droite)', ['BG', 'BD', 'JG', 'JD']), rad('sensibleDouleur', 'Membre(s) paralysé(s) sensibles à la douleur', OUI_NON), rad('injection', 'Injection intramusculaire avant la paralysie', OUI_NON),
-        mul('injectionSites', 'Site d\u2019injection', ['Droit : bras', 'Droit : avant-bras', 'Droit : fesse', 'Droit : cuisse', 'Droit : jambe', 'Gauche : bras', 'Gauche : avant-bras', 'Gauche : fesse', 'Gauche : cuisse', 'Gauche : jambe'], { si: on('injection', 'Oui') }),
-        F('cim', 'diagnostic', 'Diagnostic probable (CIM-10)', { w: 4 })].concat(lieux)),
-      sec('Après enquête, était-ce réellement un cas de PFA ?', [rad('reellementPfa', 'Réellement un cas de PFA', OUI_NON, { r: true, v: 'Oui' }), note('Si « Non », laissez le reste du formulaire vide.')]),
-      sec('Antécédents vaccinaux', [num('nbDosesVpo', 'Nombre total de doses de VPO (hors dose de naissance ; 99 = inconnu)', { min: 0, w: 2 }), dat('dVpoNaiss', 'VPO : naissance'), dat('dVpo1', 'VPO : 1ère dose'), dat('dVpo2', 'VPO : 2ème dose'), dat('dVpo3', 'VPO : 3ème dose'), dat('dVpo4', 'VPO : 4ème dose'), dat('dVpoDerniere', 'Date de la dernière dose (si plus de 4)'),
-        num('vpoAvs', 'Doses de VPO reçues lors des campagnes (99 = inconnu)', { min: 0 }), num('vpoRoutine', 'Doses de VPO reçues en routine', { min: 0 }), dat('dateVpoAvs', 'Date dernière dose VPO (campagne)'), num('vpiAvs', 'Doses de VPI reçues lors des campagnes', { min: 0 }), num('vpiRoutine', 'Doses de VPI reçues en routine', { min: 0 }), dat('dateVpiAvs', 'Date dernière dose VPI (campagne)'), sel('sourceVacc', 'Source d\u2019information sur la vaccination en routine', ['Carte', 'Histoire'])], { si: on('reellementPfa', 'Oui') }),
-      sec('Prélèvement des selles', [dat('dSelle1', 'Date du 1er échantillon'), dat('dSelle2', 'Date du 2ème échantillon'), dat('dExpCentral', 'Date d\u2019expédition vers le niveau central'), dat('dRecCentral', 'Date de réception au niveau central'), dat('dExpLabo', 'Date d\u2019expédition vers le laboratoire')], { si: on('reellementPfa', 'Oui') }),
-      sec('Suivi et classification finale', [dat('dateSuivi', 'Date de l\u2019examen de suivi'), sel('resultatSuivi', 'Résultat de l\u2019examen de suivi', ['Paralysie résiduelle flasque', 'Pas de paralysie résiduelle', 'Perdu de vue', 'Décès avant le suivi', 'Paralysie résiduelle spastique']), sel('immunodeprime', 'État immunodéprimé', OUI_NON_9),
-        sel('classification', 'Classification finale du cas', ['Polio confirmé', 'Compatible', 'Exclu', 'N\u2019est pas un cas de PFA', 'PVDVc', 'PVDVa', 'PVDVi'], { w: 2 }), sel('serotype', 'Sérotype', ['1', '2', '3'])], { repli: true }),
-      sec('Enquêteur', [txt('enqNom', 'Nom', { v: '@user.nom' }), txt('enqTitre', 'Titre', { v: '@user.qualif' }), txt('enqStructure', 'Structure de provenance', { v: '@fs.Nom' }), txt('enqAdresse', 'Adresse'), tel('enqTel', 'Téléphone', { v: '@user.tel' })])
+      sec('Identification', [txt('nom', 'Nom(s) du malade', { r: true, w: 2 }), txt('parent', 'Prénom du père ou de la mère', { r: true, w: 2 }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (ans, si date inconnue)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois)', { min: 0, max: 24 }), rad('sexe', 'Sexe', SEXE, { r: true }),
+        F('geoDep', 'depResidence', 'Département de résidence', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune de résidence', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('arrondissement', 'Arrondissement', { r: true }), txt('village', 'Village', { r: true }), txt('ville', 'Ville (= commune)', { copie: 'comResidence' }),
+        F('select', 'fsProche', 'Formation sanitaire la plus proche (publique)', { w: 2, o: [], src: 'fsProches', r: d => fsProches(d).length > 0 }), txt('adresse', 'Adresse — vide : M/nom de famille'), gps()]),
+      notificateur([dat('dateEnquete', 'Date de l\u2019enquête (= notification)', { copie: 'dateNotification' })]),
+      sec('Hospitalisation', [rad('hospitalise', 'Hospitalisé(e)', OUI_NON, { r: true }), dat('dateAdmission', 'Date d\u2019admission', { r: true, si: on('hospitalise', 'Oui') }), txt('numHospit', 'Numéro d\u2019hospitalisation', { si: on('hospitalise', 'Oui') }), txt('hopital', 'Nom / adresse de l\u2019hôpital', { r: true, w: 2, si: on('hospitalise', 'Oui') })]),
+      sec('Histoire de la maladie', [dat('dateDebutParalysie', 'Date de début de la paralysie', { r: true }), rad('fievre', 'Fièvre au début de la paralysie', OUI_NON_9, { r: true }), rad('paralysieProgressive', 'Paralysie progressive (0 à 3 jours)', OUI_NON_9, { r: true }), rad('paralysieFlasque', 'Paralysie flasque et aiguë', OUI_NON_9, { r: true }), rad('asymetrique', 'Paralysie asymétrique', OUI_NON_9, { r: true }),
+        mul('sitesParalysie', 'Site de la paralysie (BG bras gauche · BD bras droit · JG jambe gauche · JD jambe droite)', ['BG', 'BD', 'JG', 'JD'], { r: true }), rad('sensibleDouleur', 'Membre(s) paralysé(s) sensibles à la douleur', OUI_NON, { r: true }), rad('injection', 'Injection intramusculaire avant la paralysie', OUI_NON, { r: true }),
+        mul('injectionSites', 'Site d\u2019injection', ['Droit : bras', 'Droit : avant-bras', 'Droit : fesse', 'Droit : cuisse', 'Droit : jambe', 'Gauche : bras', 'Gauche : avant-bras', 'Gauche : fesse', 'Gauche : cuisse', 'Gauche : jambe'], { r: true, si: on('injection', 'Oui') }),
+        txt('diagnostic', 'Diagnostic probable', { w: 4, v: 'Suspicion de poliomyélite' })].concat(lieux.map(f => { const m = /^(mois|jours)(\d)$/.exec(f.k); return m ? Object.assign({}, f, { r: d => !!d['lieu' + m[2]] && ['mois', 'jours'].every(x => !d[x + m[2]] && d[x + m[2]] !== 0) && m[1] === 'jours' }) : f; }))),
+      sec('Après enquête, était-ce réellement un cas de PFA ?', [rad('reellementPfa', 'Réellement un cas de PFA', OUI_NON, { r: true }), note('Si « Non », laissez le reste du formulaire vide.')]),
+      sec('Antécédents vaccinaux', [dat('dVpoNaiss', 'VPO : naissance'), dat('dVpo1', 'VPO : 1ère dose'), dat('dVpo2', 'VPO : 2ème dose'), dat('dVpo3', 'VPO : 3ème dose'), dat('dVpo4', 'VPO : 4ème dose'), dat('dVpoDerniere', 'Date de la dernière dose (si plus de 4)'),
+        num('vpoRoutine', 'Doses de VPO en routine, hors naissance (99 = inconnu)', { min: 0, w: 2 }), num('vpoAvs', 'Doses de VPO en campagne (99 = inconnu)', { min: 0 }), dat('dateVpoAvs', 'Date dernière dose VPO (campagne)'), num('vpiAvs', 'Doses de VPI en campagne (99 = inconnu)', { min: 0 }), num('vpiRoutine', 'Doses de VPI en routine (99 = inconnu)', { min: 0 }), dat('dateVpiAvs', 'Date dernière dose VPI (campagne)'), sel('sourceVacc', 'Source d\u2019information (Carte d\u2019office si une date est saisie)', ['Carte', 'Histoire'])], { si: on('reellementPfa', 'Oui') }),
+      sec('Prélèvement des selles', [dat('dSelle1', 'Date du 1er échantillon'), dat('dSelle2', 'Date du 2ème échantillon')], { si: on('reellementPfa', 'Oui') })
     ],
+    completer: d => {
+      d.dateEnquete = d.dateNotification; d.ville = d.comResidence;
+      if (!d.adresse && d.nom) d.adresse = 'M/' + String(d.nom).trim().split(/\s+/)[0].toUpperCase();
+      const dates = ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].filter(k => d[k]).length;
+      const vide = v => v === undefined || v === null || v === '';
+      if (vide(d.vpoRoutine) && dates) d.vpoRoutine = String(dates);
+      if (dates || d.dVpoNaiss) d.sourceVacc = 'Carte';
+      // Total = VPO + VPI, campagne et routine ; 99 dès qu'une valeur est inconnue
+      const v = ['vpoAvs', 'vpoRoutine', 'vpiAvs', 'vpiRoutine'].map(k => d[k]).filter(x => !vide(x)).map(Number);
+      d.nbDosesVpo = !v.length ? '' : String(v.indexOf(99) !== -1 ? 99 : v.reduce((a, b) => a + b, 0));
+    },
     meta: d => base(d, { maladie: 'PFA', deces: d.resultatSuivi === 'Décès avant le suivi', statut: (d.reellementPfa === 'Non' || d.classification === 'N\u2019est pas un cas de PFA') ? 'Exclu' : confirme(d.classification) ? 'Confirmé' : 'Suspect' })
   };
 
@@ -370,7 +386,7 @@ const FicheSchemas = (function () {
     id: 'pfa_contact', code: '10_BJ', court: 'Contact d\u2019un cas de PFA', titre: 'Investigation des contacts et non-contacts d\u2019un cas de PFA', aide: 'Une fiche par contact ou non-contact sélectionné. Le cas index doit déjà être notifié (fiche 09_BJ).',
     sections: [
       sec('Cas index', [F('select', 'casIndex', 'Cas de PFA index (fiche 09_BJ)', { r: true, w: 3, src: 'pfaCases', o: [] }), sel('numContact', 'Numéro du contact', ['C1', 'C2', 'C3'], { r: true }), txt('epid', 'Numéro EPID du contact (si connu)', { w: 2 })]),
-      sec('Contact / non-contact', [sel('raison', 'Raison du prélèvement', ['Contact', 'Non-contact', 'Surveillance nOPV2', 'Inadéquat', 'Autre'], { r: true }), txt('raisonAutre', 'Autre raison (précisez)', { si: on('raison', 'Autre') }), txt('nom', 'Nom du contact / non-contact', { r: true, w: 2 }), txt('adresse', 'Adresse', { w: 2 }), txt('aireSante', 'Aire de santé'), txt('zoneSante', 'Zone de santé', { v: '@fs.ZoneSanitaire' }),
+      sec('Contact / non-contact', [sel('raison', 'Raison du prélèvement', ['Contact', 'Non-contact', 'Surveillance nOPV2', 'Inadéquat', 'Autre'], { r: true }), txt('raisonAutre', 'Autre raison (précisez)', { si: on('raison', 'Autre') }), txt('nom', 'Nom du contact / non-contact', { r: true, w: 2 }), txt('adresse', 'Adresse', { w: 2 }), txt('aireSante', 'Aire de santé'), txt('zoneSante', 'Zone de santé', { v: '@fs.ZoneSigle' }),
         F('geoDep', 'depContact', 'Département', { v: '@fs.Departement' }), txt('pays', 'Pays', { v: 'Bénin' }),
         sel('relation', 'Type de relation avec le cas', ['Vit dans le même ménage', 'Vit dans le même ménage sans relation familiale', 'Relation familiale mais ne vit pas dans le même ménage', 'Ami de jeu', 'Voisin', 'Ami d\u2019école', 'Autre'], { w: 2 }), sel('periodeExposition', 'Période d\u2019exposition au cas index', ['Dans les 7 jours avant le début des paralysies', 'Dans les 2 semaines après le début des paralysies'], { w: 2 }),
         dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (années)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois)', { min: 0, max: 24 }), rad('sexe', 'Sexe', SEXE)]),
@@ -392,7 +408,7 @@ const FicheSchemas = (function () {
     sections: [
       sec('Fiche', [dat('dateNotification', 'Date', { r: true, v: '@today' }), txt('epidDdd', 'N° EPID : BEN / DDD (3 lettres du département)'), txt('epidCcc', 'CCC (3 lettres de la commune)'), txt('epidAa', 'AA (2 derniers chiffres de l\u2019année)'), txt('epidNnnn', 'NNNN (numéro à 4 chiffres)')]),
       sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { min: 0 }),
-        F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), txt('zoneSanitaire', 'Zone sanitaire (ZS)', { v: '@fs.ZoneSanitaire' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('fsNomPatient', 'Formation sanitaire (FS)', { v: '@fs.Nom' }),
+        F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), txt('zoneSanitaire', 'Zone sanitaire (ZS)', { v: '@fs.ZoneSigle' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('fsNomPatient', 'Formation sanitaire (FS)', { v: '@fs.Nom' }),
         txt('adresseC', 'Adresse : C/'), txt('maison', 'Maison'), tel('telephone', 'Téléphone'), txt('village', 'Quartier / village'), txt('arrondissement', 'Arrondissement')]),
       sec('Si nouveau-né, produit pris', [mul('produitPrisPar', 'Produit pris', ['Par le patient', 'Par l\u2019allaitement', 'Par la mère pendant la grossesse']), sel('trimestre', 'Trimestre de la grossesse', ['1er trimestre', '2ème trimestre', '3ème trimestre'], { si: { k: 'produitPrisPar', inclut: 'Par la mère pendant la grossesse' } })]),
       sec('Antécédents / facteurs favorisants', [mul('antecedents', 'Cochez ce qui s\u2019applique', ANT_MAPI), txt('antecedentsAutre', 'Autres (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autres' } })]),
@@ -449,8 +465,6 @@ const FicheSchemas = (function () {
   // 09_BJ : « pas un cas de PFA » = il ne reste que la classification ; dates de doses et lieux visités au fur et à mesure
   saut('pfa', ['dateSuivi', 'resultatSuivi', 'immunodeprime', 'serotype'], 'reellementPfa', { ne: 'Non' });
   saut('pfa', ['serotype'], 'classification', { in: ['Polio confirmé', 'PVDVc', 'PVDVa', 'PVDVi'] });
-  [1, 2, 3, 4].forEach(i => saut('pfa', ['dVpo' + i], 'nbDosesVpo', { gte: i }));
-  saut('pfa', ['dVpoDerniere'], 'nbDosesVpo', { gt: 4 });
   [1, 2, 3, 4].forEach(i => saut('pfa', ['mois' + i, 'jours' + i], 'lieu' + i, rempli));
   [2, 3, 4].forEach(i => saut('pfa', ['lieu' + i], 'lieu' + (i - 1), rempli));
   // 10_BJ : un non-contact n'a ni relation ni période d'exposition ; pas de prélèvement = pas de résultats
@@ -494,6 +508,30 @@ const FicheSchemas = (function () {
     }
   };
 
+  // Formations sanitaires publiques de l'arrondissement de résidence (à défaut, de la commune)
+  const fsProches = d => {
+    const net = v => String(v || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let l = []; try { l = JSON.parse(localStorage.getItem('notif_fs')) || []; } catch (e) { /* liste pas encore chargée */ }
+    const com = l.filter(x => net(x.c) === net(d.comResidence)), arr = com.filter(x => net(x.a) === net(d.arrondissement));
+    return (arr.length ? arr : com).map(x => x.n).sort();
+  };
+  // 08_BJ : tout est obligatoire, sauf les exceptions
+  const RAGE = SCHEMAS.rage.sections;
+  RAGE.forEach(s => {
+    if (/^Prél/.test(s.titre)) return;
+    s.champs.forEach(f => { if (f.k && ['adresse', 'gps', 'parent', 'dateNaissance', 'ageAns', 'ageMois', 'dateDebut', 'fsProche'].indexOf(f.k) === -1) f.r = true; });
+    const v = s.champs.findIndex(f => f.k === 'village');
+    if (v !== -1) s.champs.splice(v + 1, 0, txt('quartier', 'Quartier (= village)', { copie: 'village' }));
+    s.champs.forEach(f => {
+      if (f.k === 'parent') { f.r = mineur; f.l = 'Père / mère (obligatoire si moins de 18 ans)'; }
+      if (f.k === 'dateDebut') f.r = true;
+      if (f.k === 'fsProche') f.r = d => fsProches(d).length > 0;
+      if (f.k === 'adresse') f.l = 'Adresse — vide : M/nom de famille';
+      // Vaccination et devenir : sans objet pour un serpent, un scorpion ou un insecte
+      if (/^animal(Vacc|Isole|Type|Devenir)$/.test(f.k)) f.si = { k: 'animal', pas: ['Serpent', 'Scorpion', 'Insectes'] };
+    });
+  });
+
   // Village obligatoire sur toutes les fiches
   Object.keys(SCHEMAS).forEach(t => SCHEMAS[t].sections.forEach(s => s.champs.forEach(f => { if (f.k === 'village') f.r = true; })));
 
@@ -533,8 +571,8 @@ const FicheSchemas = (function () {
     fhv: [N + 'vaccFhvDate', N + 'dateDebut dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi dateReceptionLabo@heureReceptionLabo dateResultatsClinicien', 'dateDebut dateHospit', 'dateDebut dateDeces@heureDeces', 'datePrelevement dateConfirmation', 'dateDebut dateNotification dateReceptionFiche'],
     tetanos_neonatal: [TD, N + 'dateDebut dateAdmission', 'dateDebut dateNotification dateEnquete', 'dateNotification dateReponse'],
     mpox: [N + 'dateConsultation datePrelevement dateEnvoi dateReceptionLabo dateResultat', N + 'fievreDate', N + 'eruptionDate', N + 'vaccDerniere', N + 'dateNotification'],
-    rage: [N + 'dateExposition dateDebut dateNotification', 'dateExposition dateConsultation ' + LAB + 'labResultatsZS labEnvoiClinicien'],
-    pfa: [N + 'dVpoNaiss<dVpo1<dVpo2<dVpo3<dVpo4<dVpoDerniere', N + 'dateDebutParalysie dateNotification dateEnquete', 'dateDebutParalysie dSelle1<dSelle2 dExpCentral dRecCentral dExpLabo', 'dateDebutParalysie dateSuivi'],
+    rage: [N + 'dateExposition dateDebut dateConsultation dateNotification', 'dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi'],
+    pfa: [N + 'dateAdmission', N + 'dVpoNaiss<dVpo1<dVpo2<dVpo3<dVpo4<dVpoDerniere', N + 'dateDebutParalysie dateNotification dateEnquete', 'dateDebutParalysie dSelle1<dSelle2 dExpCentral dRecCentral dExpLabo', 'dateDebutParalysie dateSuivi'],
     pfa_contact: [N + 'vpoDerniere', N + 'datePrelevement dateEnvoi dateReceptionLabo dateResultats', N + 'dateNotification'],
     mapi: [N + 'datePrise dateApparition dateNotification']
   };
@@ -580,6 +618,15 @@ const FicheSchemas = (function () {
     if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
     const faux = (k, l, chrono) => m.push({ k, l, erreur: true, chrono });
     const ordre = incoherences(type, d);
+    if (type === 'pfa') {
+      // Chaque dose de routine déclarée doit avoir sa date (jusqu'à la 4e ; au-delà, la dernière)
+      const n = Number(d.vpoRoutine);
+      if (n && n !== 99) ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].slice(0, Math.min(n, 5)).forEach((k, i) => { if (!d[k]) faux(k, 'VPO : ' + n + ' dose(s) déclarée(s), indiquez la date ' + (i === 4 ? 'de la dernière dose' : 'de la dose ' + (i + 1))); });
+      if (n === 99 && ['dVpo1', 'dVpo2', 'dVpo3', 'dVpo4', 'dVpoDerniere'].some(k => d[k])) faux('vpoRoutine', 'VPO en routine : 99 (inconnu) signifie qu\u2019aucune date de dose n\u2019est connue. Effacez les dates ou indiquez le nombre de doses.');
+      // Coordonnées : degrés décimaux, ou degrés minutes secondes
+      const coord = /^\s*(-?\d{1,3}([.,]\d+)?°?|\d{1,3}°\s*\d{1,2}['’′]\s*(\d{1,2}([.,]\d+)?\s*(["”″]|''))?)\s*[NSEOW]?\s*$/i;
+      ['gpsLon', 'gpsLat'].forEach(k => { if (d[k] && !coord.test(d[k])) faux(k, 'Coordonnées : en décimales (2,3912) ou en degrés (2°23\'28" E)'); });
+    }
     [['dateDebut', 'dateConsultation', 'La date de début des symptômes ne peut pas être après la date de consultation'],
      ['dateConsultation', 'datePrelevement', 'La date de prélèvement ne peut pas être avant la date de consultation'],
      ['dateConsultation', 'dateNotification', 'La date de notification ne peut pas être avant la date de consultation'],
@@ -596,7 +643,7 @@ const FicheSchemas = (function () {
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
-  return { incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

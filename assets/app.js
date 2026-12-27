@@ -307,7 +307,7 @@
   async function route(doux) {
     if (!session || (aCompleter() && session.user.Role !== 'ECRAN')) return;
     if (session.user.Role === 'ECRAN') return Ecran.demarrer();
-    if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => Object.assign(DECOUPAGE, r.communes)).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
+    if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => { Object.assign(DECOUPAGE, r.communes); try { localStorage.setItem('notif_sigles', JSON.stringify(r.sigles || {})); localStorage.setItem('notif_fs', JSON.stringify(r.fsPubliques || [])); } catch (e) { /* stockage indisponible */ } }).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
     saisie = false;
     window.onbeforeunload = null;
     const contenu = document.getElementById('contenu'); if (!contenu) return;

@@ -3,7 +3,7 @@
    Positions des champs : assets/layouts.js (FP_LAYOUTS), mesurées sur les PDF officiels (unité : point PDF, origine en haut à gauche). */
 const FichePapier = (function () {
   'use strict';
-  const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/', TAILLE = 15.5;   // une seule taille pour tout ce qui est rempli
+  const NS = 'http://www.w3.org/2000/svg', ENCRE = '#1b3a9c', DIR = 'assets/fiches/', TAILLE = 13;   // une seule taille pour tout ce qui est rempli
   const L = () => (typeof window !== 'undefined' ? window : globalThis).FP_LAYOUTS || {};
   const FICHES = { maladie: 'f01', autres_deces: 'f02', deces_maternel: 'f03', deces_neonatal: 'f04', fhv: 'f05', tetanos_neonatal: 'f06', mpox: 'f07', rage: 'f08', pfa: 'f09', pfa_contact: 'f10', mapi: 'f11' };
   const dispo = id => !!(FICHES[id] && L()[FICHES[id]]);
@@ -24,6 +24,8 @@ const FichePapier = (function () {
       case '@user.nom': return ((u.Prenom || '') + ' ' + (u.Nom || '')).trim(); case '@user.tel': return u.Telephone; case '@user.qualif': return u.Qualification;
       case '@annee': return info.Annee || (se && se.annee) || ''; case '@semaine': return info.Semaine || (se && se.semaine) || '';
       case '@epid': return info.NumEpid || d.numEpid || '';
+      case '@epidPfa': return info.NumEpid || d.numEpid || '';
+      case '@enqStructure': return d.enqStructure || fs.Nom;
       case '@recu': return dateIso(info.DateReception) || '';
       case '@tdrPalu.fait': return d.tdrPalu ? 'Oui' : ''; case '@gePalu.fait': return d.gePalu ? 'Oui' : '';
       case '@gps': return (d.gpsLon || d.gpsLat) ? (d.gpsLon || '') + ' ; ' + (d.gpsLat || '') : '';
@@ -42,6 +44,9 @@ const FichePapier = (function () {
     if (k[0] === '@') return special(k, d, c);
     if (k.indexOf('|') !== -1) { let x = d; for (const s of k.split('|')) { if (x === undefined || x === null) return undefined; x = x[s]; } return x; }
     if (k === 'dateNaissance' && d.dateEstimee) return '';
+    if (k === 'zoneSanitaire' && d[k] && typeof FicheSchemas === 'object') return FicheSchemas.sigleZone(d[k]);
+    // « Aucune » prise en charge n'a pas de case : écrite sur la ligne « à préciser »
+    if (k === 'priseEnChargeAutre' && [].concat(d.priseEnCharge || []).indexOf('Aucune') !== -1) return 'Aucun';
     return d[k];
   };
   const vide = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -60,7 +65,7 @@ const FichePapier = (function () {
 
   // Ce que chaque fiche demande à l'emplacement du visa : 's' signature seule, 'sc' signature et cachet, absent = rien.
   // Jamais de nom sous le visa : les fiches ont leurs propres lignes « Nom et prénom ».
-  const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 'sc', f06: 'sc', f07: 'sc', f08: 'sc', f09: 'sc', f10: 'sc', f11: 'sc' };
+  const VISA = { f01: 'sc', f02: 'sc', f03: 'sc', f04: 'sc', f05: 'sc', f06: 'sc', f07: 'sc', f08: 'sc', f10: 'sc', f11: 'sc' };
   // Le laboratoire fait foi pour l'aspect du LCR ; les résultats partent le jour où il remplit la fiche
   function avecLabo(d) {
     const l = d && d.labo; if (!l) return d || {};
@@ -71,7 +76,7 @@ const FichePapier = (function () {
   }
   // La signature se pose sur la ligne « Signature », juste après le libellé : [début, milieu de la ligne] en points.
   // Les fiches sans libellé « Signature » gardent leur emplacement.
-  const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f07: [426, 172], f08: [389, 576], f10: [173, 661], f11: [224, 745] };
+  const LIGNE_SIG = { f01: [467, 492], f02: [229, 804], f03: [308, 801], f04: [237, 746], f07: [426, 172], f08: [389, 576, 52], f10: [173, 661], f11: [224, 745] };
   const EXPOSANT = { dx: 36, dy: -2.5 };   // place du type d'hépatite par rapport à la case
   // ---- opérations de dessin (indépendantes du moteur d'affichage)
   function ops(id, d, c) {
@@ -81,23 +86,28 @@ const FichePapier = (function () {
     const texte = (p, x, y, w, s, txt, ancre, nom, cadran) => { if (txt === '' || txt === undefined || txt === null) return; R();
       if (nom && U.CLES_NOM.concat('@user.nom', '@nomVisa').indexOf(nom) !== -1) txt = U.nomPropre(txt);
       if (s >= 8) s = TAILLE;   // seul le code après le n° EPID, sans cadran, reste petit
-      out.push({ p, a: 'text', x, y: y + (R() - .5) * 1.1, w, s, txt: String(txt), rot: (R() - .5) * 2.2, ancre: ancre || 'start', cadran }); };
+      const penche = Math.min(1.6, 90 / Math.max(1, String(txt).length * s * .42));   // texte long = presque droit, pour ne pas descendre de la ligne
+      out.push({ p, a: 'text', x, y: y + (R() - .5) * .5, w, s, txt: String(txt), rot: (R() - .5) * penche, ancre: ancre || 'start', cadran }); };
     // 2e emplacement du notificateur, non prévu dans le calage d'origine
     const a = c.info && c.info.ID ? (c.info.Auteur || { nom: c.info.CreePar, Signature: c.info.Signature }) : { nom: (((c.user || {}).Prenom || '') + ' ' + ((c.user || {}).Nom || '')).trim(), tel: (c.user || {}).Telephone, qualif: (c.user || {}).Qualification };
     const defauts = { auditStructure: id === 'deces_neonatal' ? (c.fs || {}).Nom : '', notifNom: a.nom, notifTel: a.tel, notifQualif: a.qualif, notifSpecialite: a.qualif, enqNom: a.nom, enqTel: a.tel, enqTitre: a.qualif, enqStructure: (c.fs || {}).Nom };
     d = Object.assign({}, avecLabo(d));
     if (d.aspectLcr === 'Autre' && d.aspectLcrAutre) d.aspectLcr = d.aspectLcrAutre;
     if (!c.vierge) Object.keys(defauts).forEach(k => { if (!d[k] && defauts[k]) d[k] = defauts[k]; });
+    // PFA : l'enquêteur est le notificateur, adresse = commune de notification
+    if (!c.vierge && id === 'pfa') Object.assign(d, { enqNom: d.notifNom, enqTitre: d.notifQualif, enqTel: d.notifTel, enqStructure: (c.fs || {}).Nom, enqAdresse: (c.fs || {}).Commune });
+    // Bas des fiches de décès : ce sont les informations du notificateur, avec sa structure
+    if (!c.vierge && /deces/.test(id)) Object.assign(d, { auditNom: d.notifNom, auditTitre: d.notifQualif, auditTel: d.notifTel, auditStructure: (c.fs || {}).Nom || d.auditStructure });
     if (FICHES[id] === 'f05' && d.notifQualif && !c.vierge) d.notifNom = d.notifNom + ' (' + d.notifQualif + ')';
-    const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10 });
-    const EXTRA = { f02: [t('@nomVisa', 340, 807, 175)], f04: [t('@nomVisa', 345, 749, 170)], f06: [t('enqStructure', 92, 810, 100)] };
+    const t = (k, x, y, w) => ({ k, t: 't', p: 0, x, y, w, s: 10, a: 'start' });
+    const EXTRA = { f02: [t('@nomVisa', 340, 807, 175)], f04: [t('@nomVisa', 345, 749, 170)] };
     lay.f.concat(EXTRA[FICHES[id]] || []).forEach(f => {
       const v = f.k === '@nomVisa' ? (c.vierge ? '' : d.notifNom) : val(f.k, d, c);
       if (f.t === 'img') { // quand la fiche demande les deux, le cachet est posé sur la signature
         if (f.what === 'cachet' || c.vierge || !VISA[FICHES[id]]) return;
         const saisie = c.info && c.info.ID, sig = (saisie ? c.info : c.user || {}).Signature, cachet = VISA[FICHES[id]] === 'sc' ? (saisie ? c.info.Cachet : (c.user || {}).Cachet) || (c.fs || {}).Cachet : '', ligne = LIGNE_SIG[FICHES[id]], cx = ligne ? ligne[0] + 34 : f.x + f.w / 2, bas = f.y + f.h;
         const haut = Math.max(38, Math.min(48, f.h * 1.6)), large = Math.max(f.w, haut * 1.8);
-        if (sig) out.push(ligne ? { p: f.p, a: 'img', href: sig, sig: true, x: ligne[0], y: ligne[1] - 11, w: 75, h: 22, cale: 'xMinYMid meet' }
+        if (sig) out.push(ligne ? { p: f.p, a: 'img', href: sig, sig: true, x: ligne[0], y: ligne[1] - 11, w: ligne[2] || 75, h: 22, cale: 'xMinYMid meet' }
           : { p: f.p, a: 'img', href: sig, sig: true, x: f.x + f.w * .15, y: bas - f.h * .7, w: f.w * .7, h: f.h * .7 });
         if (cachet) out.push({ p: f.p, a: 'img', href: cachet, x: cx - large * .4, y: bas - haut * .8, w: large * .8, h: haut * .8 });
         return;
@@ -107,7 +117,7 @@ const FichePapier = (function () {
       if (id === 'deces_maternel' && f.k === 'nom' && String(v || '').trim().length > 12 && /\s/.test(String(v).trim())) {
         const mots = U.nomPropre(String(v).trim()).split(/\s+/);
         let n = 1; while (n < mots.length - 1 && mots[n] === mots[n].toUpperCase()) n++;
-        [[mots.slice(0, n), -6.5], [mots.slice(n), 1.5]].forEach(l => out.push({ p: f.p, a: 'text', x: f.x + f.w / 2, y: f.y + l[1], w: f.w, s: 7.5, txt: l[0].join(' '), rot: 0, ancre: 'middle' }));
+        [[mots.slice(0, n), -6.5], [mots.slice(n), 1.5]].forEach(l => out.push({ p: f.p, a: 'text', x: f.x, y: f.y + l[1] + .8, w: f.w, s: 7.5, txt: l[0].join(' '), rot: 0, ancre: 'start' }));
         return;
       }
       if (f.t === 't') { const centre = f.a !== 'start' && (f.w > 20 || f.c); texte(f.p, centre ? f.x + f.w / 2 : f.x, f.y, f.w, f.s, fmtTexte(v, f.fmt), centre ? 'middle' : 'start', f.k); }
@@ -115,7 +125,7 @@ const FichePapier = (function () {
         let parts;
         if (f.t === 'd') { const i = dateIso(v); if (!i) return; parts = [i.slice(8, 10), i.slice(5, 7), i.slice(0, 4)]; }
         else if (f.t === 'h') parts = String(v).split(':').slice(0, 2);
-        else { parts = String(v).split(f.k === '@epid' ? /[\/-]/ : '/').map(x => x.trim()); if (parts[0].toUpperCase() === 'BEN') parts.shift(); }
+        else { parts = String(v).split(f.k.indexOf('@epid') === 0 ? /[\/-]/ : '/').map(x => x.trim()); if (f.k !== '@epidPfa' && parts[0].toUpperCase() === 'BEN') parts.shift(); }
         f.segs.forEach((sg, i) => { if (parts[i] !== undefined && parts[i] !== '') texte(f.p, (sg[0] + sg[1]) / 2, f.y, sg[1] - sg[0] + 1, f.s, parts[i], 'middle', f.k, true); });
         // Le code de la maladie n'a pas de cadran : serré juste après celui du numéro
         if (f.k === '@epid' && parts[4]) texte(f.p, f.segs[3][1] + 5, f.y, 24, 7.5, parts[4], 'start', f.k);
@@ -123,6 +133,10 @@ const FichePapier = (function () {
         const i = Array.isArray(f.codes) ? f.codes.map(String).indexOf(String(v)) : -1;
         const code = Array.isArray(f.codes) ? (i < 0 ? '' : (f.base || 1) + i) : f.codes[v];
         if (code !== '' && code !== undefined) texte(f.p, f.x + f.w / 2, f.y, f.w, f.s, code, 'middle', f.k);
+      } else if (f.t === 'o') { // réponse encerclée
+        if (String(v) !== f.v) return;
+        const pt = i => { const t = i / 18 * 2.15 * Math.PI - 2; return [f.x + f.rx * Math.cos(t) + (R() - .5) * .3, f.y + f.ry * Math.sin(t) + (R() - .5) * .3]; };
+        out.push({ p: f.p, a: 'x', segs: Array.from({ length: 18 }, (_, i) => pt(i).concat(pt(i + 1))) });
       } else if (f.t === 'x') {
         const nm = x => (f.map && f.map[x] !== undefined) ? f.map[x] : x, ok = Array.isArray(v) ? v.map(nm).indexOf(f.v) !== -1 : String(nm(v)) === String(f.v);
         if (!ok) return;
