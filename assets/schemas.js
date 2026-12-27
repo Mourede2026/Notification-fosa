@@ -480,35 +480,66 @@ const FicheSchemas = (function () {
 
 
   // ==================== MAPI — Effets indésirables d'un médicament, vaccin ou produit de santé ====================
-  const EI = ['Fièvre (>38°C)', 'Urticaire', 'Réaction locale sévère (>3 jours)', 'Réaction locale sévère (<3 jours)', 'Réaction locale sévère s\u2019étendant au-delà de l\u2019articulation', 'Convulsion fébrile', 'Convulsion non fébrile', 'Abcès', 'Septicémie', 'Encéphalopathie', 'Syndrome de choc toxique', 'Thrombopénie', 'Choc anaphylactique', 'Syndrome de Lyell', 'Autres'];
-  const ANT_MAPI = ['Grossesse', 'Alcoolisme', 'Hépatopathie', 'Allergie', 'Néphropathie', 'Tabagisme', 'Remède traditionnel', 'Traitement chronique', 'Réaction antérieure au même médicament ou vaccin', 'Réaction antérieure à un autre médicament ou vaccin', 'Autres'];
+  const EI = ['Fièvre (>38°C)', 'Urticaire', 'Réaction locale sévère (>3 jours)', 'Réaction locale sévère (<3 jours)', 'Réaction locale sévère s\u2019étendant au-delà de l\u2019articulation', 'Convulsion fébrile', 'Convulsion non fébrile', 'Abcès', 'Septicémie', 'Encéphalopathie', 'Syndrome de choc toxique', 'Thrombopénie', 'Choc anaphylactique', 'Syndrome de Lyell', 'Autres', 'Aucun'];
+  const ANT_MAPI = ['Grossesse', 'Alcoolisme', 'Hépatopathie', 'Allergie', 'Néphropathie', 'Tabagisme', 'Remède traditionnel', 'Traitement chronique', 'Réaction antérieure au même médicament ou vaccin', 'Réaction antérieure à un autre médicament ou vaccin', 'Autres', 'Aucun'];
   const EFFET_APRES = ['Disparu', 'Diminué', 'Persisté'];
+  const PRODUIT = {
+    types: ['Médicament', 'Vaccin', 'Solvant', 'Plante médicinale', 'Autre produit de santé'],
+    voies: ['Orale', 'Intramusculaire (IM)', 'Intraveineuse (IV)', 'Perfusion intraveineuse', 'Sous-cutanée (SC)', 'Intradermique (ID)', 'Sublinguale', 'Rectale', 'Vaginale', 'Cutanée', 'Transdermique', 'Inhalation', 'Nasale', 'Oculaire', 'Auriculaire', 'Intra-articulaire', 'Intrathécale', 'Péridurale', 'Autre'],
+    indications: ['Prévention (vaccination)', 'Prévention (chimioprophylaxie)', 'Traitement d\u2019une maladie', 'Soulagement de symptômes', 'Supplémentation / nutrition', 'Diagnostic', 'Contraception', 'Anesthésie', 'Autre'],
+    conditions: ['Automédication', 'Pharmacodépendance', 'Erreur thérapeutique', 'Prescription médicale'],
+    acquisitions: ['Pharmacie', 'Formation sanitaire', 'Rue', 'Autres'],
+    parties: ['Racine', 'Écorce', 'Feuille', 'Fleur'],
+    stades: ['1', '2', '3', '4'],
+    injections: ['Intramusculaire (IM)', 'Intraveineuse (IV)', 'Perfusion intraveineuse', 'Sous-cutanée (SC)', 'Intradermique (ID)', 'Intra-articulaire', 'Intrathécale', 'Péridurale'],
+    sites: ['Bras droit', 'Bras gauche', 'Avant-bras droit', 'Avant-bras gauche', 'Fesse droite', 'Fesse gauche', 'Cuisse droite', 'Cuisse gauche', 'Jambe droite', 'Jambe gauche', 'Autre']
+  };
+  // Sigle d'un site d'injection : première lettre de chaque mot (Avant-bras gauche = ABG)
+  const sigleSite = v => PRODUIT.sites.indexOf(v) === -1 ? String(v || '') : v.split(/[\s-]+/).map(m => m.charAt(0)).join('').toUpperCase();
+  const nouveauNe = d => nonVide(d.ageJours) && !Number(d.ageAns || 0) && !Number(d.ageMois || 0) && Number(d.ageJours) <= 28;
+  // Délai entre la prise et l'apparition : mois, jours, heures, minutes. Heures et minutes seulement si les deux heures sont connues.
+  function delaiApparition(d) {
+    const lire = (j, h) => { const a = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(j || '')); if (!a) return null; const b = /^(\d\d):(\d\d)/.exec(String(h || '')); return new Date(Date.UTC(+a[1], a[2] - 1, +a[3], b ? +b[1] : 0, b ? +b[2] : 0)); };
+    const heures = !!(d.heurePrise && d.heureApparition);
+    const t0 = lire(d.datePrise, heures && d.heurePrise), t1 = lire(d.dateApparition, heures && d.heureApparition);
+    if (!t0 || !t1 || t1 < t0) return null;
+    const plusMois = m => { const fin = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth() + m + 1, 0)).getUTCDate(); const x = new Date(t0); x.setUTCDate(1); x.setUTCMonth(t0.getUTCMonth() + m); x.setUTCDate(Math.min(t0.getUTCDate(), fin)); return x; };
+    let mois = (t1.getUTCFullYear() - t0.getUTCFullYear()) * 12 + t1.getUTCMonth() - t0.getUTCMonth();
+    if (plusMois(mois) > t1) mois--;
+    const reste = Math.round((t1 - plusMois(mois)) / 6e4), out = { delaiMois: mois, delaiJours: Math.floor(reste / 1440) };
+    if (heures) { out.delaiHeures = Math.floor(reste % 1440 / 60); out.delaiMinutes = reste % 60; }
+    return out;
+  }
   SCHEMAS.mapi = {
     id: 'mapi', code: 'MAPI', court: 'MAPI / Effet indésirable', titre: 'Notification des effets indésirables dus à un médicament, un vaccin ou un produit de santé', aide: 'Manifestation post-vaccinale indésirable (MAPI) ou effet indésirable d\u2019un médicament ou d\u2019un produit de santé.',
     sections: [
-      sec('Fiche', [dat('dateNotification', 'Date', { r: true, v: '@today' }), txt('epidDdd', 'N° EPID : BEN / DDD (3 lettres du département)'), txt('epidCcc', 'CCC (3 lettres de la commune)'), txt('epidAa', 'AA (2 derniers chiffres de l\u2019année)'), txt('epidNnnn', 'NNNN (numéro à 4 chiffres)')]),
-      sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { min: 0 }),
-        F('geoDep', 'depResidence', 'Département', { r: true, v: '@fs.Departement' }), txt('zoneSanitaire', 'Zone sanitaire (ZS)', { v: '@fs.ZoneSigle' }), F('geoCom', 'comResidence', 'Commune', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('fsNomPatient', 'Formation sanitaire (FS)', { v: '@fs.Nom' }),
-        txt('adresseC', 'Adresse : C/'), txt('maison', 'Maison'), tel('telephone', 'Téléphone'), txt('village', 'Quartier / village'), txt('arrondissement', 'Arrondissement')]),
-      sec('Si nouveau-né, produit pris', [mul('produitPrisPar', 'Produit pris', ['Par le patient', 'Par l\u2019allaitement', 'Par la mère pendant la grossesse']), sel('trimestre', 'Trimestre de la grossesse', ['1er trimestre', '2ème trimestre', '3ème trimestre'], { si: { k: 'produitPrisPar', inclut: 'Par la mère pendant la grossesse' } })]),
-      sec('Antécédents / facteurs favorisants', [mul('antecedents', 'Cochez ce qui s\u2019applique', ANT_MAPI), txt('antecedentsAutre', 'Autres (précisez)', { w: 4, si: { k: 'antecedents', inclut: 'Autres' } })]),
-      sec('Événement(s) indésirable(s)', [mul('evenements', 'Événements observés', EI), txt('evenementAutre', 'Si autres, décrire', { w: 4, si: { k: 'evenements', inclut: 'Autres' } }),
-        dat('datePrise', 'Date de prise / vaccination', { r: true }), dat('dateApparition', 'Date d\u2019apparition de l\u2019événement', { r: true }),
-        note('Sinon, délai d\u2019apparition après la prise / vaccination :'), num('delaiMinutes', 'Minutes', { min: 0 }), num('delaiHeures', 'Heures', { min: 0 }), num('delaiJours', 'Jours', { min: 0 }), num('delaiMois', 'Mois', { min: 0 })]),
-      sec('Produits suspects (médicaments, vaccins, solvants et plantes médicinales)', [
-        F('table', 'produits', 'Produits suspects', { w: 4, nb: 5, cols: [{ k: 'nom', l: 'Nom du produit' }, { k: 'fabricant', l: 'Nom du fabricant' }, { k: 'achat', l: 'Lieu d\u2019achat' }, { k: 'lot', l: 'N° de lot' }, { k: 'peremption', l: 'Date de péremption (si PCV préciser stade)' }, { k: 'voie', l: 'Voie d\u2019administration' }, { k: 'posologie', l: 'Posologie' }, { k: 'indication', l: 'Indication / motif du traitement' }, { k: 'debut', l: 'Date de début', type: 'date' }, { k: 'fin', l: 'Date de fin', type: 'date' }, { k: 'quantite', l: 'Quantité totale prise' }] }),
-        mul('contexte', 'À cocher en cas de', ['Automédication', 'Pharmacodépendance', 'Erreur thérapeutique', 'Prescription médicale'])]),
-      sec('Gravité', [mul('gravite', 'Gravité de l\u2019événement', ['Hospitalisation', 'Prolongation d\u2019hospitalisation', 'Incapacité ou invalidité permanente', 'Mise en jeu du pronostic vital', 'Malformation congénitale', 'Décès'])]),
+      sec('Fiche', [dat('dateNotification', 'Date de notification', { r: true, v: '@today' }), note('N° EPID : BEN / département / commune / année sont remplis automatiquement ; le numéro (chiffres seulement) est saisi après l\u2019enregistrement par le point focal.')]),
+      sec('Patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénoms', { r: true }), rad('sexe', 'Sexe', SEXE, { r: true }), dat('dateNaissance', 'Date de naissance (non imprimée)'), num('ageAns', 'Âge : années', { min: 0, max: 120 }), num('ageMois', 'Âge : mois', { min: 0, max: 24 }), num('ageJours', 'Âge : jours', { min: 0, max: 31 }), num('poids', 'Poids (kg)', { r: true, min: 0, step: 0.1 }), num('taille', 'Taille (cm)', { r: true, min: 0 }),
+        F('geoDep', 'depResidence', 'Département de résidence', { r: true, v: '@fs.Departement' }), F('geoCom', 'comResidence', 'Commune de résidence', { r: true, dep: 'depResidence', v: '@fs.Commune' }), txt('arrondissement', 'Arrondissement'), txt('village', 'Quartier / village'),
+        txt('maison', 'Maison — vide : nom de famille'), tel('telephone', 'Téléphone du patient ou d\u2019un parent')]),
+      sec('Si nouveau-né, produit pris', [mul('produitPrisPar', 'Produit pris', ['Par le patient', 'Par l\u2019allaitement', 'Par la mère pendant la grossesse', 'Autre'], { r: nouveauNe }), sel('trimestre', 'Trimestre de la grossesse', ['1er trimestre', '2ème trimestre', '3ème trimestre'], { r: true, si: { k: 'produitPrisPar', inclut: 'Par la mère pendant la grossesse' } }), txt('produitPrisAutre', 'Autre manière (précisez)', { r: true, w: 2, si: { k: 'produitPrisPar', inclut: 'Autre' } })]),
+      sec('Antécédents / facteurs favorisants', [mul('antecedents', 'Cochez ce qui s\u2019applique', ANT_MAPI, { r: true, exclusif: 'Aucun' }), txt('antecedentsAutre', 'Autres (précisez)', { r: true, w: 4, si: { k: 'antecedents', inclut: 'Autres' } })]),
+      sec('Événement(s) indésirable(s)', [mul('evenements', 'Événements observés', EI, { r: true, exclusif: 'Aucun' }), txt('evenementAutre', 'Si autres, décrire', { r: true, w: 4, si: { k: 'evenements', inclut: 'Autres' } }),
+        dat('datePrise', 'Date de prise / vaccination', { r: true }), heu('heurePrise', 'Heure de prise (facultatif)'), dat('dateApparition', 'Date d\u2019apparition de l\u2019événement', { r: true }), heu('heureApparition', 'Heure d\u2019apparition (facultatif)'),
+        note('Délai d\u2019apparition : calculé d\u2019après les dates, et les heures si les deux sont saisies.'), num('delaiMois', 'Mois', { min: 0 }), num('delaiJours', 'Jours', { min: 0 }), num('delaiHeures', 'Heures', { min: 0, max: 23 }), num('delaiMinutes', 'Minutes', { min: 0, max: 59 })]),
+      sec('Produits suspects (médicaments, vaccins, solvants et plantes médicinales)', [F('produits', 'produits', 'Un bloc par produit', { w: 4, listes: PRODUIT })]),
+      sec('Gravité', [mul('gravite', 'Signes de gravité (s\u2019il y en a) — le point focal et la zone sanitaire sont alertés', ['Hospitalisation', 'Prolongation d\u2019hospitalisation', 'Incapacité ou invalidité permanente', 'Mise en jeu du pronostic vital', 'Malformation congénitale', 'Décès'])]),
       sec('Évolution', [rad('evolution', 'Évolution', ['Guérison sans séquelle', 'Guérison avec séquelle', 'Pas encore guéri', 'Complications', 'Décès', 'Inconnu'], { r: true, w: 4 })]),
-      sec('Attitude adoptée', [rad('arretMedicament', 'Arrêt du médicament', OUI_NON), rad('arretEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('arretMedicament', 'Oui') }),
-        rad('diminutionDose', 'Diminution de la dose du médicament', OUI_NON), rad('diminutionEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('diminutionDose', 'Oui') }),
-        rad('readministre', 'Le médicament a-t-il été réadministré ?', OUI_NON), rad('reapparu', 'Si réadministré, l\u2019effet indésirable est-il réapparu ?', OUI_NON, { si: on('readministre', 'Oui') })]),
-      sec('Précisions sur le produit', [mul('lieuAcquisition', 'Pour tout produit : lieu d\u2019acquisition', ['Pharmacie', 'Formation sanitaire', 'Rue', 'Autres']), txt('lieuAcquisitionAutre', 'Autre lieu (précisez)', { w: 4, si: { k: 'lieuAcquisition', inclut: 'Autres' } }),
-        txt('lieuVaccination', 'Pour les vaccins : lieu de la vaccination', { w: 2 }), txt('siteInjection', 'Site d\u2019injection (ex. bras gauche = BG)', { w: 2 }),
-        mul('partiePlante', 'Pour les plantes médicinales : partie utilisée', ['Racine', 'Écorce', 'Feuille', 'Fleur'])]),
-      sec('Notificateur', [txt('notifNom', 'Nom et prénom', { r: true, v: '@user.nom', w: 2 }), sel('notifProfession', 'Profession', ['Médecin', 'Pharmacien', 'Dentiste', 'Sage-femme', 'Infirmier', 'Autre'], { v: '@user.profession' }), txt('notifProfessionAutre', 'Autre (précisez)', { si: on('notifProfession', 'Autre'), v: '@user.professionAutre' }),
-        txt('notifSpecialite', 'Spécialité', { v: '@user.specialite' }), tel('notifTel', 'Téléphone', { v: '@user.tel' }), F('text', 'notifEmail', 'Email', { w: 2, v: '@user.email' })])
+      sec('Attitude adoptée', [rad('arretMedicament', 'Arrêt du médicament', OUI_NON, {}), rad('arretEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('arretMedicament', 'Oui') }),
+        rad('diminutionDose', 'Diminution de la dose du médicament', OUI_NON, {}), rad('diminutionEffet', 'Si oui, l\u2019effet indésirable a', EFFET_APRES, { si: on('diminutionDose', 'Oui') }),
+        rad('readministre', 'Le médicament a-t-il été réadministré ?', OUI_NON, {}), rad('reapparu', 'Si réadministré, l\u2019effet indésirable est-il réapparu ?', OUI_NON, { si: on('readministre', 'Oui') })]),
+      sec('Notificateur', [txt('notifNom', 'Nom et prénom', { r: true, v: '@user.nom', w: 2 }), sel('notifProfession', 'Qualification', ['Médecin', 'Pharmacien', 'Dentiste', 'Sage-femme', 'Infirmier', 'Autre'], { r: true, v: '@user.profession' }), txt('notifProfessionAutre', 'Autre qualification (précisez)', { r: true, si: on('notifProfession', 'Autre'), v: '@user.professionAutre' }),
+        txt('notifSpecialite', 'Spécialité', { v: '@user.spec' }), tel('notifTel', 'Téléphone', { r: true, v: '@user.tel' }), txt('notifEmail', 'Email', { r: true, w: 2, v: '@user.email' })])
     ],
+    completer: d => {
+      if (!d.maison && d.nom) d.maison = String(d.nom).trim().toUpperCase();
+      Object.assign(d, delaiApparition(d) || {});
+      if (d.datePrise && d.dateApparition) ['delaiMois', 'delaiJours', 'delaiHeures', 'delaiMinutes'].forEach(k => { if (d[k] === undefined) d[k] = 0; });
+      (d.produits || []).forEach(p => {
+        if (d.datePrise) p.debut = d.datePrise;
+        if (!p.fin && p.debut) p.fin = p.debut;
+      });
+    },
     meta: d => base(d, { maladie: 'MAPI ou Effets Indésirable', nom: ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), deces: d.evolution === 'Décès' || (Array.isArray(d.gravite) && d.gravite.indexOf('Décès') !== -1), statut: 'Suspect' })
   };
   // ============================================================
@@ -654,7 +685,7 @@ const FicheSchemas = (function () {
     rage: [N + 'dateExposition dateDebut dateConsultation dateNotification', 'dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi'],
     pfa: [N + 'dateAdmission', N + 'dVpoNaiss<dVpo1<dVpo2<dVpo3<dVpo4<dVpoDerniere', N + 'dateDebutParalysie dateNotification dateEnquete', 'dateDebutParalysie dSelle1<dSelle2 dExpCentral dRecCentral dExpLabo', 'dateDebutParalysie dateSuivi'],
     pfa_contact: [N + 'vpoDerniere', N + 'datePrelevement dateEnvoi dateReceptionLabo dateResultats', N + 'dateNotification'],
-    mapi: [N + 'datePrise dateApparition dateNotification']
+    mapi: [N + 'datePrise@heurePrise dateApparition@heureApparition dateNotification']
   };
   // Chaque date est comparée à TOUTES celles qui la précèdent dans la chaîne (pas seulement à la voisine),
   // en ignorant les rubriques vides ou masquées. Renvoie [{ k, autre, l }] : la rubrique fautive, celle qu'elle contredit, le message.
@@ -676,6 +707,7 @@ const FicheSchemas = (function () {
         if (x === '<' || x === ' ' || !x) return;
         const [k, kh] = x.split('@');
         if (!noms[k] || !d[k]) return;
+        if (type === 'mapi' && k === 'dateNaissance' && d.dateEstimee && Number(d.ageAns) >= 1) return;
         const b = { k, kh, j: d[k], h: kh && noms[kh] ? d[kh] || '' : '', bloc };
         for (let i = vus.length - 1; i >= 0; i--) {
           const a = vus[i], strict = b.bloc === a.bloc;
@@ -699,6 +731,20 @@ const FicheSchemas = (function () {
     if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
     const faux = (k, l, chrono) => m.push({ k, l, erreur: true, chrono });
     const ordre = incoherences(type, d);
+    if (type === 'mapi') {
+      const produits = d.produits || [];
+      if (!produits.length) faux('produits', 'Renseignez au moins un produit suspect');
+      produits.forEach((p, i) => {
+        const autre = (v, t) => v === 'Autre' || v === 'Autres' ? !nonVide(t) : false;
+        const vides = [['type', 'type de produit'], ['nom', 'nom du produit'], ['fabricant', 'nom du fabricant'], ['lot', 'numéro de lot'], ['posologie', 'posologie'], ['voie', 'voie d\u2019administration'], ['indication', 'indication'], ['condition', 'condition de prise'], ['acquisition', 'lieu d\u2019acquisition']].filter(x => !nonVide(p[x[0]])).map(x => x[1]);
+        if (autre(p.voie, p.voieAutre)) vides.push('autre voie');
+        if (autre(p.indication, p.motif)) vides.push('motif');
+        if (autre(p.acquisition, p.acquisitionAutre)) vides.push('autre lieu d\u2019acquisition');
+        if (vides.length) faux('produits', 'Produit n° ' + (i + 1) + ' : ' + vides.join(', ') + ' à renseigner');
+        if (p.fin && d.datePrise && p.fin < d.datePrise) faux('produits', 'Produit n° ' + (i + 1) + ' : la date de fin ne peut pas être avant la date de prise');
+      });
+      ['antecedents', 'evenements'].forEach(k => { if ((d[k] || []).indexOf('Aucun') !== -1 && d[k].length > 1) faux(k, '« Aucun » ne peut pas être coché avec d\u2019autres réponses'); });
+    }
     (type === 'fhv' && d.contacts || []).forEach((c, i) => {
       const vides = [['nom', 'nom et prénom'], ['sexe', 'sexe'], ['lien', 'lien de parenté'], ['jours', 'jours depuis le dernier contact'], ['types', 'type de contact']].filter(x => !nonVide(c[x[0]])).map(x => x[1]);
       if (vides.length) faux('contacts', 'Contact n° ' + (i + 1) + ' : ' + vides.join(', ') + ' à renseigner');
@@ -747,7 +793,7 @@ const FicheSchemas = (function () {
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
   const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(t) !== -1;
-  return { PAYS_ETR, completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  return { sigleSite, delaiApparition, PRODUIT, nouveauNe, PAYS_ETR, completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

@@ -310,3 +310,18 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 ## Version 164
 - Profession, qualification et titre réunis en un seul champ « Profession ou qualification ».
 - Photo de profil : tous les formats d'image lisibles par le téléphone sont proposés, puis réduits automatiquement.
+
+## Versions 165 et 166 : fiche MAPI
+- Antécédents et événements : obligatoires ; « Aucun » se coche seul et s'écrit « RAS » sur la ligne « à préciser ».
+- Produits suspects sans limite (page annexe à partir du 6e) ; pour chacun : condition de prise et lieu d'acquisition, reportés par leurs numéros.
+- Délai d'apparition calculé ; sexe encerclé ; cachet centré sur la signature.
+- N° EPID sans code de maladie : BEN/DDD/CCC/AA/NNNN, numéro saisi par le point focal.
+- Spécialité choisie à l'inscription et dans « Mon compte ».
+- Signe de gravité : e-mail et avis à l'écran pour le point focal et la zone sanitaire.
+- Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Modifier > Nouvelle version**, puis redéposer le site.
+- Obligatoires : poids, taille, fabricant, numéro de lot, posologie. Attitude adoptée facultative.
+- Site d'injection (bras ou cuisse, gauche ou droit) proposé pour toute injection, facultatif.
+- N° EPID saisi par le point focal, le responsable du centre ou la zone sanitaire ; la date en haut de la fiche est celle de cette saisie.
+
+## Version 167
+- Sites d'injection de la fiche MAPI repris de la fiche PFA, avec sigles (BD, BG, ABD, ABG, FD, FG, CD, CG, JD, JG). `Code.gs` inchangé depuis la version 166.

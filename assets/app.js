@@ -89,6 +89,7 @@
         fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
         fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
       champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Profession ou qualification *', U.champProfession('', v => { f.qualification = v; }, true)),
+      champ('Spécialité', U.champSpecialite('', v => { f.specialite = v; })),
       champ('Téléphone * (10 chiffres, commençant par 01)', saisie('telephone', 'tel', true)), champ('Adresse e-mail * (le mot de passe y sera envoyé après validation)', saisie('email', 'email', true)),
       btn,
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: retour }, 'Retour à la connexion'))));
@@ -403,7 +404,7 @@
       else if (page === 'compte') { pret(); compte(zone); }
       else { redirige = true; location.hash = '#/' + defaut; }
       if (!redirige) montrer();
-      alerteDemandes(); alerteInvestigations(); alertePourCompte();
+      alerteDemandes(); alerteInvestigations(); alertePourCompte(); alerteGravite();
     } catch (e) { if (moi !== numRoute) return; affichee = true; contenu.innerHTML = ''; contenu.appendChild(h('div.alerte.rouge', e.message)); }
   }
 
@@ -617,7 +618,7 @@
 
 
   // ---------------------------------------------------------------- Fiche papier : rendu « écrit au stylo bleu » sur le canevas officiel
-  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification, CreePar: info.CreePar, Auteur: info.Auteur, Signature: info.Signature, Cachet: info.Cachet, Receveur: info.Receveur } : {}, aujourdhui: U.today() }); }
+  function ctxPapier(ctx, info) { return Object.assign({}, ctx, { info: info ? { ID: info.ID, NumEpid: info.NumEpid, DateEpid: info.DateEpid, Semaine: info.Semaine, Annee: info.Annee, DateNotification: info.DateNotification, CreePar: info.CreePar, Auteur: info.Auteur, Signature: info.Signature, Cachet: info.Cachet, Receveur: info.Receveur } : {}, aujourdhui: U.today() }); }
   function imprimerFiche(schema, donnees, ctx, info, vierge) {
     const c = Object.assign(ctxPapier(ctx, vierge ? null : info), { vierge: !!vierge });
     if (!FichePapier.imprimer(schema.id, vierge ? {} : donnees, c)) Impression.imprimer(schema, donnees, ctx);
@@ -645,13 +646,14 @@
 
   // Numéro EPID : saisi par le point focal ou le RCSE une fois la fiche enregistrée dans le DHIS2
   function epidBloc(info) {
-    const peut = session.user.Role === 'ADMIN' || (session.user.Role === 'FOCAL' && !coord());
+    // point focal, responsable du centre, zone sanitaire (RCSE)
+    const peut = session.user.Role === 'ADMIN' || (session.user.Role === 'FOCAL' && (!coord() || zs())) || (session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP' && !session.user.ServiceId);
     if (!peut) return info.NumEpid ? h('div.bandeau-fs', h('b', 'N° EPID : '), info.NumEpid) : null;
-    if (info.CodeEpid === '') return h('div.bandeau-fs', 'Pas de numéro EPID pour cet événement.');
+    if (info.CodeEpid === '' && info.Type !== 'mapi') return h('div.bandeau-fs', 'Pas de numéro EPID pour cet événement.');
     let v = info.NumEpid || '';
     return h('div.carte.epid', h('label', { for: 'epid' }, h('b', 'N° de cas généré par le DHIS2')), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' },
       h('input', { id: 'epid', type: 'text', value: v, inputmode: 'numeric', placeholder: 'ex. 723', style: 'max-width:280px', oninput: e => { v = e.target.value; } }),
-      h('button.btn.sec', { type: 'button', onclick: async () => { try { const r = await U.appel('setEpid', { id: info.ID, numEpid: v }); info.NumEpid = r.numEpid; document.getElementById('epid').value = r.numEpid; v = r.numEpid; U.toast('N° EPID : ' + r.numEpid); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer le n° EPID')));
+      h('button.btn.sec', { type: 'button', onclick: async () => { try { const r = await U.appel('setEpid', { id: info.ID, numEpid: v }); info.NumEpid = r.numEpid; info.DateEpid = r.dateEpid; document.getElementById('epid').value = r.numEpid; v = r.numEpid; U.toast('N° EPID : ' + r.numEpid); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer le n° EPID')));
   }
 
   // ---------------------------------------------------------------- Liste des fiches
@@ -733,6 +735,26 @@
     contenu.prepend(boite);
   }
   setInterval(() => { if (!document.hidden) alertePourCompte(); }, 60000);
+
+  // MAPI avec signe de gravité : signalée au point focal et à la zone sanitaire
+  async function alerteGravite() {
+    if (!session || session.user.Role !== 'FOCAL' || labo() || !(zs() || !session.user.Portee)) return;
+    const cur = U.semaineEpi(U.today()), cle = 'notif_graves_vus:' + session.user.ID;
+    let l = [], vus = [];
+    try {
+      for (const annee of cur.semaine <= 2 ? [cur.annee, cur.annee - 1] : [cur.annee]) l = l.concat((await U.appel('listFiches', { annee })).fiches);
+    } catch (e) { return; }
+    try { vus = JSON.parse(localStorage.getItem(cle)) || []; } catch (e) { /* première fois */ }
+    const contenu = document.getElementById('contenu'); if (!contenu) return;
+    const ancien = document.getElementById('avis-gravite'); if (ancien) ancien.remove();
+    const graves = l.filter(f => (f.SignesGravite || []).length && !estMienne(f) && vus.indexOf(f.ID) === -1);
+    if (!graves.length) return;
+    const boite = U.h('div.alerte.rouge', { id: 'avis-gravite', role: 'alert' }, U.h('b', graves.length + ' MAPI / effet indésirable avec signe de gravité :'),
+      U.h('ul', graves.slice(0, 10).map(f => U.h('li', (f.Patient || f.ID) + ' — ' + f.FSNom + ', semaine S' + f.Semaine + ' : ' + f.SignesGravite.join(', ') + ' ', U.h('a', { href: '#/fiche/' + f.ID }, 'Ouvrir')))),
+      U.h('button.btn.petit', { type: 'button', onclick: () => { try { localStorage.setItem(cle, JSON.stringify(vus.concat(graves.map(f => f.ID)).slice(-1000))); } catch (e) { /* stockage indisponible */ } boite.remove(); } }, 'Vu'));
+    contenu.prepend(boite);
+  }
+  setInterval(() => { if (!document.hidden) alerteGravite(); }, 60000);
 
   async function dossiers(zone) {
     const cur = U.semaineEpi(U.today()), e = window.__dossiers || (window.__dossiers = { annee: cur.annee, semaine: cur.semaine, miens: session.user.Role !== 'FOCAL', ouverts: {} });
@@ -945,7 +967,7 @@
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
       } }, h('h2', 'Mes informations'),
-        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), texte('Spécialité (s’il y en a une)', 'specialite', { w: 2 }), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
+        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), h('div.champ.w2', h('label', 'Spécialité'), U.champSpecialite(profil.specialite, v => { profil.specialite = v; })), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
         h('p.note', 'Ces informations préremplissent la partie « Notificateur » et « Investigateur » de vos fiches.'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),

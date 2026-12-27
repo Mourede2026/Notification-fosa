@@ -145,6 +145,11 @@ function route_(action, payload, token) {
   }
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
+  // N° EPID : point focal, responsable du centre de santé, zone sanitaire (RCSE) et administrateur
+  if (action === 'setEpid' && (respCentre_(actor) || estZone_(actor))) {
+    if (estZone_(actor)) actor.terr = perimetre_(user);
+    return setEpid_(actor, payload || {});
+  }
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
     const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'savePhoto', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
     if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
@@ -1176,7 +1181,7 @@ function inscription_(p) {
     if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     ecrireLigne_(SH.USERS, Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Specialite: txt_(p.specialite, 80), Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
     const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
@@ -1344,6 +1349,8 @@ function resumeFiche_(f) {
   o.LaboRecu = !!(d.labo || {}).par;
   o.PourCompte = d.pourCompte || null;
   o.CodeEpid = codeEpid_(f);
+  o.DateEpid = d.dateEpid || '';
+  o.SignesGravite = f.Type === 'mapi' ? [].concat(d.gravite || []) : [];
   o.NumEpid = formatEpid_(o.NumEpid, o.CodeEpid);
   return o;
 }
@@ -1461,6 +1468,15 @@ function saveFiche_(a, p) {
   });
 }
 
+// MAPI grave : sans nom de patient dans l'e-mail
+function alerterGravite_(a, fs, ligne, signes) {
+  lire_(SH.USERS).filter(u => String(u.Actif) === 'Oui' && u.Email && u.ID !== a.raw.ID && roleDe_(u) === 'FOCAL' &&
+    ((!u.Portee && u.FSId === fs.ID) || (u.Portee === 'ZONE' && couvertes_(u).some(f => f.ID === fs.ID))))
+    .forEach(u => courriel_(u.Email, 'MAPI avec signe de gravité', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Un cas avec signe de gravité a été notifié.',
+      'Formation sanitaire : ' + fs.Nom, 'Date de notification : ' + String(ligne.DateNotification).split('-').reverse().join('/') + ' (semaine S' + ligne.Semaine + ')',
+      'Signe(s) : ' + signes.join(', '), 'Référence de la fiche : ' + ligne.ID]));
+}
+
 // Contrôle une fiche et renvoie la fonction qui la vérifie (verification = true : rien n'est écrit) ou l'enregistre
 function preparerFiche_(a, p, lien) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
@@ -1543,6 +1559,7 @@ function preparerFiche_(a, p, lien) {
     // Mention « notifié pour le compte de » : posée par le serveur à la création, puis conservée
     delete d2.pourCompte;
     delete d2.decesDeclare; if (av.decesDeclare) d2.decesDeclare = av.decesDeclare;
+    delete d2.dateEpid; if (av.dateEpid) d2.dateEpid = av.dateEpid;
     if (existante) { if (av.pourCompte) d2.pourCompte = av.pourCompte; }
     else if (pourQui) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : respCentre_(a) ? 'Responsable du centre de santé' : 'Point focal' };
     // Liens entre le cas et sa notification de décès, et trace du « ce n'est pas un doublon » : posés ici puis conservés
@@ -1570,6 +1587,8 @@ function preparerFiche_(a, p, lien) {
     rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
     if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
     if (retrait && TYPES_NOTIF_DECES.indexOf(decesNotifie.Type) !== -1) retirerDeces_(decesNotifie.ID);
+    // Premier signe de gravité sur cette fiche : e-mail au point focal et à la zone sanitaire
+    if (p.type === 'mapi' && [].concat(d2.gravite || []).length && ![].concat(av.gravite || []).length) alerterGravite_(a, fs, ligne, [].concat(d2.gravite));
     return { ok: true, id: id, annee: sem.annee, semaine: sem.semaine };
   };
 }
@@ -2011,15 +2030,21 @@ function setEpid_(a, p) {
     if (!f || !peutVoirFiche_(a, f)) fail_('Fiche introuvable.');
     // Seul le numéro de cas DHIS2 est saisi : BEN/DEP/COM/AA/numéro/CODE
     const code = codeEpid_(f);
-    if (num && !code) fail_('Pas de numéro EPID pour cet événement.');
+    const mapi = f.Type === 'mapi';   // MAPI : numéro sans code de maladie
+    if (num && !code && !mapi) fail_('Pas de numéro EPID pour cet événement.');
+    if (num && mapi && !/^(\d{1,4}|BEN\/[A-Za-z]{1,3}\/[A-Za-z]{1,3}\/\d\d\/\d{1,4})$/i.test(num)) fail_('MAPI : saisissez seulement le numéro (4 chiffres au plus).');
     if (/^\d+$/.test(num)) {
       const abr = s => { const t = String(s || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3); return t.toUpperCase(); };
       num = ['BEN', abr(f.Departement), abr(f.Commune), String(f.Annee).slice(-2), num].join('/');
     }
     num = formatEpid_(num, code);
     f.NumEpid = num;
+    // La date en haut de la fiche est celle du jour où le numéro est saisi (gardée si le numéro est corrigé)
+    const d = jsonSur_(f.Donnees, {}) || {};
+    if (!num) delete d.dateEpid; else if (!d.dateEpid) d.dateEpid = aujourdhui_();
+    f.Donnees = JSON.stringify(d);
     ecrireLigne_(SH.FICHES, f, f._row);
-    return { ok: true, numEpid: num };
+    return { ok: true, numEpid: num, dateEpid: d.dateEpid || '' };
   });
 }
 

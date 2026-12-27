@@ -36,13 +36,14 @@ const FormEngine = (function () {
   }
   const { h } = U, FS = FicheSchemas;
   const LIB = { M: 'Masculin', F: 'Féminin' };
+  const L_INJ = FS.PRODUIT.injections;
   const opt = o => Array.isArray(o) ? o : [o, o];
 
   // Rapproche la profession saisie de la liste des fiches
   function professionDe(qualification) {
     const q = U.norm(qualification || '');
     if (!q) return '';
-    return /sage/.test(q) ? 'Sage-femme' : /infirm|^ide\b/.test(q) ? 'Infirmier' : /medecin|docteur/.test(q) ? 'Médecin' : /pharma/.test(q) ? 'Pharmacien' : /dentiste/.test(q) ? 'Dentiste' : 'Autre';
+    return /sage/i.test(q) ? 'Sage-femme' : /infirm|^ide\b/i.test(q) ? 'Infirmier' : /pharma/i.test(q) ? 'Pharmacien' : /dentiste/i.test(q) ? 'Dentiste' : /medecin|docteur/i.test(q) ? 'Médecin' : 'Autre';
   }
 
   function valeurDefaut(v, ctx) {
@@ -55,6 +56,7 @@ const FormEngine = (function () {
       case '@user.profession': return professionDe(u.Qualification);
       case '@user.professionAutre': return professionDe(u.Qualification) === 'Autre' ? u.Qualification : '';
       case '@user.specialite': return u.Specialite || u.Qualification || '';
+      case '@user.spec': return u.Specialite && u.Specialite !== 'Aucune' ? u.Specialite : '';
       case '@user.titre': return u.Qualification || '';
       case '@user.adresse': return u.Adresse || '';
       case '@user.email': return u.Email || '';
@@ -122,6 +124,7 @@ const FormEngine = (function () {
     setTimeout(recopier, 0);
     function maj(k, v) {
       etat[k] = v;
+      if (k === 'datePrise') racine.querySelectorAll('[data-p="debut"]').forEach((e, i) => { e.value = v; if (etat.produits && etat.produits[i]) etat.produits[i].debut = v; });
       recopier();
       if (k === 'dateNaissance') delete etat.dateEstimee; // date saisie : elle fait foi
       const age = ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].indexOf(k) !== -1;
@@ -140,7 +143,58 @@ const FormEngine = (function () {
       pfaAuto();
       alerteNeonatal();
       deduire(k);
+      if (['datePrise', 'heurePrise', 'dateApparition', 'heureApparition'].indexOf(k) !== -1) delai();
       chrono();
+    }
+    // MAPI : délai d'apparition calculé ; heures et minutes restent saisissables si une heure manque
+    function delai(initial) {
+      if (schema.id !== 'mapi') return;
+      const r = FS.delaiApparition(etat);
+      ['delaiMois', 'delaiJours', 'delaiHeures', 'delaiMinutes'].forEach(k => {
+        const l = lignes.find(x => x.f.k === k), el = l && l.el.querySelector('input'); if (!el) return;
+        if (r && k in r) { etat[k] = el.value = r[k]; el.readOnly = true; }
+        else { if (el.readOnly && !initial) etat[k] = el.value = ''; el.readOnly = false; }
+      });
+    }
+    // MAPI : un bloc par produit suspect, sans limite de nombre
+    function blocProduits(f, effacer) {
+      const L = f.listes;
+      if (!Array.isArray(etat[f.k]) || !etat[f.k].length) etat[f.k] = [{}];
+      const liste = h('div');
+      const dessiner = () => {
+        liste.innerHTML = '';
+        etat[f.k].forEach((p, i) => {
+          const saisie = (k, lib, type) => {
+            const e = h('input', { type: type || 'text', 'data-p': k, value: p[k] || '', oninput: () => { p[k] = e.value; }, onchange: () => { p[k] = e.value; } });
+            return h('div.champ', h('label', lib), e);
+          };
+          const choix = (k, lib, options, redessine) => {
+            const e = h('select', { 'data-p': k, onchange: () => { p[k] = e.value; effacer(); if (redessine) dessiner(); } }, h('option', { value: '' }, '— Choisir —'), options.map(o => h('option', { value: o, selected: p[k] === o }, k === 'siteInjection' && o !== 'Autre' ? o + ' (' + FS.sigleSite(o) + ')' : o)));
+            return h('div.champ', h('label', lib), e);
+          };
+          const vaccin = p.type === 'Vaccin', plante = p.type === 'Plante médicinale', injection = L.injections.indexOf(p.voie) !== -1;
+          const sites = p.siteInjection && L.sites.indexOf(p.siteInjection) === -1 ? [p.siteInjection].concat(L.sites) : L.sites;
+          if (etat.datePrise) p.debut = etat.datePrise;
+          const debut = saisie('debut', 'Date de début (= date de prise)', 'date'); debut.querySelector('input').readOnly = true;
+          liste.appendChild(h('div.contact',
+            h('div.contact-titre', h('b', 'Produit n° ' + (i + 1)), etat[f.k].length > 1 ? h('button.btn.danger.petit', { type: 'button', onclick: () => { etat[f.k].splice(i, 1); dessiner(); } }, 'Retirer') : null),
+            h('div.grille',
+              choix('type', 'Type de produit *', L.types, true), saisie('nom', 'Nom du produit *'), saisie('fabricant', 'Nom du fabricant * (ou « Inconnu »)'), saisie('lot', 'N° de lot * (ou « Inconnu »)'),
+              saisie('peremption', 'Date de péremption', 'date'), vaccin ? choix('stade', 'Stade de la PCV (pastille de contrôle)', L.stades) : null,
+              choix('voie', 'Voie d’administration *', L.voies, true), p.voie === 'Autre' ? saisie('voieAutre', 'Autre voie *') : null,
+              saisie('posologie', 'Posologie prescrite * (ou « Inconnu »)'),
+              choix('indication', 'Indication / motif de la prise *', L.indications, true), saisie('motif', p.indication === 'Autre' ? 'Motif *' : 'Maladie ou précision'),
+              debut, saisie('fin', 'Date de fin (vide : même jour)', 'date'), saisie('quantite', 'Quantité totale prise (ex. 2 doses)'),
+              choix('condition', 'Pris dans quelle condition ? *', L.conditions),
+              choix('acquisition', 'Lieu d’acquisition *', L.acquisitions, true), p.acquisition === 'Autres' ? saisie('acquisitionAutre', 'Autre lieu *') : null,
+              saisie('achat', 'Nom du lieu d’achat'),
+              vaccin ? saisie('lieuVaccination', 'Lieu de la vaccination') : null, injection ? choix('siteInjection', 'Site d’injection', sites, true) : null, injection && p.siteInjection === 'Autre' ? saisie('siteAutre', 'Autre site (précisez)') : null),
+            plante ? h('div.champ', h('span.lib', 'Partie utilisée'), h('div.choix', L.parties.map(t => h('label', h('input', { type: 'checkbox', checked: (p.parties || []).indexOf(t) !== -1, onchange: e => { p.parties = (p.parties || []).filter(x => x !== t); if (e.target.checked) p.parties.push(t); } }), t)))) : null));
+        });
+      };
+      dessiner();
+      liste.redessiner = dessiner;
+      return h('div', liste, h('button.btn.sec', { type: 'button', onclick: () => { etat[f.k].push({}); dessiner(); effacer(); } }, 'Ajouter un produit'));
     }
     // 09_BJ : asymétrie calculée d'après les sites ; source = Carte dès qu'une date de vaccin est saisie
     let sourceAuto = false;
@@ -320,7 +374,11 @@ const FormEngine = (function () {
           ctrl = h('div.choix', { role: multi ? 'group' : 'radiogroup', 'aria-label': f.l }, f.o.map(o => {
             const [v, l] = opt(o);
             return h('label', h('input', { type: multi ? 'checkbox' : 'radio', name: 'r_' + f.k, value: v, checked: multi ? etat[f.k].indexOf(v) !== -1 : etat[f.k] === v,
-              onchange: e => { if (multi && f.unique) { if (e.target.checked) e.target.closest('.choix').querySelectorAll('input').forEach(x => { if (x !== e.target) x.checked = false; }); maj(f.k, e.target.checked ? [v] : []); } else if (multi) { const a = etat[f.k].filter(x => x !== v); if (e.target.checked) a.push(v); maj(f.k, a); } else maj(f.k, v); } }), LIB[l] || l);
+              onchange: e => { if (multi && f.exclusif) { // « Aucun » se coche toujours seul
+                const boites = Array.from(e.target.closest('.choix').querySelectorAll('input'));
+                if (e.target.checked) boites.forEach(x => { if (x !== e.target && (v === f.exclusif || x.value === f.exclusif)) x.checked = false; });
+                maj(f.k, boites.filter(x => x.checked).map(x => x.value));
+              } else if (multi && f.unique) { if (e.target.checked) e.target.closest('.choix').querySelectorAll('input').forEach(x => { if (x !== e.target) x.checked = false; }); maj(f.k, e.target.checked ? [v] : []); } else if (multi) { const a = etat[f.k].filter(x => x !== v); if (e.target.checked) a.push(v); maj(f.k, a); } else maj(f.k, v); } }), LIB[l] || l);
           }));
           break;
         }
@@ -345,6 +403,7 @@ const FormEngine = (function () {
           } }, 'Cocher « Non » pour les lignes restantes'));
           break;
         }
+        case 'produits': ctrl = blocProduits(f, effacer); break;
         case 'contacts': {
           if (!Array.isArray(etat[f.k])) etat[f.k] = [];
           const liste = h('div');
@@ -432,7 +491,7 @@ const FormEngine = (function () {
         }
         default: ctrl = h('input', { id, type: 'text' });
       }
-      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix' || f.t === 'table' || f.t === 'ouinon' || f.t === 'contacts') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
+      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix' || f.t === 'table' || f.t === 'ouinon' || f.t === 'contacts' || f.t === 'produits') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
       wrap.append(lib, ctrl);
       return wrap;
     }
@@ -457,6 +516,7 @@ const FormEngine = (function () {
     lignes.filter(l => l.f.t === 'geoCom').forEach(remplirCommunes);
     ages();
     deduire();
+    delai(true);
     chrono();
 
     function rafraichir() {
@@ -487,6 +547,14 @@ const FormEngine = (function () {
         cles.forEach(k => {
           let v = etat[k];
           if (l.f.t === 'contacts') v = (v || []).filter(c => Object.keys(c).some(x => [].concat(c[x]).join('').trim()));
+          // un bloc où seule la date de début automatique est remplie ne compte pas
+          if (l.f.t === 'produits') v = (v || []).filter(p => Object.keys(p).some(x => x !== 'debut' && [].concat(p[x]).join('').trim())).map(p => {
+            const o = Object.assign({}, p);
+            if (o.type !== 'Vaccin') ['stade', 'lieuVaccination'].forEach(x => delete o[x]);
+            if (L_INJ.indexOf(o.voie) === -1) delete o.siteInjection;
+            if (o.siteInjection !== 'Autre') delete o.siteAutre;
+            if (o.type !== 'Plante médicinale') delete o.parties;
+            return o; });
           if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return;
           if (l.f.t === 'number' && isFinite(Number(v))) v = Number(v);
           if (l.f.t === 'table') { const rows = (v || []).map(r => { const o = {}; Object.keys(r || {}).forEach(x => { if (String(r[x] || '').trim()) o[x] = String(r[x]).trim(); }); return o; }).filter(r => Object.keys(r).length); if (!rows.length) return; v = rows; }

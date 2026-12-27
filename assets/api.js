@@ -281,11 +281,21 @@ const U = (function () {
       h('datalist', { id: 'professions' }, PROFESSIONS.map(p => h('option', { value: p }))));
   }
 
+  // Spécialité : liste à choisir ; « Autre » ouvre une saisie libre
+  const SPECIALITES = ['Aucune', 'Anesthésie-réanimation', 'Biologie médicale', 'Cardiologie', 'Chirurgie', 'Dermatologie', 'Endocrinologie', 'Épidémiologie', 'Gastro-entérologie', 'Gynécologie-obstétrique', 'Hématologie', 'Infectiologie', 'Médecine interne', 'Médecine du travail', 'Néphrologie', 'Neurologie', 'Ophtalmologie', 'ORL', 'Pédiatrie', 'Pneumologie', 'Psychiatrie / santé mentale', 'Radiologie', 'Rhumatologie', 'Santé publique', 'Stomatologie / odontologie', 'Urgences', 'Urologie'];
+  function champSpecialite(valeur, surSaisie) {
+    const connue = !valeur || SPECIALITES.indexOf(valeur) !== -1;
+    const libre = h('input', { type: 'text', 'aria-label': 'Autre spécialité', placeholder: 'Écrivez votre spécialité', value: connue ? '' : valeur, hidden: connue, style: 'width:100%;margin-top:6px', oninput: e => surSaisie(e.target.value) });
+    const liste = h('select', { style: 'width:100%', onchange: e => { const autre = e.target.value === 'Autre'; libre.hidden = !autre; surSaisie(autre ? libre.value : e.target.value); } },
+      [''].concat(SPECIALITES, ['Autre']).map(o => h('option', { value: o, selected: o === (connue ? valeur || '' : 'Autre') }, o || '— Choisir —')));
+    return h('span', { style: 'display:block' }, liste, libre);
+  }
+
   // Personne : photo ronde (ou initiales) avec le nom dessous
   function personne(nom, photo) {
     const initiales = String(nom || '?').trim().split(/\s+/).slice(0, 2).map(m => m.charAt(0)).join('').toUpperCase();
     return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
   }
 
-  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession };
+  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
 })();

@@ -16,6 +16,7 @@ const Impression = (function () {
       }
       case 'ouinon': return h('span.cases', f.o.map(o => h('span.case', o + ' : ' + ((d[f.k] || []).indexOf(o) !== -1 ? '☒ Oui ☐ Non' : (d[f.k + 'Non'] || []).indexOf(o) !== -1 ? '☐ Oui ☒ Non' : '☐ Oui ☐ Non'))));
       case 'contacts': return tableContacts(d);
+      case 'produits': return h('table.imp-tab', h('tbody', (d.produits || []).map((p, i) => h('tr', h('th', String(i + 1)), h('td', ['type', 'nom', 'fabricant', 'lot', 'voie', 'posologie', 'indication', 'motif', 'quantite', 'condition', 'acquisition'].map(k => p[k]).filter(x => x).join(' · '))))));
       case 'gps': return h('span', 'Longitude : ' + (d.gpsLon || '…………………') + '   Latitude : ' + (d.gpsLat || '…………………'));
       case 'matrix': {
         const m = d[f.k] || {};
@@ -63,7 +64,7 @@ const Impression = (function () {
       h('h3', sec.titre),
       h('div.imp-grille', sec.champs.map(f => {
         if (f.t === 'note') return h('div.imp-champ.w4', valeur(f, d, ctx));
-        const large = ['radio', 'multi', 'gps', 'matrix', 'table', 'area', 'ouinon', 'contacts'].indexOf(f.t) !== -1;
+        const large = ['radio', 'multi', 'gps', 'matrix', 'table', 'area', 'ouinon', 'contacts', 'produits'].indexOf(f.t) !== -1;
         return h('div.imp-champ.w' + (large ? 4 : (f.w || 1)), h('span.lib', f.l + (large ? '' : ' :')), ' ', valeur(f, d, ctx));
       }))));
     const nom = ((u.Prenom || '') + ' ' + (u.Nom || '')).trim();
