@@ -918,11 +918,11 @@ function listFS_(a, p) {
 
 function validerFS_(p) {
   const o = { Departement: txt_(p.departement, 60), ZoneSanitaire: txt_(p.zoneSanitaire, 80), Commune: txt_(p.commune, 60), Nom: txt_(p.nom, 120), Type: txt_(p.type, 40), Secteur: txt_(p.secteur, 30), Arrondissement: txt_(p.arrondissement, 60) };
-  // Types retenus : CHD, HZ, CS public, CS privé (le secteur s'en déduit)
-  const types = ['CHD', 'HZ', 'CS public', 'CS privé'], sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  // Types de formation sanitaire ; le secteur se choisit pour HZ et « Autres », il se déduit pour les autres types
+  const types = ['CHD', 'HZ', 'CS public', 'CS privé', 'CHUD', 'CNHU', 'Autres'], sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   o.Type = types.find(t => sansAccent(t) === sansAccent(o.Type));
-  if (!o.Type) fail_('Type obligatoire : CHD, HZ, CS public ou CS privé.');
-  o.Secteur = o.Type === 'CS privé' ? 'Privé' : 'Public';
+  if (!o.Type) fail_('Type obligatoire : ' + types.join(', ') + '.');
+  o.Secteur = o.Type === 'CS privé' ? 'Privé' : ['HZ', 'Autres'].indexOf(o.Type) !== -1 && ['Privé', 'Confessionnel'].indexOf(o.Secteur) !== -1 ? o.Secteur : 'Public';
   if (!o.Arrondissement) fail_('L\u2019arrondissement est obligatoire.');
   if (!o.Departement || !o.Commune || !o.Nom) fail_('Département, commune et nom de la formation sanitaire sont obligatoires.');
   return o;
@@ -1003,7 +1003,7 @@ function setFSActif_(a, p) {
 // ============================================================
 // Le laboratoire est un service standard des hôpitaux (HZ, CHD), transversal : ni créé ni désactivé à la main
 const estNomLabo_ = n => /labo/i.test(String(n || ''));
-const estHopital_ = fs => !!fs && (fs.Type === 'HZ' || fs.Type === 'CHD');
+const estHopital_ = fs => !!fs && ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(fs.Type) !== -1;
 function assurerLabo_(fsId) {
   if (!fsId || !estHopital_(fsParId_(fsId))) return;
   const actif = () => lire_(SH.SERVICES).some(x => x.FSId === fsId && estNomLabo_(x.Nom) && String(x.Actif) === 'Oui');
@@ -1346,8 +1346,8 @@ function saveFiche_(a, p) {
     const id = existante ? existante.ID : (cid || nouvelId_('F'));
     const d2 = Object.assign({}, data); delete d2.labo;
     const av = existante ? jsonSur_(existante.Donnees, {}) || {} : {};
-    // À l'hôpital, le test de dengue (FHV) est réservé au laboratoire
-    if (p.type === 'fhv' && estHopital_(fs)) CHAMPS_DENGUE.forEach(k => { delete d2[k]; if (av[k] !== undefined) d2[k] = av[k]; });
+    // À l'hôpital, les tests (paludisme, dengue) et l'envoi des échantillons d'une FHV sont réservés au laboratoire
+    if (p.type === 'fhv' && estHopital_(fs)) CHAMPS_LABO_FHV.forEach(k => { delete d2[k]; if (av[k] !== undefined) d2[k] = av[k]; });
     if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
     const ligne = Object.assign({
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
@@ -1464,6 +1464,7 @@ function structure_(a, fs) {
   if (!fs) return a.raw.Portee === 'COMMUNE' && a.fs ? 'dans la commune ' + de_(a.fs.Commune) : 'dans la zone sanitaire ' + nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS));
   const nom = String(fs.Nom || '').trim(), m = nom.match(/^(chd|hz|h[oô]pital de zone|csc|cs|centre de sant[ée])(\s+|$)(de |d[’'])?/i), reste = m ? nom.slice(m[0].length) : nom;
   if (fs.Type === 'CHD') return 'au ' + (/^chd/i.test(nom) ? nom : 'CHD ' + de_(nom));
+  if (fs.Type === 'CHUD' || fs.Type === 'CNHU') return 'au ' + (/^(chud|cnhu)/i.test(nom) ? nom : fs.Type + ' ' + de_(nom));
   if (fs.Type === 'HZ') return 'à l\u2019hôpital de zone' + (reste ? ' ' + de_(reste) : '');
   if (fs.Type === 'CS privé' && !m) return 'à la formation sanitaire ' + nom;
   return 'au centre de santé' + (reste ? ' ' + de_(reste) : '');
@@ -1475,7 +1476,7 @@ function aire_(a, fs, choix) {
   const commune = c => ({ communes: [cleLieu_(c.Commune)], nom: 'la commune ' + de_(c.Commune) });
   if (a.raw.Portee === 'DEPARTEMENT' && a.fs) return dep(a.fs.Departement);
   if (!fs) { const b = a.fs || lire_(SH.FS)[0]; return !b ? null : a.raw.Portee === 'COMMUNE' ? commune(b) : zone(b); }
-  if (fs.Type === 'CHD') return dep(fs.Departement);
+  if (['CHD', 'CHUD', 'CNHU'].indexOf(fs.Type) !== -1) return dep(fs.Departement);
   if (fs.Type === 'HZ') return zone(fs);
   const parCommune = choix === 'commune' || (!choix && /^csc\b|commun/i.test(fs.Nom)) || !fs.Arrondissement;
   return Object.assign(commune(fs), { choix: parCommune ? 'commune' : 'arrondissement' }, parCommune ? {} : { arr: cleLieu_(fs.Arrondissement), nom: 'l\u2019arrondissement ' + de_(fs.Arrondissement) });
@@ -1515,7 +1516,7 @@ function getFiche_(a, p) {
   const proprietaire = !estAgent_(a) || estAuteur_(a, f);
   const centreEpi = a.role === 'FOCAL' ? lire_(SH.FS).find(x => x.ID === f.FSId) : null, dEpi = jsonSur_(f.Donnees, {}) || {};
   const nomEpi = f.Type === 'maladie' ? (dEpi.maladie === 'Autre' ? dEpi.maladieAutre : dEpi.maladie) : ({ mpox: 'Mpox', rage: 'Rage', fhv: 'Fièvres hémorragiques virales', pfa: 'PFA (poliomyélite)', tetanos_neonatal: 'Tétanos néonatal' })[f.Type];
-  return { ok: true, fiche: Object.assign(resumeFiche_(f), { Receveur: receveur_(f), EnEpidemie: centreEpi && lireEpi_(centreEpi).indexOf(nomEpi) !== -1 ? nomEpi : '', Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
+  return { ok: true, fiche: Object.assign(resumeFiche_(f), { FSType: centre.Type || '', FSSecteur: centre.Secteur || '', Receveur: receveur_(f), EnEpidemie: centreEpi && lireEpi_(centreEpi).indexOf(nomEpi) !== -1 ? nomEpi : '', Signature: auteur ? auteur.Signature || '' : '', Cachet: (auteur && auteur.Cachet) || centre.Cachet || '', Proprietaire: proprietaire, Auteur: auteur ? { nom: (auteur.Prenom + ' ' + auteur.Nom).trim(), tel: String(auteur.Telephone || ''), qualif: auteur.Qualification || '', Signature: auteur.Signature || '' } : null, Modifiable: proprietaire && modifiable_(a, f.Annee, f.Semaine) }), data: data };
 }
 
 // ============================================================
@@ -2184,7 +2185,7 @@ function probable_(f) { // null = résultat en attente ou incomplet
   const l = (jsonSur_(f.Donnees, {}) || {}).labo || {};
   return evaluerLcr_(l.lcr, f.AgeAns).probable;
 }
-const CHAMPS_DENGUE = ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'];
+const CHAMPS_LABO_FHV = ['testPalu', 'dateTestPalu', 'typeTestPalu', 'tdrPalu', 'gePalu', 'tdrDengue', 'dateTdrDengue', 'marqueTdr', 'marqueTdrAutre', 'ns1', 'igm', 'igg', 'dateEnvoi', 'heureEnvoi'];
 const CHAMPS_LCR = ['aspect', 'aspectAutre', 'gb', 'gr', 'proteino', 'glyco', 'gram'];
 const CHAMPS_LABO = ['labReception', 'labHeure', 'labEchantillon', 'labTest', 'labResultat', 'labAutres', 'labEnvoiResultats'];
 // Le laboratoire n'accède qu'aux fiches de méningite et de fièvre hémorragique virale
@@ -2231,8 +2232,9 @@ function labSave_(a, p) {
       if (recu) l.champs.labReception = recu;
       Object.assign(d, l.champs);
     } else {
-      l.champs = garder(['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg']); if (Object.keys(l.champs).length) l.champs.tdrDengue = 'Oui';
-      CHAMPS_DENGUE.forEach(k => delete d[k]); Object.assign(d, l.champs);
+      l.champs = garder(CHAMPS_LABO_FHV);
+      ['dateTestPalu', 'dateTdrDengue', 'dateEnvoi'].forEach(k => { const x = l.champs[k]; if (x && (x > aujourdhui_() || (d.dateConsultation && x < d.dateConsultation))) fail_('Les dates du laboratoire vont de la date de consultation à aujourd\u2019hui.'); });
+      CHAMPS_LABO_FHV.forEach(k => delete d[k]); Object.assign(d, l.champs);
     }
     l.par = a.user.Prenom + ' ' + a.user.Nom; l.le = aujourdhui_();
     ecrireLabo_(f, d, l);

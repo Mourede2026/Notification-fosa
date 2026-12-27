@@ -11,6 +11,6 @@ window.APP = {
     'Agbangnizoun': ['Adahondjigon', 'Adingnigon', 'Agbangnizoun', 'Kinta', 'Kpota', 'Lissazounmè', 'Sahé', 'Siwé', 'Tanvé', 'Zoungoundo'],
     'Djidja': ['Agondji', 'Agouna', 'Dan', 'Djidja', 'Dohouimè', 'Gobaix', 'Houto', 'Monsourou', 'Mougnon', 'Oungbègamè', 'Setto', 'Zoukon']
   },
-  TYPES_FS: ['CHD', 'HZ', 'CS public', 'CS privé'],
+  TYPES_FS: ['CS public', 'CS privé', 'HZ', 'CHD', 'CHUD', 'CNHU', 'Autres'],
   SECTEURS: ['Public', 'Privé', 'Confessionnel']
 };

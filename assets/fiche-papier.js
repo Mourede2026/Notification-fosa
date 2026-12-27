@@ -41,14 +41,25 @@ const FichePapier = (function () {
     return undefined;
   }
   const val = (k, d, c) => {
-    if (k[0] === '@') return special(k, d, c);
+    if (k[0] === '@' && !/^@(milieuAutre|marqueAutre|enterrement|graviteAutre)$/.test(k)) return special(k, d, c);
     if (k.indexOf('|') !== -1) { let x = d; for (const s of k.split('|')) { if (x === undefined || x === null) return undefined; x = x[s]; } return x; }
     if (k === 'dateNaissance' && d.dateEstimee) return '';
     if (k === 'zoneSanitaire' && d[k] && typeof FicheSchemas === 'object') return FicheSchemas.sigleZone(d[k]);
     // « Aucune » prise en charge n'a pas de case : écrite sur la ligne « à préciser »
     if (k === 'priseEnChargeAutre' && [].concat(d.priseEnCharge || []).indexOf('Aucune') !== -1) return 'Aucun';
+    if (id05(d)) { // « Autre » : on écrit la précision à la place
+      if (k === 'renseigneLien' && d[k] === 'Autre') return d.renseigneLienAutre;
+      if (k === 'voyageLieu') return d[k] === 'Autre lieu (hors Bénin)' ? d.voyageLieuAutre : d[k];
+      if (k === 'typeFhv' && d[k] === 'Autre FHV') return d.typeFhvAutre;
+      if (k === 'vaccFhvTypes' && Array.isArray(d[k])) return d[k].map(x => x.replace('Fièvre de la vallée du ', '').replace('Fièvre de ', ''));
+      if (k === '@milieuAutre') return d.milieu === 'Autres' ? d.milieuAutre : '';
+      if (k === '@marqueAutre') return d.marqueTdr === 'Autre' ? d.marqueTdrAutre : '';
+      if (k === '@enterrement') return d.enterrement === 'Non' ? 'pas encore enterré' : d.lieuEnterrement;
+      if (k === '@graviteAutre') return (d.gravite || []).indexOf('Autres atteintes organiques') !== -1 ? d.graviteAutre : (d.graviteNon || []).indexOf('Autres atteintes organiques') !== -1 ? 'Non' : '';
+    }
     return d[k];
   };
+  const id05 = d => d.typeFhv !== undefined || d.symptomes !== undefined;
   const vide = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
   const fmtTexte = (v, fmt) => {
     if (Array.isArray(v)) return v.join(', ');

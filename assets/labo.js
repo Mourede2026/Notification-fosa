@@ -5,7 +5,17 @@ const Labo = (function () {
   const PN = ['', 'Pos', 'Nég'];
   const LCR = [['aspect', 'Aspect du liquide', ['', 'Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre']], ['aspectAutre', 'Si autre aspect, précisez'], ['gb', 'Leucocytes par mm³'], ['gr', 'Globules rouges par mm³'], ['proteino', 'Protéines (protéinorachie, mg/dl)'], ['glyco', 'Glucose (glycorachie, mg/dl)'], ['gram', 'Coloration de Gram', ['', 'Présence de germes', 'Absence de germes']]];
   const NOMBRES = ['gb', 'gr', 'proteino', 'glyco'];
-  const DENGUE = [['dateTdrDengue', 'Date du TDR dengue', 'date'], ['marqueTdr', 'Marque du TDR', ['', 'SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre']], ['ns1', 'NS1', PN], ['igm', 'IgM', PN], ['igg', 'IgG', PN]];
+  const ON = ['', 'Oui', 'Non'];
+  const FHV = [['testPalu', 'Test du paludisme réalisé', ON], ['dateTestPalu', 'Date du test paludisme', 'date'], ['typeTestPalu', 'Test(s) paludisme effectué(s)', ['', 'TDR', 'Goutte épaisse', 'Les deux']], ['tdrPalu', 'Résultat du TDR paludisme', PN], ['gePalu', 'Résultat de la goutte épaisse', PN], ['tdrDengue', 'TDR dengue réalisé', ON], ['dateTdrDengue', 'Date du TDR dengue', 'date'], ['marqueTdr', 'Marque du TDR', ['', 'SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre']], ['marqueTdrAutre', 'Autre marque (précisez)'], ['ns1', 'NS1', PN], ['igm', 'IgM', PN], ['igg', 'IgG', PN], ['dateEnvoi', 'Date d’envoi de l’échantillon', 'date'], ['heureEnvoi', 'Heure d’envoi', 'time']];
+  // Rubriques FHV manquantes : les détails d'un test seulement s'il est fait ; l'envoi peut être complété plus tard
+  function manqueFhv(v) {
+    const m = [], il = k => { if (!v[k]) m.push(FHV.find(c => c[0] === k)); };
+    il('testPalu'); il('tdrDengue');
+    if (v.testPalu === 'Oui') { il('dateTestPalu'); il('typeTestPalu'); if (/TDR|deux/.test(v.typeTestPalu)) il('tdrPalu'); if (/Goutte|deux/.test(v.typeTestPalu)) il('gePalu'); }
+    if (v.tdrDengue === 'Oui') { ['dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'].forEach(il); if (v.marqueTdr === 'Autre') il('marqueTdrAutre'); }
+    if (!v.dateEnvoi !== !v.heureEnvoi) il(v.dateEnvoi ? 'heureEnvoi' : 'dateEnvoi');
+    return m;
+  }
   // Rubrique « Laboratoire » du canevas des maladies sous surveillance
   // Envoi au laboratoire national : qui a reçu l'échantillon, quand, et sa signature
   const reduire = fichier => new Promise((ok, ko) => {
@@ -41,7 +51,7 @@ const Labo = (function () {
 
   // Formulaire « Partie laboratoire », placé sous la fiche de notification
   function partie(f, r, apres) {
-    const brut = f.men ? SECTION.concat(LCR) : DENGUE, champs = brut.filter(c => c[0] !== 'labAutres').concat(brut.filter(c => c[0] === 'labAutres')), saisies = {};
+    const brut = f.men ? SECTION.concat(LCR) : FHV, champs = brut.filter(c => c[0] !== 'labAutres').concat(brut.filter(c => c[0] === 'labAutres')), saisies = {};
     const entrees = champs.map(c => { const fixe = c[0] === 'labReception' && f.saisi && !!f.valeurs.labReception;
       const v = String(c[0] === 'labReception' && !f.valeurs.labReception ? f.prel || U.today() : f.valeurs[c[0]] === undefined ? '' : f.valeurs[c[0]]);
       const e = Array.isArray(c[2]) ? h('select', (v && c[2].indexOf(v) === -1 ? c[2].concat([v]) : c[2]).map(o => h('option', { value: o, selected: o === v }, o || '—'))) : h('input', { type: c[2] || (NOMBRES.indexOf(c[0]) !== -1 ? 'number' : 'text'), min: 0, step: c[2] === 'time' ? 60 : 'any', value: v });
@@ -49,7 +59,14 @@ const Labo = (function () {
     const btn = h('button.btn', { type: 'button', onclick: async () => {
       const valeurs = {}; Object.keys(saisies).forEach(k => valeurs[k] = saisies[k].value);
       // Tout est obligatoire sauf « Autres résultats » ; une précision « autre » seulement si « Autre » est choisi
-      const manque = champs.filter(c => { const k = c[0], base = saisies[k.replace(/Autre$/, '')]; return k !== 'labAutres' && !valeurs[k] && (!/Autre$/.test(k) || (base && /autre/i.test(base.value))); });
+      if (!f.men) { // on n'envoie que ce qui correspond aux tests faits
+        if (valeurs.testPalu !== 'Oui') valeurs.dateTestPalu = valeurs.typeTestPalu = valeurs.tdrPalu = valeurs.gePalu = '';
+        if (valeurs.typeTestPalu === 'TDR') valeurs.gePalu = '';
+        if (valeurs.typeTestPalu === 'Goutte épaisse') valeurs.tdrPalu = '';
+        if (valeurs.tdrDengue !== 'Oui') valeurs.dateTdrDengue = valeurs.marqueTdr = valeurs.marqueTdrAutre = valeurs.ns1 = valeurs.igm = valeurs.igg = '';
+        if (valeurs.marqueTdr !== 'Autre') valeurs.marqueTdrAutre = '';
+      }
+      const manque = !f.men ? manqueFhv(valeurs) : champs.filter(c => { const k = c[0], base = saisies[k.replace(/Autre$/, '')]; return k !== 'labAutres' && !valeurs[k] && (!/Autre$/.test(k) || (base && /autre/i.test(base.value))); });
       if (manque.length) return U.toast('À renseigner : ' + manque.map(c => c[1]).join(', '), true);
       btn.disabled = true;
       try { await U.appel('labSave', { id: f.id, valeurs }); U.toast('Résultats soumis.'); apres(); }

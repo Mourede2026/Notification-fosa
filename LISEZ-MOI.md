@@ -258,3 +258,15 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 
 ## Version 145 : couverture des guides
 - En-tête du ministère de la Santé et coordonnées du concepteur.
+
+## v148 — Fiche 05_BJ (fièvres hémorragiques virales)
+- Nom et prénom(s) séparés ; rubriques obligatoires ; symptômes, signes d'alerte, signes de gravité et saignements en Oui / Non ligne par ligne.
+- Liste des contacts dans la fiche, avec impression / PDF en A4 paysage.
+- Hôpitaux (HZ, CHD, CHUD, CNHU) : tests paludisme et dengue, date et heure d'envoi saisis par le laboratoire. Résultats LNFHV et classement final retirés de la saisie.
+- Formations sanitaires : types ajoutés (CHUD, CNHU, Autres) ; secteur au choix pour HZ et Autres.
+- Mise à jour : redéposer le site dans GitHub ; coller le nouveau `Code.gs`, puis *Déployer > Gérer les déploiements > Modifier > Nouvelle version*.
+
+## v149
+- 05_BJ : test du paludisme = TDR, goutte épaisse ou les deux (au moins un), avec le résultat de chaque test fait.
+- 05_BJ : écritures écartées du texte imprimé de la fiche.
+- Mise à jour : redéposer le site ; coller le nouveau `Code.gs`, puis nouvelle version du déploiement.

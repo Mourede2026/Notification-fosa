@@ -483,7 +483,7 @@
     if (local) { itemLocal = await Offline.obtenir(b); if (!itemLocal) { location.hash = '#/fiches'; return; } donnees = itemLocal.data || {}; }   // fiche gardée sur l'appareil
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[local ? itemLocal.type : b]; if (!schema) { location.hash = '#/notifier'; return; } }
     else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type];
-      const lcr = (donnees.labo || {}).lcr || {}; if (lcr.aspect) { donnees.aspectLcr = lcr.aspect; donnees.aspectLcrAutre = lcr.aspectAutre || ''; } fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
+      const lcr = (donnees.labo || {}).lcr || {}; if (lcr.aspect) { donnees.aspectLcr = lcr.aspect; donnees.aspectLcrAutre = lcr.aspectAutre || ''; } fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: info.FSType || (session.fs && session.fs.ID === info.FSId ? session.fs.Type : ''), Secteur: info.FSSecteur || (session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : ''), ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
     const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
     if (schema.id === 'pfa_contact') { try { ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info && info.FSId })).fiches.filter(f => f.Statut !== 'Exclu'); } catch (e) { ctx.pfaCases = []; } }   // hors connexion : liste des cas PFA indisponible
     const moteur = FormEngine.render(schema, donnees, ctx);
@@ -497,6 +497,7 @@
       if (r && r.attente) U.toast('Fiche enregistrée.');
         else U.toast('Fiche enregistrée — semaine S' + r.semaine + '.');
         if (schema.id === 'deces_maternel' && !info && v.donnees.femmeReferee === 'Oui') U.toast('Fiche enregistrée. Pour joindre la fiche de référence (facultatif), ouvrez-la dans les notifications.');
+        if (schema.id === 'fhv' && Number(v.donnees.nbContacts) > (v.donnees.contacts || []).length) U.toast('N’oubliez pas la liste des contacts : ouvrez la fiche, rubrique « Liste des contacts ».');
         window.onbeforeunload = null; location.hash = '#/fiches'; }
       catch (e) { U.toast(e.message, true); btn.disabled = false; btn.textContent = 'Enregistrer la fiche'; }
     } }, 'Enregistrer la fiche');
@@ -517,13 +518,13 @@
     const clos = !!info && info.Modifiable === false;
     if (clos) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
     if (labo()) { moteur.el.querySelectorAll('input,select,textarea,button').forEach(e => e.disabled = true); btn.hidden = true; }
-    else if (schema.id === 'fhv' && /^(HZ|CHD)$/.test(fsCtx.Type || '')) ['tdrDengue', 'dateTdrDengue', 'marqueTdr', 'ns1', 'igm', 'igg'].forEach((k, i) => {
+    else if (schema.id === 'fhv' && FS.estHopital(fsCtx.Type)) ['testPalu', 'dateTestPalu', 'typeTestPalu', 'tdrPalu', 'gePalu', 'tdrDengue', 'dateTdrDengue', 'marqueTdr', 'marqueTdrAutre', 'ns1', 'igm', 'igg', 'dateEnvoi', 'heureEnvoi'].forEach((k, i) => {
       const c = moteur.el.querySelector('[data-k="' + k + '"]'); if (!c) return;
-      c.querySelectorAll('input,select').forEach(e => e.disabled = true);
-      if (!i) c.appendChild(h('p.note', 'Test de dengue : renseigné par le laboratoire.'));
+      c.querySelectorAll('input,select').forEach(e => e.disabled = true); c.querySelectorAll('.req').forEach(e => e.remove());
+      if (!i) c.appendChild(h('p.note', 'Tests et envoi des échantillons : renseignés par le laboratoire.'));
     });
     zone.append(...[h('div.titre-page', h('div', h('h1', schema.titre), h('p', 'Fiche ' + schema.code + (info ? ' · ' + info.ID : ''))), h('div.barre', FichePapier.dispo(schema.id) ? h('button.btn.sec', { onclick: () => apercuPapier(schema, saisies(), ctx, info) }, 'Aperçu papier (stylo bleu)') : null, h('button.btn.sec', { onclick: () => imprimerFiche(schema, saisies(), ctx, info, false) }, 'Imprimer la fiche'), h('button.btn.sec', { onclick: () => imprimerFiche(schema, {}, ctx, info, true) }, 'Fiche vierge (manuscrit)'), h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, 'Retour'))),
-      h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '')),
+      h('div.bandeau-fs', h('b', 'Formation sanitaire : '), (fsCtx.Nom || '') + ' — commune de ' + (fsCtx.Commune || '') + (fsCtx.ZoneSanitaire ? ', zone sanitaire ' + fsCtx.ZoneSanitaire : '') + (fsCtx.Departement ? ', ' + fsCtx.Departement : '') + (fsCtx.Type ? ' · ' + fsCtx.Type + (fsCtx.Secteur ? ', secteur ' + fsCtx.Secteur.toLowerCase() : '') : '')),
       local ? h('div.alerte', 'Fiche enregistrée sur cet appareil, pas encore envoyée. Vous pouvez la corriger ; elle partira automatiquement dès que le réseau sera disponible.' + (itemLocal.erreur ? ' Dernier refus du serveur : ' + itemLocal.erreur : '')) : null,
       info ? h('div.alerte', 'Notifiée le ' + U.fmtDate(info.DateNotification) + ' (semaine S' + info.Semaine + ') par ' + info.CreePar + '. Toute modification met à jour automatiquement le rapport hebdomadaire de cette semaine.') : null,
       info ? epidBloc(info) : null,
@@ -551,7 +552,7 @@
   async function ouvrirPapier(id) {
     try {
       const r = await U.appel('getFiche', { id }), info = r.fiche, schema = FS.SCHEMAS[info.Type];
-      const fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: session.fs && session.fs.ID === info.FSId ? session.fs.Type : '', Secteur: session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : '', ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement };
+      const fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: info.FSType || (session.fs && session.fs.ID === info.FSId ? session.fs.Type : ''), Secteur: info.FSSecteur || (session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : ''), ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement };
       const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
       if (!FichePapier.dispo(schema.id)) { location.hash = '#/fiche/' + id; return; }
       apercuPapier(schema, r.data, ctx, info);

@@ -240,38 +240,61 @@ const FicheSchemas = (function () {
   };
 
   // ==================== 05_BJ — Fièvres hémorragiques virales ====================
-  const FHV_TYPES = ['Fièvre de Lassa', 'Ebola', 'Marburg', 'Dengue', 'Chikungunya', 'Crimée-Congo', 'Fièvre de la vallée du Rift', 'West Nile', 'Autre FHV', 'À déterminer'];
-  const LIGNE_FHV = { 'Fièvre de Lassa': 'Fièvre Lassa', 'Ebola': 'Fièvre Ebola', 'Marburg': 'Fièvre Marburg', 'Dengue': 'Dengue', 'Chikungunya': 'Chikungunya' };
+  const FHV_TYPES = ['Fièvre de Lassa', 'Ebola', 'Marburg', 'Dengue', 'Chikungunya', 'Zika', 'Crimée-Congo', 'Fièvre de la vallée du Rift', 'West Nile', 'Autre FHV', 'À déterminer'];
+  const LIGNE_FHV = { 'Fièvre de Lassa': 'Fièvre Lassa', 'Ebola': 'Fièvre Ebola', 'Marburg': 'Fièvre Marburg', 'Dengue': 'Dengue', 'Chikungunya': 'Chikungunya', 'Zika': 'Zika' };
   const VIRUS = ['Dengue virus', 'Zika virus', 'Chikungunya virus', 'Lassa virus', 'Rift Valley virus', 'West Nile virus', 'Crimée-Congo', 'Fièvre jaune', 'Ebola', 'Marburg', 'Autre'];
-  const RES_LAB = ['Pos', 'Nég', 'Ind', 'Non testé'];
+  const LIENS = ['Père', 'Mère', 'Fils', 'Fille', 'Frère', 'Sœur', 'Oncle', 'Tante', 'Mari', 'Femme', 'Voisin', 'Autre'];
+  const TYPES_CONTACT = ['Contact physique', 'Liquides biologiques', 'Salive', 'Sueur', 'Rapport sexuel', 'Même linge ou serviettes', 'Soins au malade', 'Manipulation du corps (décès)', 'Autre'];
+  const HORS_BENIN = 'Autre lieu (hors Bénin)';
+  const communes = () => (typeof GEO_BENIN === 'object' ? GEO_BENIN.reduce((l, d) => l.concat(d.c), []).sort() : []);
+  const AU_LABO = { k: 'labHopital', ne: 'Oui' };   // à l'hôpital, ces rubriques sont remplies par le laboratoire
+  const ouinon = (k, l, opts) => F('ouinon', k, l, { o: opts, r: true, w: 4 });
+  const autre = (k, source, val, l) => txt(k, l, { r: true, w: 2, si: { k: source, inclut: val } });
+  const residenceFhv = () => {
+    const s = residenceGen();
+    s.titre = 'Lieu de travail et résidence du cas';
+    s.champs = s.champs.filter(c => c.k !== 'adresse');
+    s.champs.forEach(c => { if (['village', 'arrondissement'].indexOf(c.k) !== -1) c.r = true; if (c.k === 'village') c.l = 'Ville / village'; if (c.k === 'milieu') c.o = ['Urbain', 'Rural', 'Autres']; });
+    const i = s.champs.findIndex(c => c.k === 'village');
+    s.champs.splice(i + 1, 0, txt('hameau', 'Quartier / hameau', { r: true }));
+    s.champs.splice(s.champs.findIndex(c => c.k === 'milieu') + 1, 0, txt('milieuAutre', 'Autre milieu (ex. périurbain)', { r: true, si: on('milieu', 'Autres') }));
+    s.champs.unshift(txt('lieuTravail', 'Lieu de travail / activité', { r: true, w: 2 }), txt('quartierTravail', 'Quartier (lieu de travail)', { r: true, w: 2 }));
+    return s;
+  };
   SCHEMAS.fhv = {
     id: 'fhv', code: '05_BJ', court: 'Fièvre hémorragique virale', titre: 'Notification des fièvres hémorragiques virales', aide: 'Lassa, Ebola, Marburg, dengue, chikungunya… (ne concerne pas la fièvre jaune : utilisez la fiche « Maladie sous surveillance »).',
     sections: [
-      sec('Informations générales', [sel('typeFhv', 'Type de FHV (suspecté)', FHV_TYPES, { r: true, w: 2 }), dat('dateConsultation', 'Date de consultation'), sel('typeAdmission', 'Type d\u2019admission', ['Non référé', 'Référé/évacué']), txt('fsOrigine', 'FS d\u2019origine', { si: on('typeAdmission', 'Référé/évacué') })]),
-      sec('Identification du patient', identite('Nom et prénom(s)').concat([sel('grossesse', 'Notion de grossesse / avortement récent ou en cours', OUI_NON, { si: on('sexe', 'F') })])),
-      socio(), residence([txt('lieuTravail', 'Lieu de travail / activité'), txt('quartierTravail', 'Quartier (lieu de travail)')]),
-      sec('Renseignements et circuit', [txt('renseignePar', 'Renseignements fournis par'), tel('renseigneTel', 'Téléphone'), txt('renseigneLien', 'Lien de parenté'), txt('guerisseur', 'Guérisseur consulté (nom, adresse, tél)', { w: 2 }), txt('centre1', 'Centre de santé 1'), txt('centre2', 'Centre de santé 2'), txt('centre3', 'Centre de santé 3')]),
-      sec('Informations cliniques', [dat('dateDebut', 'Date de début des signes', { r: true }), num('temperature', 'Température (°C)', { step: 0.1 }), txt('tension', 'Tension artérielle (mmHg)'), num('pouls', 'Pouls (/min)'), num('frequenceResp', 'Fréquence respiratoire (/min)'),
-        mul('symptomes', 'Symptômes présents', ['Fièvre aiguë ≤ 7 jours', 'Céphalées / douleur rétro-orbitaire', 'Douleurs thoraciques', 'Myalgies / arthralgies', 'Nausées / vomissements', 'Diarrhées', 'Anorexie', 'Leucopénie', 'Toux', 'Difficultés à respirer', 'Difficulté à avaler / mal de gorge', 'Conjonctivite (œil rouge)', 'Éruptions cutanées', 'Hoquet', 'Saignements mineurs', 'Pétéchies', 'Autre']),
-        mul('alertes', 'Signes d\u2019alerte', ['Douleur abdominale intense', 'Vomissements persistants', 'OMI / ascite / pleurésie', 'Asthénie / léthargie', 'Hypotension orthostatique', 'Hépatomégalie (> 2 cm)', 'Saignements des muqueuses', 'Autre']),
-        mul('gravite', 'Signes de gravité', ['Choc', 'Oligo-anurie', 'Trouble de la conscience', 'Ictère', 'Saignements sévères', 'Détresse respiratoire', 'Transaminases > 1000', 'Autres atteintes organiques']),
-        mul('saignements', 'Saignements', ['Gencives', 'Sites d\u2019injection', 'Nez', 'Selles rouges ou noires', 'Vomissements sanglants', 'Vomissements noirâtres', 'Toux sanglante', 'Vaginaux hors règles', 'Hématome / pétéchies / purpura', 'Sang dans les urines', 'Autres'])]),
-      sec('Antécédents (21 derniers jours avant les symptômes)', [rad('voyage', 'Voyage', OUI_NON), txt('voyageLieu', 'Lieu du voyage', { si: on('voyage', 'Oui') }), rad('contactCadavre', 'Contact avec excrétas ou cadavres', OUI_NON), rad('contactAnimaux', 'Contact avec animaux (moutons, chèvres, bœufs, chameaux, rongeurs)', OUI_NON),
-        rad('vaccFhv', 'Vacciné contre les FHV', OUI_NON), dat('vaccFhvDate', 'Date de vaccination', { si: on('vaccFhv', 'Oui') }), txt('vaccFhvType', 'Type de FHV vacciné', { si: on('vaccFhv', 'Oui') }), num('nbContacts', 'Nombre total de contacts recensés', { min: 0 })]),
-      sec('Évolution du cas', [sel('priseEnCharge', 'Mode de prise en charge', ['Ambulatoire', 'Hospitalisé', 'Référé/évacué']), dat('dateHospit', 'Date d\u2019hospitalisation', { si: on('priseEnCharge', 'Hospitalisé') }), rad('evolution', 'Évolution du patient', ['Vivant', 'Décédé', 'Inconnu'], { r: true }),
-        dat('dateDeces', 'Date du décès', { si: on('evolution', 'Décédé') }), heu('heureDeces', 'Heure du décès', { si: on('evolution', 'Décédé') }), txt('lieuEnterrement', 'Lieu d\u2019enterrement', { si: on('evolution', 'Décédé') })]),
-      sec('Informations biologiques', [rad('testPalu', 'Test du paludisme réalisé', OUI_NON), dat('dateTestPalu', 'Date du test', { si: on('testPalu', 'Oui') }), sel('tdrPalu', 'TDR paludisme', ['Pos', 'Nég'], { si: on('testPalu', 'Oui') }), sel('gePalu', 'Goutte épaisse', ['Pos', 'Nég'], { si: on('testPalu', 'Oui') }),
-        rad('tdrDengue', 'TDR dengue réalisé', OUI_NON), dat('dateTdrDengue', 'Date du TDR dengue', { si: on('tdrDengue', 'Oui') }), sel('marqueTdr', 'Marque du TDR', ['SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre'], { si: on('tdrDengue', 'Oui') }),
-        sel('ns1', 'NS1', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') }), sel('igm', 'IgM', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') }), sel('igg', 'IgG', ['Pos', 'Nég'], { si: on('tdrDengue', 'Oui') })]),
-      notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche', { v: '@today' })]),
-      sec('Envoi des échantillons au LNFHV', [rad('prelevement', 'Prélèvement effectué', OUI_NON), mul('prelType', 'Type de prélèvement', ['Sang', 'Écouvillon', 'Urine'], { unique: true, si: on('prelevement', 'Oui') }), dat('datePrelevement', 'Date de prélèvement', { si: on('prelevement', 'Oui') }), heu('heurePrelevement', 'Heure de prélèvement', { si: on('prelevement', 'Oui') }),
-        sel('prelPourquoi', 'Si non, pourquoi', ['État du malade', 'Refusé', 'Manque d\u2019intrants', 'Autre'], { si: on('prelevement', 'Non') }), sel('conservation', 'Conservation avant transport', ['Température ambiante', 'Frais (4–8 °C)', 'Congelé'], { si: on('prelevement', 'Oui') }),
-        dat('dateEnvoi', 'Date d\u2019envoi', { si: on('prelevement', 'Oui') }), heu('heureEnvoi', 'Heure d\u2019envoi', { si: on('prelevement', 'Oui') }), txt('envoiAgent', 'Agent qui envoie l\u2019échantillon', { v: '@user.nom', si: on('prelevement', 'Oui') }), tel('envoiTel', 'Téléphone', { v: '@user.tel', si: on('prelevement', 'Oui') })], { repli: true }),
-      sec('Résultats du laboratoire (LNFHV)', [dat('dateReceptionLabo', 'Date de réception au LNFHV'), heu('heureReceptionLabo', 'Heure de réception'),
-        F('matrix', 'lnfhv', 'Résultats par virus', { w: 4, rows: VIRUS, cols: [{ k: 'pcr', l: 'PCR', o: RES_LAB }, { k: 'igm', l: 'IgM ELISA', o: ['Pos', 'Nég', 'Équivoque', 'Ind', 'Non testé'] }] }),
-        sel('classification', 'Classement final du cas', ['Suspect', 'Probable', 'Confirmé'], { v: 'Suspect', w: 2 }), txt('typeConfirme', 'Si confirmé : type de FHV', { si: on('classification', 'Confirmé') }), dat('dateConfirmation', 'Date de confirmation', { si: on('classification', 'Confirmé') }), dat('dateResultatsClinicien', 'Date d\u2019envoi des résultats au clinicien')], { repli: true })
+      sec('Informations générales', [dat('dateConsultation', 'Date de consultation', { r: true, v: '@today' }), sel('typeAdmission', 'Type d\u2019admission', ['Non référé', 'Référé/évacué'], { r: true }), txt('fsOrigine', 'Formation sanitaire d\u2019origine', { r: true, w: 2, si: on('typeAdmission', 'Référé/évacué') })]),
+      sec('Identification du patient', [txt('nom', 'Nom', { r: true }), txt('prenoms', 'Prénom(s)', { r: true }), dat('dateNaissance', 'Date de naissance'), num('ageAns', 'Âge (ans)', { min: 0, max: 120 }), num('ageMois', 'Âge (mois, si < 1 an)', { min: 0, max: 11 }), rad('sexe', 'Sexe', SEXE, { r: true }),
+        rad('grossesse', 'Notion de grossesse / avortement récent ou en cours', OUI_NON, { r: true, si: on('sexe', 'F') })]),
+      toutObligatoire(socio()),
+      residenceFhv(),
+      sec('Parent ou tuteur (obligatoire avant 18 ans)', [txt('parent', 'Nom et prénom(s) d\u2019un parent ou du tuteur', { r: mineur, w: 2 }), tel('telephone', 'Téléphone du patient ou des parents', { r: mineur }), tel('telephone2', 'Autre numéro')]),
+      sec('Renseignements fournis par', [txt('renseignePar', 'Nom et prénom', { r: true, w: 2 }), tel('renseigneTel', 'Téléphone', { r: true }), sel('renseigneLien', 'Lien de parenté avec le patient', LIENS, { r: true }), txt('renseigneLienAutre', 'Autre lien (précisez)', { r: true, si: on('renseigneLien', 'Autre') })]),
+      sec('Circuit du patient (facultatif)', [txt('guerisseur', 'Guérisseur : nom et prénom', { w: 2 }), txt('guerisseurAdresse', 'Adresse du guérisseur'), tel('guerisseurTel', 'Téléphone du guérisseur'), txt('centre1', 'Centre de santé 1'), txt('centre2', 'Centre de santé 2'), txt('centre3', 'Centre de santé 3')]),
+      sec('Informations cliniques', [dat('dateDebut', 'Date de début des signes', { r: true }), num('temperature', 'Température (°C)', { r: true, step: 0.1, min: 30, max: 45 }), num('pouls', 'Pouls (/min)', { r: true, min: 0 }), txt('tension', 'Tension artérielle (mmHg)'), num('frequenceResp', 'Fréquence respiratoire (/min)', { min: 0 })]),
+      sec('Symptômes', [ouinon('symptomes', 'Symptômes', ['Fièvre aiguë ≤ 7 jours', 'Céphalées / douleur rétro-orbitaire', 'Douleurs thoraciques', 'Myalgies / arthralgies', 'Nausées / vomissements', 'Diarrhées', 'Anorexie', 'Leucopénie', 'Toux', 'Difficultés à respirer', 'Difficulté à avaler / mal de gorge', 'Conjonctivite (œil rouge)', 'Éruptions cutanées', 'Hoquet', 'Saignements mineurs', 'Pétéchies', 'Autre']), autre('symptomesAutre', 'symptomes', 'Autre', 'Autre symptôme (précisez)')]),
+      sec('Signes d\u2019alerte', [ouinon('alertes', 'Signes d\u2019alerte', ['Douleur abdominale intense', 'Vomissements persistants', 'OMI / ascite / pleurésie', 'Asthénie / léthargie', 'Hypotension orthostatique', 'Hépatomégalie (> 2 cm)', 'Saignements des muqueuses', 'Autre']), autre('alertesAutre', 'alertes', 'Autre', 'Autre signe d\u2019alerte (précisez)')]),
+      sec('Signes de gravité', [ouinon('gravite', 'Signes de gravité', ['Choc', 'Oligo-anurie', 'Trouble de la conscience', 'Ictère', 'Saignements sévères', 'Détresse respiratoire', 'Transaminases > 1000', 'Autres atteintes organiques']), autre('graviteAutre', 'gravite', 'Autres atteintes organiques', 'Autre atteinte organique (précisez)')]),
+      sec('Saignements', [ouinon('saignements', 'Saignements', ['Gencives', 'Sites d\u2019injection', 'Nez', 'Selles rouges ou noires', 'Vomissements sanglants', 'Vomissements noirâtres', 'Toux sanglante', 'Vaginaux hors règles', 'Hématome / pétéchies / purpura', 'Sang dans les urines', 'Autres']), autre('saignementsAutre', 'saignements', 'Autres', 'Autre signe hémorragique (précisez)')]),
+      sec('Type de fièvre hémorragique virale', [sel('typeFhv', 'Type de FHV (suspecté)', FHV_TYPES, { r: true, w: 2 }), txt('typeFhvAutre', 'Autre FHV (précisez)', { r: true, si: on('typeFhv', 'Autre FHV') })]),
+      sec('Antécédents (21 derniers jours avant les symptômes)', [rad('voyage', 'Voyage', OUI_NON, { r: true }), sel('voyageLieu', 'Lieu du voyage (commune)', communes().concat([HORS_BENIN]), { r: true, si: on('voyage', 'Oui') }), txt('voyageLieuAutre', 'Lieu hors du Bénin (précisez)', { r: true, si: on('voyageLieu', HORS_BENIN) }),
+        rad('contactCadavre', 'Contact avec excrétas ou cadavres', OUI_NON, { r: true }), rad('contactAnimaux', 'Contact avec animaux (moutons, chèvres, bœufs, chameaux, rongeurs)', OUI_NON, { r: true }),
+        rad('vaccFhv', 'Vacciné contre les FHV', OUI_NON, { r: true }), dat('vaccFhvDate', 'Date de vaccination', { r: true, si: on('vaccFhv', 'Oui') }), mul('vaccFhvTypes', 'Vacciné contre quelle(s) FHV', FHV_TYPES.filter(t => t !== 'À déterminer'), { r: true, si: on('vaccFhv', 'Oui') }), num('nbContacts', 'Nombre total de contacts recensés', { r: true, min: 0 })]),
+      sec('Évolution du cas', [sel('priseEnCharge', 'Mode de prise en charge', ['Ambulatoire', 'Hospitalisé', 'Référé/évacué'], { r: true }), txt('centreRefere', 'Centre vers lequel le patient est référé', { r: true, w: 2, si: on('priseEnCharge', 'Référé/évacué') }), dat('dateHospit', 'Date d\u2019hospitalisation', { r: true, si: on('priseEnCharge', 'Hospitalisé') }), rad('evolution', 'Évolution du patient', ['Vivant', 'Décédé', 'Inconnu'], { r: true }),
+        dat('dateDeces', 'Date du décès', { r: true, si: on('evolution', 'Décédé') }), heu('heureDeces', 'Heure du décès', { r: true, si: on('evolution', 'Décédé') }), rad('enterrement', 'Enterrement déjà fait', OUI_NON, { r: true, si: on('evolution', 'Décédé') }), txt('lieuEnterrement', 'Lieu d\u2019enterrement', { r: true, si: [on('evolution', 'Décédé'), on('enterrement', 'Oui')] })]),
+      sec('Informations biologiques (laboratoire du centre)', [rad('testPalu', 'Test du paludisme réalisé', OUI_NON, { r: AU_LABO }), dat('dateTestPalu', 'Date du test', { r: AU_LABO, si: on('testPalu', 'Oui') }), rad('typeTestPalu', 'Test(s) effectué(s)', ['TDR', 'Goutte épaisse', 'Les deux'], { r: AU_LABO, w: 2, si: on('testPalu', 'Oui') }), sel('tdrPalu', 'Résultat du TDR paludisme', ['Pos', 'Nég'], { r: AU_LABO, si: [on('testPalu', 'Oui'), { k: 'typeTestPalu', in: ['TDR', 'Les deux'] }] }), sel('gePalu', 'Résultat de la goutte épaisse', ['Pos', 'Nég'], { r: AU_LABO, si: [on('testPalu', 'Oui'), { k: 'typeTestPalu', in: ['Goutte épaisse', 'Les deux'] }] }),
+        rad('tdrDengue', 'TDR dengue réalisé', OUI_NON, { r: AU_LABO }), dat('dateTdrDengue', 'Date du TDR dengue', { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('marqueTdr', 'Marque du TDR', ['SD BIOLINE Dengue Duo', 'Cypress diagnostic Duo dengue', 'Autre'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), txt('marqueTdrAutre', 'Autre marque (précisez)', { r: AU_LABO, si: [on('tdrDengue', 'Oui'), on('marqueTdr', 'Autre')] }),
+        sel('ns1', 'NS1', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('igm', 'IgM', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') }), sel('igg', 'IgG', ['Pos', 'Nég'], { r: AU_LABO, si: on('tdrDengue', 'Oui') })]),
+      notificateur([dat('dateReceptionFiche', 'Date de réception de la fiche (= notification)', { copie: 'dateNotification' })]),
+      sec('Envoi des échantillons au LNFHV (laboratoire)', [dat('dateEnvoi', 'Date d\u2019envoi'), heu('heureEnvoi', 'Heure d\u2019envoi')]),
+      sec('Liste des contacts', [F('contacts', 'contacts', 'Contacts du cas', { w: 4, liens: LIENS, types: TYPES_CONTACT })])
     ],
-    meta: d => base(d, { maladie: LIGNE_FHV[d.typeFhv] || 'Autres', deces: d.evolution === 'Décédé', statut: d.classification === 'Confirmé' ? 'Confirmé' : 'Suspect' })
+    completer: d => {
+      d.dateReceptionFiche = d.dateNotification;
+      if (d.contacts && d.contacts.length) d.nbContacts = d.contacts.length;
+    },
+    meta: d => base(d, { nom: ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), maladie: LIGNE_FHV[d.typeFhv] || 'Autres', deces: d.evolution === 'Décédé', statut: 'Suspect' })
   };
 
   // ==================== 06_BJ — Tétanos néonatal ====================
@@ -451,8 +474,6 @@ const FicheSchemas = (function () {
   // 3_BJ : décès durant la grossesse = pas d'accouchement ; « Enfant 2 » seulement après « Enfant 1 » ; non vaccinée = pas de vaccin avant l'accouchement
   saut('deces_maternel', ['modeAccouchement', 'dateAccouchement', 'heureAccouchement', 'lieuAccouchement', 'dureeTravail', 'etat1', 'sexe1', 'poids1', 'etat2', 'sexe2', 'poids2', 'etat3', 'sexe3', 'poids3', 'etat4', 'sexe4', 'poids4'], 'momentDeces', { ne: 'Durant la grossesse' });
   ['deces_maternel', 'tetanos_neonatal'].forEach(f => saut(f, ['vaccAvant'], 'vaccTd', { ne: 'Non' }));
-  // 05_BJ : résultats du laboratoire national seulement si un prélèvement a été fait
-  saut('fhv', ['dateReceptionLabo', 'heureReceptionLabo', 'lnfhv', 'dateResultatsClinicien'], 'prelevement', { eq: 'Oui' });
   // 06_BJ
   saut('tetanos_neonatal', ['nbVisitesPrenatales'], 'soinsGrossesse', { ne: 'Non' });
   saut('tetanos_neonatal', ['dateAdmission'], 'admis', { ne: 'Non' });
@@ -568,7 +589,7 @@ const FicheSchemas = (function () {
     // Naissance, doses Td, référence, décès, notification (= enquête), audit. L'accouchement peut précéder ou suivre la référence.
     deces_maternel: [N + TD + ' dateRef@heureRef dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces', N + 'dateArrivee@heureArrivee dateDeces@heureDeces', 'dateAccouchement dateNotification'],
     deces_neonatal: [N + 'dateAccouchement@heureAccouchement dateDeces@heureDeces dateNotification dateAudit', N + 'dateAccouchement@heureAccouchement dateRef@heureRef dateDeces@heureDeces'],
-    fhv: [N + 'vaccFhvDate', N + 'dateDebut dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi dateReceptionLabo@heureReceptionLabo dateResultatsClinicien', 'dateDebut dateHospit', 'dateDebut dateDeces@heureDeces', 'datePrelevement dateConfirmation', 'dateDebut dateNotification dateReceptionFiche'],
+    fhv: ['dateNaissance<dateDebut dateConsultation dateEnvoi@heureEnvoi', 'dateNaissance<vaccFhvDate', 'dateConsultation dateHospit', 'dateConsultation dateDeces@heureDeces', 'dateConsultation dateTestPalu', 'dateConsultation dateTdrDengue', 'dateConsultation dateNotification'],
     tetanos_neonatal: [TD, N + 'dateDebut dateAdmission', 'dateDebut dateNotification dateEnquete', 'dateNotification dateReponse'],
     mpox: [N + 'dateConsultation datePrelevement dateEnvoi dateReceptionLabo dateResultat', N + 'fievreDate', N + 'eruptionDate', N + 'vaccDerniere', N + 'dateNotification'],
     rage: [N + 'dateExposition dateDebut dateConsultation dateNotification', 'dateConsultation datePrelevement@heurePrelevement dateEnvoi@heureEnvoi'],
@@ -611,6 +632,7 @@ const FicheSchemas = (function () {
     const S = SCHEMAS[type], m = [];
     S.sections.forEach(sec => sec.champs.forEach(f => {
       if (!f.r || (typeof f.r === 'object' && !cond(f.r, d)) || (typeof f.r === 'function' && !f.r(d)) || !visible(S, sec, f, d)) return;
+      if (f.t === 'ouinon') { const reste = f.o.filter(o => (d[f.k] || []).indexOf(o) === -1 && (d[f.k + 'Non'] || []).indexOf(o) === -1); if (reste.length) m.push({ k: f.k, l: f.l + ' : cochez Oui ou Non (' + reste.length + ' ligne(s) restante(s))' }); return; }
       const cle = f.t === 'gps' ? 'gpsLon' : f.k;
       if (!nonVide(d[cle])) m.push({ k: cle, l: f.l });
     }));
@@ -618,6 +640,11 @@ const FicheSchemas = (function () {
     if (['pfa_contact', 'deces_neonatal', 'tetanos_neonatal'].indexOf(type) === -1 && !['dateNaissance', 'ageAns', 'ageMois', 'ageJours'].some(k => nonVide(d[k]))) m.push({ k: 'ageAns', l: 'Date de naissance ou âge' });
     const faux = (k, l, chrono) => m.push({ k, l, erreur: true, chrono });
     const ordre = incoherences(type, d);
+    (type === 'fhv' && d.contacts || []).forEach((c, i) => {
+      const vides = [['nom', 'nom et prénom'], ['sexe', 'sexe'], ['lien', 'lien de parenté'], ['jours', 'jours depuis le dernier contact'], ['types', 'type de contact']].filter(x => !nonVide(c[x[0]])).map(x => x[1]);
+      if (vides.length) faux('contacts', 'Contact n° ' + (i + 1) + ' : ' + vides.join(', ') + ' à renseigner');
+      if (c.tel && !/^01\d{8}$/.test(c.tel)) faux('contacts', 'Contact n° ' + (i + 1) + ' : téléphone de 10 chiffres commençant par 01');
+    });
     if (type === 'pfa') {
       // Chaque dose de routine déclarée doit avoir sa date (jusqu'à la 4e ; au-delà, la dernière)
       const n = Number(d.vpoRoutine);
@@ -643,7 +670,8 @@ const FicheSchemas = (function () {
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
-  return { fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
+  const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(t) !== -1;
+  return { estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };
 })();

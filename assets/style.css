@@ -586,3 +586,15 @@ td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c000
 .alerte.alerte-chrono { font-size: .85rem; padding: 6px 10px; margin: 6px 0 0; }
 
 .onglets button svg, .barre .btn svg { vertical-align: middle; flex: none; }
+
+/* FHV : lignes Oui / Non et liste des contacts */
+.oui-non { display: grid; grid-template-columns: 1fr 72px 72px; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid rgba(128,128,128,.25); }
+.oui-non label { display: flex; gap: 6px; align-items: center; margin: 0; font-weight: normal; }
+.oui-non input { width: 20px; height: 20px; margin: 0; }
+.champ.invalide .oui-non:not(:has(input:checked)) { background: rgba(214,0,28,.1); }
+.contact { border: 1px solid rgba(128,128,128,.35); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.contact-titre { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+@page contacts { size: A4 landscape; margin: 10mm; }
+@media print { .page-impression.format-contacts { page: contacts; font-size: 10pt; }
+  .format-contacts .imp-contacts { width: 100%; border-collapse: collapse; }
+  .format-contacts .imp-contacts th, .format-contacts .imp-contacts td { border: 1px solid #000; padding: 4px; height: 20px; } }

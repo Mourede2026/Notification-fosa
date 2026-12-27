@@ -116,8 +116,8 @@ const FormEngine = (function () {
       // Âge retapé alors qu'une date exacte existe : l'âge saisi remplace la date
       if (age && etat.dateNaissance && !etat.dateEstimee) { etat.dateEstimee = 'Oui'; calcules.forEach(x => { if (x !== k) { etat[x] = ''; const i = lignes.find(y => y.f.k === x); if (i) i.el.querySelector('input,select').value = ''; } }); calcules.clear(); }
       const sansDate = !etat.dateNaissance && ['ageAns', 'ageMois', 'ageJours', 'ageDebutJours'].some(x => etat[x] !== undefined && etat[x] !== '');
-      if (age || ((etat.dateEstimee || sansDate) && ['dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1)) estimer();
-      else if (['dateNaissance', 'dateDeces', 'dateDebut', 'dateNotification'].indexOf(k) !== -1) ages();
+      if (age || ((etat.dateEstimee || sansDate) && ['dateDeces', 'dateDebut', 'dateNotification', 'dateConsultation'].indexOf(k) !== -1)) estimer();
+      else if (['dateNaissance', 'dateDeces', 'dateDebut', 'dateNotification', 'dateConsultation'].indexOf(k) !== -1) ages();
       // PFA écartée après enquête : le canevas demande la classification « N'est pas un cas de PFA »
       if (schema.id === 'pfa' && k === 'reellementPfa') {
         const l = lignes.find(x => x.f.k === 'classification'), el = l && l.el.querySelector('select'), ecarte = 'N\u2019est pas un cas de PFA';
@@ -181,7 +181,8 @@ const FormEngine = (function () {
     }
     const PAYS_HORS = p => !!p && p !== 'Bénin';
     const estDeces = schema.id.indexOf('deces') !== -1;
-    const referenceAge = () => estDeces ? etat.dateDeces : etat.dateNotification || (nouveau ? U.today() : '');
+    // FHV : l'âge et la date de naissance se calculent à la date de consultation
+    const referenceAge = () => estDeces ? etat.dateDeces : (schema.id === 'fhv' && etat.dateConsultation) || etat.dateNotification || (nouveau ? U.today() : '');
 
     // On a saisi l'âge et pas la date de naissance : on l'estime
     function estimer() {
@@ -286,6 +287,60 @@ const FormEngine = (function () {
           }));
           break;
         }
+        case 'ouinon': {
+          const non = f.k + 'Non';
+          if (!Array.isArray(etat[f.k])) etat[f.k] = [];
+          if (!Array.isArray(etat[non])) etat[non] = [];
+          const repondre = (o, oui) => {
+            const sans = k => etat[k].filter(x => x !== o);
+            etat[non] = oui ? sans(non) : sans(non).concat([o]);
+            maj(f.k, oui ? sans(f.k).concat([o]) : sans(f.k));
+          };
+          const radios = [];
+          const rangees = f.o.map((o, i) => h('div.oui-non', { role: 'radiogroup', 'aria-label': o }, h('span', o), ['Oui', 'Non'].map(v => {
+            const r = h('input', { type: 'radio', name: 'on_' + f.k + '_' + i, value: v, checked: etat[v === 'Oui' ? f.k : non].indexOf(o) !== -1, onchange: () => { repondre(o, v === 'Oui'); effacer(); } });
+            if (v === 'Non') radios.push([o, r, i]);
+            return h('label', r, v);
+          })));
+          ctrl = h('div', rangees, h('button.btn.sec.petit', { type: 'button', onclick: () => {
+            radios.forEach(([o, r]) => { if (etat[f.k].indexOf(o) === -1 && etat[non].indexOf(o) === -1) { r.checked = true; repondre(o, false); } });
+            effacer();
+          } }, 'Cocher « Non » pour les lignes restantes'));
+          break;
+        }
+        case 'contacts': {
+          if (!Array.isArray(etat[f.k])) etat[f.k] = [];
+          const liste = h('div');
+          const dessiner = () => {
+            liste.innerHTML = '';
+            etat[f.k].forEach((c, i) => {
+              const saisie = (k, l, type, o) => {
+                let e;
+                if (o) e = h('select', { onchange: () => { c[k] = e.value; if (k === 'lien') dessiner(); } }, h('option', { value: '' }, '— Choisir —'), o.map(x => h('option', { value: x, selected: c[k] === x }, x)));
+                else e = h('input', { type: type || 'text', min: 0, value: c[k] === undefined ? '' : c[k], oninput: () => { if (type === 'tel') e.value = e.value.replace(/\D/g, '').slice(0, 10); c[k] = e.value; } });
+                return h('div.champ', h('label', l), e);
+              };
+              if (!Array.isArray(c.types)) c.types = [];
+              liste.appendChild(h('div.contact',
+                h('div.contact-titre', h('b', 'Contact n° ' + (i + 1)), h('button.btn.danger.petit', { type: 'button', onclick: () => { etat[f.k].splice(i, 1); dessiner(); compter(); } }, 'Retirer')),
+                h('div.grille', saisie('nom', 'Nom et prénom *'), saisie('age', 'Âge (ans)', 'number'), saisie('sexe', 'Sexe *', null, ['M', 'F']), saisie('tel', 'Téléphone', 'tel'),
+                  saisie('commune', 'Commune de résidence', null, GEO_BENIN.reduce((l, d) => l.concat(d.c), []).sort().concat(['Hors Bénin'])), saisie('arrondissement', 'Arrondissement'),
+                  saisie('lien', 'Lien avec le patient *', null, f.liens), c.lien === 'Autre' ? saisie('lienAutre', 'Autre lien (précisez)') : null, saisie('jours', 'Dernier contact : il y a (jours) *', 'number')),
+                h('div.champ', h('span.lib', 'Type(s) de contact *'), h('div.choix', f.types.map(t => h('label', h('input', { type: 'checkbox', checked: c.types.indexOf(t) !== -1, onchange: e => { c.types = c.types.filter(x => x !== t); if (e.target.checked) c.types.push(t); if (t === 'Autre') dessiner(); } }), t)))),
+                c.types.indexOf('Autre') !== -1 ? saisie('typeAutre', 'Autre type de contact (précisez)') : null));
+            });
+          };
+          // Le nombre de contacts suit la liste dès qu'elle est remplie
+          const compter = () => {
+            const l = lignes.find(x => x.f.k === 'nbContacts'), e = l && l.el.querySelector('input'); if (!e) return;
+            e.readOnly = !!etat[f.k].length; if (etat[f.k].length) etat.nbContacts = e.value = etat[f.k].length;
+          };
+          dessiner(); setTimeout(compter, 0);
+          ctrl = h('div', h('p.note', 'À remplir après la notification, au fur et à mesure du recensement.'), liste, h('div.barre',
+            h('button.btn.sec', { type: 'button', onclick: () => { etat[f.k].push({ types: [] }); dessiner(); compter(); effacer(); } }, 'Ajouter un contact'),
+            h('button.btn.sec', { type: 'button', onclick: () => { const d = donneesVisibles(); if (!d.contacts) return U.toast('Ajoutez d’abord un contact.', true); Impression.contacts(d, ctx); } }, 'Liste des contacts (PDF)')));
+          break;
+        }
         case 'gps': {
           const lon = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Longitude', value: etat.gpsLon || '', oninput: e => maj('gpsLon', e.target.value), 'aria-label': 'Longitude' });
           const lat = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Latitude', value: etat.gpsLat || '', oninput: e => maj('gpsLat', e.target.value), 'aria-label': 'Latitude' });
@@ -313,7 +368,7 @@ const FormEngine = (function () {
         }
         default: ctrl = h('input', { id, type: 'text' });
       }
-      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix' || f.t === 'table') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
+      if (f.t === 'radio' || f.t === 'multi' || f.t === 'gps' || f.t === 'matrix' || f.t === 'table' || f.t === 'ouinon' || f.t === 'contacts') { lib.removeAttribute('for'); lib.className = 'lib'; } else lib.setAttribute('for', id);
       wrap.append(lib, ctrl);
       return wrap;
     }
@@ -363,9 +418,10 @@ const FormEngine = (function () {
       const out = {};
       lignes.forEach(l => {
         if (l.f.t === 'note' || !FS.cond(l.sec.si, etat) || !FS.cond(l.f.si, etat)) return;
-        const cles = l.f.t === 'gps' ? ['gpsLon', 'gpsLat'] : [l.f.k];
+        const cles = l.f.t === 'gps' ? ['gpsLon', 'gpsLat'] : l.f.t === 'ouinon' ? [l.f.k, l.f.k + 'Non'] : [l.f.k];
         cles.forEach(k => {
           let v = etat[k];
+          if (l.f.t === 'contacts') v = (v || []).filter(c => Object.keys(c).some(x => [].concat(c[x]).join('').trim()));
           if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return;
           if (l.f.t === 'number' && isFinite(Number(v))) v = Number(v);
           if (l.f.t === 'table') { const rows = (v || []).map(r => { const o = {}; Object.keys(r || {}).forEach(x => { if (String(r[x] || '').trim()) o[x] = String(r[x]).trim(); }); return o; }).filter(r => Object.keys(r).length); if (!rows.length) return; v = rows; }
@@ -374,6 +430,7 @@ const FormEngine = (function () {
         });
       });
       if (etat.dateEstimee && out.dateNaissance) out.dateEstimee = 'Oui';
+      if (schema.id === 'fhv' && FS.estHopital((ctx.fs || {}).Type)) out.labHopital = 'Oui';
       if (schema.completer) schema.completer(out);
       return out;
     }

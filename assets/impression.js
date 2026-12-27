@@ -14,6 +14,8 @@ const Impression = (function () {
         const coches = f.t === 'multi' ? (Array.isArray(v) ? v : []) : [v];
         return h('span.cases', f.o.map(o => { const [val, lib] = opt(o); return h('span.case', (coches.indexOf(val) !== -1 ? '☒ ' : '☐ ') + (LIB[lib] || lib)); }));
       }
+      case 'ouinon': return h('span.cases', f.o.map(o => h('span.case', o + ' : ' + ((d[f.k] || []).indexOf(o) !== -1 ? '☒ Oui ☐ Non' : (d[f.k + 'Non'] || []).indexOf(o) !== -1 ? '☐ Oui ☒ Non' : '☐ Oui ☐ Non'))));
+      case 'contacts': return tableContacts(d);
       case 'gps': return h('span', 'Longitude : ' + (d.gpsLon || '…………………') + '   Latitude : ' + (d.gpsLat || '…………………'));
       case 'matrix': {
         const m = d[f.k] || {};
@@ -33,6 +35,26 @@ const Impression = (function () {
     }
   }
 
+  function tableContacts(d) {
+    const l = d.contacts || [], plus = (v, a) => v === 'Autre' && a ? a : v || '';
+    return h('table.imp-tab.imp-contacts', h('thead', h('tr', ['N°', 'Nom et prénom', 'Âge', 'Sexe', 'Téléphone', 'Commune / arrondissement', 'Lien avec le patient', 'Dernier contact (jours)', 'Type(s) de contact'].map(t => h('th', t)))),
+      h('tbody', Array.from({ length: Math.max(l.length, 8) }, (_, i) => { const c = l[i] || {};
+        return h('tr', [String(i + 1), c.nom, c.age, c.sexe, c.tel, [c.commune, c.arrondissement].filter(x => x).join(' / '), plus(c.lien, c.lienAutre), c.jours, (c.types || []).map(t => plus(t, c.typeAutre)).join(', ')].map(v => h('td', v === undefined || v === null ? '' : String(v)))); })));
+  }
+  // Liste des contacts d'un cas : document à part, A4 paysage
+  function contacts(d, ctx) {
+    const fs = (ctx || {}).fs || {}, u = (ctx || {}).user || {};
+    let zone = document.getElementById('zone-impression'); if (zone) zone.remove();
+    zone = h('div', { id: 'zone-impression' }, h('div.page-impression.format-contacts',
+      h('div.entete-rapport', h('div.ministere', h('b', 'MINISTÈRE DE LA SANTÉ'), h('span', 'RÉPUBLIQUE DU BÉNIN')), h('h2.titre-rapport', 'LISTE DES CONTACTS — FIÈVRE HÉMORRAGIQUE VIRALE')),
+      h('p', h('b', 'Cas : '), ((d.nom || '') + ' ' + (d.prenoms || '')).trim(), '   ', h('b', 'Type de FHV : '), d.typeFhv === 'Autre FHV' ? d.typeFhvAutre || '' : d.typeFhv || '', '   ', h('b', 'Début des signes : '), d.dateDebut ? U.fmtDate(d.dateDebut) : ''),
+      h('p', h('b', 'Formation sanitaire : '), fs.Nom || '', '   ', h('b', 'Commune : '), fs.Commune || '', '   ', h('b', 'Date de notification : '), d.dateNotification ? U.fmtDate(d.dateNotification) : ''),
+      tableContacts(d),
+      h('p', h('b', 'Établie par : '), d.notifNom || ((u.Prenom || '') + ' ' + (u.Nom || '')).trim())));
+    document.body.appendChild(zone); document.body.classList.add('impr');
+    setTimeout(() => window.print(), 150);
+  }
+
   // d : données déjà saisies ({} pour une fiche vierge à remplir à la main)
   function fiche(schema, d, ctx) {
     d = d || {}; ctx = ctx || {};
@@ -41,7 +63,7 @@ const Impression = (function () {
       h('h3', sec.titre),
       h('div.imp-grille', sec.champs.map(f => {
         if (f.t === 'note') return h('div.imp-champ.w4', valeur(f, d, ctx));
-        const large = ['radio', 'multi', 'gps', 'matrix', 'table', 'area'].indexOf(f.t) !== -1;
+        const large = ['radio', 'multi', 'gps', 'matrix', 'table', 'area', 'ouinon', 'contacts'].indexOf(f.t) !== -1;
         return h('div.imp-champ.w' + (large ? 4 : (f.w || 1)), h('span.lib', f.l + (large ? '' : ' :')), ' ', valeur(f, d, ctx));
       }))));
     const nom = ((u.Prenom || '') + ' ' + (u.Nom || '')).trim();
@@ -77,6 +99,6 @@ const Impression = (function () {
     document.body.appendChild(zone); document.body.classList.add('impr');
     setTimeout(() => window.print(), 250);
   }
-  return { imprimer, fiche, noeud, canevas };
+  return { imprimer, fiche, noeud, canevas, contacts };
 })();
 window.addEventListener('afterprint', () => { document.body.classList.remove('impr'); });
