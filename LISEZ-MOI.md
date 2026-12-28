@@ -339,3 +339,17 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 
 ## Version 170
 - Analyse : toute rubrique se déplace entre Lignes, Colonnes et Filtres, en glissant ou en touchant son étiquette (téléphone).
+
+## Version 178
+- **Compte agent** : plus de menu « Audits de décès » ni « Synthèse » (refusés aussi par le serveur).
+- **Synthèse sur téléphone** : une carte par maladie ayant des cas, sans défilement de côté. Le tableau complet reste sur ordinateur et dans le PDF.
+- **Mon compte** et première connexion : « Prendre une photo » ou « Choisir dans l'album » (photo de profil, signature, cachet).
+- **Photo de profil invisible** : le serveur écrit désormais chaque valeur sous le titre de colonne qui porte son nom.
+- **Notification pour une autre structure** : erreur du serveur corrigée.
+- Mise à jour : coller le nouveau `Code.gs`, **Déployer > Gérer les déploiements > Modifier > Nouvelle version**, puis redéposer le site.
+
+## Version 179 : téléphone, tablette et ordinateur
+- `assets/adapter.js` (nouveau) : chaque tableau reste normal s'il tient, est resserré sur ordinateur, sinon s'affiche en fiches empilées (listes, rapport hebdomadaire avec saisie, promptitude et complétude, analyses).
+- Courbes, cartes et graphiques sur téléphone : toucher pour agrandir.
+- Mise à jour : redéposer le site dans GitHub (`Code.gs` : celui de la version 178).
+

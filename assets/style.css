@@ -670,3 +670,82 @@ td.val, td.val input { font-weight: 800 !important; color: var(--coul-val, #c000
 @media print { .an-outils { display: none !important; } }
 
 .an-puce button.an-nom { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* Synthèse : tableau complet sur grand écran, cartes par maladie sur téléphone */
+.syn-tel { display: none; }
+.syn-carte { padding: 10px; margin-bottom: 10px; }
+.syn-carte h3 { margin: 0 0 6px; font-size: 1rem; }
+table.syn-grille { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .82rem; }
+table.syn-grille th, table.syn-grille td { border: 1px solid var(--trait-2); padding: 5px 2px; text-align: center; }
+table.syn-grille th:first-child { width: 28%; text-align: left; padding-left: 4px; }
+table.syn-grille thead th { background: #f3f7f5; font-size: .72rem; }
+table.syn-grille td.val { font-weight: 700; background: var(--vert-pale); }
+table.syn-grille td:last-child { font-weight: 700; }
+.syn-ligne { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--trait-2); }
+@media (max-width: 700px) { .syn-large { display: none; } .syn-tel { display: block; } }
+
+/* ================= Tableaux adaptés à l'écran (téléphone, tablette, ordinateur) ================= */
+th.rep { display: none; }
+input[type="file"], select { max-width: 100%; }
+#contenu .carte, #contenu .champ { min-width: 0; }
+@media screen {
+  /* Resserré : ordinateur */
+  table.liste.serre, table.an-tcd.serre { font-size: .8rem; }
+  table.liste.serre th, table.liste.serre td, table.an-tcd.serre th, table.an-tcd.serre td { padding: 6px 4px; white-space: normal; }
+  table.liste.serre .btn { padding: 4px 6px; }
+  table.xl.serre { table-layout: fixed; font-size: .62rem; line-height: 1.15; }
+  table.xl.serre th, table.xl.serre td { padding: 2px 0; min-width: 0; overflow: hidden; }
+  table.xl.serre thead tr:last-child th:first-child { width: 26px; }
+  table.xl.serre thead tr:last-child th:nth-child(2) { width: 170px; }
+  table.xl.serre thead tr:last-child th:nth-last-child(-n+2) { width: 62px; white-space: normal; }
+  table.xl.serre .nom { white-space: normal; padding: 0 4px; }
+  table.rapport.bloc.serre { min-width: 0; table-layout: fixed; font-size: .74rem; }
+  table.rapport.bloc.serre th, table.rapport.bloc.serre td { min-width: 0; padding-left: 1px; padding-right: 1px; overflow-wrap: anywhere; }
+  table.rapport.bloc.serre .lib { min-width: 0; width: 150px; padding: 4px; }
+  table.rapport.bloc.serre thead th { overflow-wrap: normal; font-size: .68rem; }
+
+  /* Fiches empilées : tablette et téléphone */
+  .defil.sans-cadre { overflow: visible !important; max-height: none !important; border: 0; background: transparent; }
+  table.fiches, table.fiches > tbody { display: block; width: 100%; min-width: 0 !important; }
+  table.fiches > thead { display: none; }
+
+  table.liste.fiches > tbody, table.an-tcd.fiches > tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+  table.liste.fiches tr, table.an-tcd.fiches tr { display: block; background: var(--carte); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 8px 10px; }
+  table.liste.fiches td, table.an-tcd.fiches td, table.an-tcd.fiches th { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; border: 0; padding: 4px 0; text-align: right; overflow-wrap: anywhere; }
+  table.liste.fiches td:empty { display: none; }
+  table.liste.fiches td[data-t]:not([data-t=""])::before, table.an-tcd.fiches td[data-t]:not([data-t=""])::before { content: attr(data-t); font-weight: 600; color: var(--encre-2); text-align: left; }
+  table.liste.fiches td[data-t=""] { justify-content: flex-start; }
+
+  table.xl.fiches tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 3px; border: 1px solid var(--trait); border-radius: var(--rayon); padding: 8px; margin-bottom: 8px; background: #fff; }
+  table.xl.fiches td { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 34px; padding: 2px 0; font-size: .75rem; }
+  table.xl.fiches td:first-child, table.xl.fiches tr.groupe td[colspan] { display: none; }
+  table.xl.fiches td.nom { grid-column: 1 / -1; display: block; min-height: 0; border: 0; white-space: normal; text-align: left; font-size: .9rem; }
+  table.xl.fiches td[data-t]::before { content: attr(data-t); font-size: .6rem; line-height: 1.2; }
+  table.xl.fiches td[data-t="Promptitude"], table.xl.fiches td[data-t="Complétude"] { grid-column: span 4; }
+  table.xl.fiches tr.total td[data-t="Promptitude"]:empty, table.xl.fiches tr.total td[data-t="Complétude"]:empty { display: none; }
+
+  table.rapport.bloc.fiches tr { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(5, minmax(0, 1fr)); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 8px; margin-bottom: 8px; background: var(--carte); }
+  table.rapport.bloc.fiches th, table.rapport.bloc.fiches td { display: flex; align-items: center; justify-content: center; min-width: 0; position: static; border: 1px solid var(--trait-2); padding: 3px 1px; }
+  table.rapport.bloc.fiches th.lib { grid-column: 1 / -1; justify-content: flex-start; border: 0; padding: 0 0 6px; font-size: .95rem; }
+  table.rapport.bloc.fiches th.lib:empty { display: none; }
+  table.rapport.bloc.fiches th.rep { display: flex; background: #f3f7f5; font-size: .72rem; }
+  table.rapport.bloc.fiches th.rep.cat { justify-content: flex-start; padding-left: 4px; }
+  table.rapport.bloc.fiches td.cel input { min-height: 40px; }
+  table.rapport.bloc.fiches td.na, table.rapport.bloc.fiches th.sans, table.rapport.bloc.fiches tr.sous { display: none; }
+  /* Lignes à un seul total : libellé à gauche, valeur à droite */
+  table.rapport.bloc.fiches td.simple { grid-column: span 2; }
+  table.rapport.bloc.fiches tr:has(> td.simple):not(:has(> th.rep)) th.lib { grid-column: span 4; padding: 0; font-size: .85rem; }
+  table.rapport.bloc.fiches tr.bande { display: block; background: #e6edea; }
+  table.rapport.bloc.fiches tr.bande th { display: none; }
+  table.rapport.bloc.fiches tr.bande th:first-child { display: block; border: 0; background: transparent; padding: 0; }
+
+  .graphe-zoom { cursor: zoom-in; overflow: auto; }
+  .graphe-zoom::before { content: "Touchez le graphique pour l’agrandir"; display: block; position: sticky; left: 0; font-size: .78rem; color: var(--encre-2); padding: 2px 4px; }
+  .graphe-zoom.zoom { cursor: zoom-out; }
+  .graphe-zoom.zoom > svg { width: 1000px !important; max-width: none !important; height: auto !important; }
+}
+/* Téléphone : boutons de validation côte à côte pour laisser la place aux données */
+@media screen and (max-width: 600px) {
+  .pied-form { gap: 6px; padding: 8px 14px; flex-wrap: nowrap; }
+  .pied-form > * { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; font-size: .82rem; text-align: center; justify-content: center; }
+}

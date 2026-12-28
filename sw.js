@@ -1,12 +1,12 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v177';
+const VERSION = 'notif-v179';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=170',
+  './assets/style.css?v=179',
   './assets/installer.js?v=130',
   './assets/config.js?v=130',
   './assets/geo.js?v=130',
@@ -14,7 +14,7 @@ const COQUILLE = [
   './assets/schemas.js?v=167',
   './assets/form-engine.js?v=167',
   './assets/canevas.js?v=130',
-  './assets/rapport.js?v=130',
+  './assets/rapport.js?v=178',
   './assets/cim-data.js?v=130',
   './assets/cim.js?v=130',
   './assets/layouts.js?v=166',
@@ -26,7 +26,7 @@ const COQUILLE = [
   './assets/inv-textes.js?v=173',
   './assets/inv-canevas.js?v=173',
   './assets/investigation.js?v=173',
-  './assets/admin.js?v=163',
+  './assets/admin.js?v=179',
   './assets/controle.js?v=164',
   './assets/offline.js?v=155',
   './assets/spsmeh.js?v=160',
@@ -34,7 +34,8 @@ const COQUILLE = [
   './assets/audit.js?v=130',
   './assets/analyse.js?v=177',
   './assets/cibles.js?v=174',
-  './assets/app.js?v=175',
+  './assets/app.js?v=178',
+  './assets/adapter.js?v=179',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',
   './assets/icons/favicon-32.png',

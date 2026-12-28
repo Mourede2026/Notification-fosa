@@ -9,7 +9,7 @@
   const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
-  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/audits', 'Audits de décès'], ['#/synthese', 'Synthèse']];
+  const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
@@ -146,7 +146,7 @@
     const saisie = (k, type) => h('input', { type, required: true, value: f[k], autocomplete: type === 'password' ? 'new-password' : 'email', oninput: e => { f[k] = e.target.value; } });
     const apSig = h('div.apercu-image'), apCachet = h('div.apercu-image');
     const signer = img => { f.signature = img; apSig.replaceChildren(h('img', { src: img, alt: 'Votre signature' })); };
-    const fichier = fn => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => { if (e.target.files[0]) try { await fn(e.target.files[0]); } catch (x) { dire(x.message); } } });
+    const fichier = fn => champImage(async e => { const fic = e.target.files[0]; e.target.value = ''; if (fic) try { await fn(fic); } catch (x) { dire(x.message); } });
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true;
@@ -343,7 +343,7 @@
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
     if (labo()) { if (['labo', 'compte', 'fiche', 'guide'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
-    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'synthese', 'compte', 'labo', 'guide'].indexOf(page) === -1) page = 'notifier';
+    else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo', 'guide'].indexOf(page) === -1) page = 'notifier';
     if (session.user.Role === 'AGENT' && (page === 'boucle' || page === 'lien')) page = 'accueil';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const moi = ++numRoute;
@@ -363,7 +363,7 @@
       if (page === 'export' && (session.user.Role === 'FOCAL' || session.user.Role === 'ADMIN' || session.user.Role === 'SPSMEH')) { montrer(); await Exporter.page(zone); return; }
       if (page === 'guide') { montrer(); guide(zone); return; }
       if (page === 'analyse' && !labo() && !collecteur()) { montrer(); Analyse.ecran(zone); return; }
-      if (page === 'audits') { montrer(); await Audit.page(zone); return; }
+      if (page === 'audits' && !collecteur()) { montrer(); await Audit.page(zone); return; }
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
@@ -912,6 +912,13 @@
     throw new Error('Image trop complexe.');
   }
   const signaturePhoto = fic => U.detourer(fic);
+  // Image d'un formulaire : prise directement avec l'appareil photo, ou choisie dans l'album
+  function champImage(surChoix) {
+    const entree = appareil => h('input', Object.assign({ type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: surChoix }, appareil ? { capture: 'environment' } : {}));
+    const photo = entree(true), album = entree(false);
+    return h('div.barre', photo, album, h('button.btn.sec.petit', { type: 'button', onclick: () => photo.click() }, 'Prendre une photo'),
+      h('button.btn.sec.petit', { type: 'button', onclick: () => album.click() }, 'Choisir dans l’album'));
+  }
   function padSignature(surSignature) {
     const c = h('canvas', { width: 600, height: 220, style: 'width:100%;max-width:420px;background:#fff;border:1px dashed #888;border-radius:6px;touch-action:none' });
     const x = c.getContext('2d'); let trace = false;
@@ -934,12 +941,12 @@
     const apercuSig = h('div.apercu-image'), apercuCachet = h('div.apercu-image');
     const dessinerImg = (cont, src, vide) => { cont.innerHTML = ''; cont.appendChild(src ? h('img', { src, alt: '' }) : h('span.muet.petit', vide)); };
     dessinerImg(apercuSig, profil.signature, 'Aucune signature'); dessinerImg(apercuCachet, cachet, 'Aucun cachet');
-    const choisir = (cible) => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: async e => {
+    const choisir = (cible) => champImage(async e => {
       const fic = e.target.files[0]; if (!fic) return;
       try { const img = await (cible === 'signature' ? signaturePhoto(fic) : U.detourer(fic)); if (cible === 'signature') { profil.signature = img; dessinerImg(apercuSig, img); } else { cachet = img; cachetModifie = true; dessinerImg(apercuCachet, img); } U.toast('Image prête — pensez à enregistrer.'); }
       catch (x) { U.toast(x.message, true); }
       e.target.value = '';
-    } });
+    });
 
     const enregistrerPhoto = async photo => {
       try {
@@ -948,14 +955,17 @@
         U.toast(photo ? 'Photo de profil enregistrée.' : 'Photo de profil retirée.');
       } catch (x) { U.toast(x.message, true); }
     };
-    const choixPhoto = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+    const photoChoisie = async e => {
       const fic = e.target.files[0]; e.target.value = ''; if (!fic) return;
       try { await enregistrerPhoto(await vignette(fic)); } catch (x) { U.toast(x.message, true); }
-    } });
+    };
+    const choixPhoto = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: photoChoisie });
+    const appareil = h('input', { type: 'file', accept: 'image/*', capture: 'user', hidden: true, onchange: photoChoisie });
     zone.append(h('div.titre-page', h('h1', 'Mon compte')),
       h('div.carte.profil-tete', h('div.avatar', u.Photo ? h('img', { src: u.Photo, alt: 'Ma photo de profil' }) : h('span', { html: AVATAR })), h('div', h('h2', (u.Prenom + ' ' + u.Nom).trim() || 'Mon profil'),
         h('p.muet', 'Identifiant : ' + u.Telephone + (coord() ? ' · ' + libelle() : centre ? ' · ' + centre.Nom + ' (' + centre.Commune + ')' : ' · Administrateur')),
-        h('div.barre', choixPhoto, h('button.btn.sec.petit', { type: 'button', onclick: () => choixPhoto.click() }, u.Photo ? 'Changer ma photo' : 'Ajouter une photo'),
+        h('div.barre', appareil, choixPhoto, h('button.btn.petit', { type: 'button', onclick: () => appareil.click() }, 'Prendre une photo'),
+          h('button.btn.sec.petit', { type: 'button', onclick: () => choixPhoto.click() }, 'Choisir dans l’album'),
           u.Photo ? h('button.btn.sec.petit', { type: 'button', onclick: () => enregistrerPhoto('') }, 'Retirer') : null))),
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
@@ -1003,7 +1013,12 @@
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN' && !dep()) Offline.demarrer();
     if (!dep()) prechauffer();
-    try { const r = await U.appel('me'); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); } catch (e) { /* géré dans appel */ }
+    try {
+      const r = await U.appel('me'), photo = session.user.Photo || ''; if (r.service) r.user.ServiceNom = r.service.Nom;
+      U.Session.set(session.token, r.user, r.fs); session = U.Session.get();
+      const mini = (r.user.Photo || '') !== photo && document.querySelector('.avatar-mini');
+      if (mini) mini.replaceChildren(r.user.Photo ? h('img', { src: r.user.Photo, alt: '' }) : h('span', { html: AVATAR_MINI }));
+    } catch (e) { /* géré dans appel */ }
   }
   window.addEventListener('hashchange', () => { if (autreLien()) ecranConnexion(); else if (session) route(); });
   demarrer();

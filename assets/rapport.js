@@ -122,6 +122,26 @@ const Rapport = (function () {
   // Vue sans entête (synthèse) : le même bloc
   function vue(data, editable, onChange) { return { el: tableau(data, editable, onChange) }; }
 
+  // Synthèse sur téléphone : une carte par maladie ayant des cas, sans défilement de côté
+  function resume(data) {
+    const GR = ['< 5 M', '< 5 F', '≥ 5 M', '≥ 5 F', 'Total'];
+    const grille = lignes => h('table.syn-grille', h('thead', h('tr', h('th', ''), GR.map(g => h('th', g)))),
+      h('tbody', lignes.map(([lib, v]) => h('tr', h('th', lib), v.concat(U.sommeTab(v)).map(n => h('td' + (n ? '.val' : ''), String(n || 0)))))));
+    const carte = (titre, contenu) => h('div.carte.syn-carte', h('h3', titre), contenu);
+    const paires = l => l.map(([lib, n]) => h('div.syn-ligne', h('span', lib), h('b', String(n || 0))));
+    const liste = (titre, l) => l.length ? carte(titre, paires(l)) : null;
+    const maladies = R.maladies.filter(m => CATS.some(c => U.sommeTab(data.mal[m.k][c])))
+      .map(m => carte(m.k, grille(CATS.map(c => [R.cats[c], data.mal[m.k][c]]))));
+    const palu = R.palu.map(p => {
+      const s = data.pal[p.k];
+      if (p.enceinte) return s.C || s.D ? carte(p.l, paires([['Cas', s.C], ['Décès', s.D]])) : null;
+      return p.cols.some(c => U.sommeTab(s[c])) ? carte(p.l, grille(p.cols.map(c => [c === 'D' ? 'Décès' : 'Cas', s[c]]))) : null;
+    });
+    const tout = maladies.concat(palu, liste('Situation des décès', R.deces.filter(x => data.dec[x.k]).map(x => [x.l, data.dec[x.k]])),
+      liste('Situation des flambées', R.flambees.filter(x => data.fl[x.k]).map(x => [x.l, data.fl[x.k]]))).filter(Boolean);
+    return h('div.syn-tel', tout.length ? tout : h('p.muet', 'Aucun cas ni événement sur la période.'));
+  }
+
   // Normalise les données reçues du serveur (cases manquantes → 0)
   function normaliser(d) {
     const v = R.tousVides(); d = d || {};
@@ -240,5 +260,5 @@ const Rapport = (function () {
       h('div.pied-form', bZero, bBr, bVal));
   }
 
-  return { ecran, agregat, vue, normaliser, imprimer, dateHeure };
+  return { ecran, agregat, vue, resume, normaliser, imprimer, dateHeure };
 })();

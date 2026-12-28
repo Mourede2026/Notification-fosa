@@ -449,8 +449,8 @@ const Admin = (function () {
       let r; try { r = await U.appel('synthese', etat); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       const d = Rapport.normaliser(r.data);
       corps.innerHTML = '';
-      corps.append(h('div.compteurs', h('div.compteur', h('b', r.rapports), h('span', 'rapports pris en compte')), h('div.compteur', h('b', r.fsActives), h('span', 'formations sanitaires actives'))),
-        Rapport.vue(d, false).el,
+      corps.append(h('div.compteurs', h('div.compteur', h('b', String(r.rapports)), h('span', 'rapports pris en compte')), h('div.compteur', h('b', String(r.fsActives)), h('span', 'formations sanitaires actives'))),
+        h('div.syn-large', Rapport.vue(d, false).el), Rapport.resume(d),
         h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf(d) }, 'Télécharger le rapport (PDF)'),
           admin && !(ses.user.Signature && ses.user.Cachet) ? h('a.petit', { href: '#/compte' }, 'Ajoutez votre signature et votre cachet dans « Mon compte »') : null,
           h('button.btn.sec', { onclick: async () => {

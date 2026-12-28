@@ -180,7 +180,7 @@ function route_(action, payload, token) {
     if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
     if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
     if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
-    if ((portee === 'ZONE' || portee === 'DEPARTEMENT') && (action === 'getCibles' || action === 'setCibles')) return cibles_(actor, action, payload);
+    if ((portee === 'ZONE' || portee === 'DEPARTEMENT') && (action === 'getCibles' || action === 'setCibles')) return populationCibles_(actor, action, payload);
   if (portee === 'ZONE' && (action === 'getEpidemies' || action === 'setEpidemies')) return epidemies_(actor, action, payload);
     if (portee === 'ZONE') {   // seule la zone écrit : flambées, investigations, envoi au laboratoire national, photos à afficher
       if (action === 'transmettreZone') return transmettreZone_(actor, payload);
@@ -223,11 +223,26 @@ function feuille_(nom, entetes, fichier) {
   if (!sh) {
     sh = ss.insertSheet(nom);
     const h = entetes || COLS[nom];
+    if (h.length > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), h.length - sh.getMaxColumns());
     sh.getRange(1, 1, sh.getMaxRows(), Math.max(sh.getMaxColumns(), h.length)).setNumberFormat('@'); // tout en texte (garde les 0 des téléphones)
     sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+// Titres de colonnes de la feuille ; ceux qui manquent sont ajoutés à la suite
+function entetes_(sh, attendu) {
+  const h = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+  while (h.length && h[h.length - 1] === '') h.pop();
+  const manque = attendu.filter(c => h.indexOf(c) === -1);
+  if (manque.length) {
+    const debut = h.length + 1, fin = h.length + manque.length;
+    if (fin > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), fin - sh.getMaxColumns());
+    sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
+    sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
+  }
+  return h.concat(manque);
 }
 
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
@@ -238,14 +253,7 @@ function migrer_() {
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
     if (!sh) return;
-    const attendu = COLS[nom];
-    const actuel = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
-    const manque = attendu.filter(c => actuel.indexOf(c) === -1);
-    if (!manque.length) return;
-    const debut = actuel.filter(String).length + 1;
-    if (debut + manque.length - 1 > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), debut + manque.length - 1 - sh.getMaxColumns());
-    sh.getRange(1, debut, sh.getMaxRows(), manque.length).setNumberFormat('@');
-    sh.getRange(1, debut, 1, manque.length).setValues([manque]).setFontWeight('bold');
+    entetes_(sh, COLS[nom]);
   });
   cache.put('migre_v15', '1', 21600);
 }
@@ -286,9 +294,10 @@ function ecrireLigne_(nom, obj, ligne) {
     } else fichier = fichierAnnuel_(obj.Annee, obj.Departement);
   }
   const sh = feuille_(nom, null, fichier);
-  const h = COLS[nom];
-  if (fichier && sh.getLastColumn() < h.length) sh.getRange(1, 1, 1, h.length).setValues([h]);   // colonnes ajoutées par une nouvelle version
-  const vals = h.map(c => (obj[c] === undefined || obj[c] === null) ? '' : obj[c]);
+  // Chaque valeur va sous le titre de colonne qui porte son nom, quel que soit l'ordre des colonnes de la feuille
+  const h = entetes_(sh, COLS[nom]);
+  const ancien = ligne && h.some(c => COLS[nom].indexOf(c) === -1) ? sh.getRange(ligne, 1, 1, h.length).getValues()[0] : [];
+  const vals = h.map((c, i) => COLS[nom].indexOf(c) === -1 && obj[c] === undefined ? (ancien[i] === undefined ? '' : ancien[i]) : (obj[c] === undefined || obj[c] === null) ? '' : obj[c]);
   if (nom === SH.USERS) {   // la cellule est mise en texte avant l'écriture : le 0 reste
     if (!ligne) { ligne = sh.getLastRow() + 1; if (ligne > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 1); }
     sh.getRange(ligne, h.indexOf('Telephone') + 1).setNumberFormat('@');
@@ -488,10 +497,11 @@ function verifierToken_(token) {
 function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : u.Role === 'SPSMEH' ? 'SPSMEH' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
 function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
+const photoDe_ = u => String(u.Photo || '').indexOf('data:image/') === 0 ? u.Photo : '';
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
   return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '',
-    Photo: u.Photo || '', Profession: u.Profession || '', ProfessionAutre: u.ProfessionAutre || '', Specialite: u.Specialite || '', Titre: u.Titre || '', Adresse: u.Adresse || '' };
+    Photo: photoDe_(u), Profession: u.Profession || '', ProfessionAutre: u.ProfessionAutre || '', Specialite: u.Specialite || '', Titre: u.Titre || '', Adresse: u.Adresse || '' };
 }
 
 function installer() {
@@ -1049,7 +1059,8 @@ function importFS_(a, p) {
       aAjouter.push(COLS.FormationsSanitaires.map(c => c === 'ID' ? nouvelId_('FS') : c === 'Actif' ? 'Oui' : c === 'DateCreation' ? maintenant_() : o[c] || ''));
       ajoutes++;
     });
-    aAjouter.forEach(v => sh.appendRow(v));
+    const titres = entetes_(sh, COLS.FormationsSanitaires);
+    aAjouter.forEach(v => sh.appendRow(titres.map(c => { const i = COLS.FormationsSanitaires.indexOf(c); return i === -1 || v[i] === undefined ? '' : v[i]; })));
     aAjouter.forEach(v => servicesParDefaut_(v[COLS.FormationsSanitaires.indexOf('ID')], v[COLS.FormationsSanitaires.indexOf('Type')], v[COLS.FormationsSanitaires.indexOf('Nom')]));
     return { ok: true, ajoutes: ajoutes, ignores: ignores, erreurs: erreurs };
   });
@@ -1286,7 +1297,7 @@ function listAgents_(a) {
   const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f.Nom; });
   lire_(SH.SERVICES).forEach(s => { svMap[s.ID] = s.Nom; });
-  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Photo: u.Photo || '', Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
+  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Photo: photoDe_(u), Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
 }
 function setAgentActif_(a, p) {
   return avecVerrou_(() => {
@@ -1725,7 +1736,7 @@ function listFiches_(a, p) {
   const total = l.length;
   const page = l.slice(0, Math.min(5000, Number(p.limite) || 600)), auteurs = {}, photos = {};
   page.forEach(f => { if (f.CreeParId) auteurs[f.CreeParId] = true; });
-  lire_(SH.USERS).forEach(u => { if (auteurs[u.ID] && u.Photo) photos[u.ID] = u.Photo; });
+  lire_(SH.USERS).forEach(u => { if (auteurs[u.ID] && photoDe_(u)) photos[u.ID] = photoDe_(u); });
   return { ok: true, total: total, photos: photos, fiches: page.map(f => {
     const o = p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f);
     if (f.Deces === 'Oui' && a.raw.Role !== 'ADMIN') o.PeutRetirerDeces = peutRetirerDeces_(a, TYPES_NOTIF_DECES.indexOf(f.Type) !== -1 ? f : ficheDuDeces_(f, toutes));
@@ -2439,6 +2450,7 @@ function rapportsPeriode_(a, p) {
 function somme4_(x, y) { return [0, 1, 2, 3].map(i => (x ? x[i] : 0) + (y ? y[i] : 0)); }
 
 function synthese_(a, p) {
+  if (estAgent_(a)) fail_('La synthèse n\u2019est pas ouverte au compte agent.');
   const rapports = rapportsPeriode_(a, p);
   const total = { mal: {}, dec: {}, fl: {}, pal: {} };
   rapports.forEach(r => {
@@ -2473,6 +2485,7 @@ function archivesZones_(a, p) {
 }
 
 function exportRapports_(a, p) {
+  if (estAgent_(a)) fail_('La synthèse n\u2019est pas ouverte au compte agent.');
   const lignes = [];
   rapportsPeriode_(a, p).forEach(r => {
     let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
@@ -2741,6 +2754,7 @@ function audits_(a, action, p) {
   if (a.role === 'ECRAN') fail_('Accès non autorisé.');
   const portee = a.role === 'FOCAL' ? String(a.raw.Portee || '') : '';
   const coord = ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(portee) !== -1;
+  if (/^audit/.test(action) && estAgent_(a)) fail_('Les audits de décès ne sont pas ouverts au compte agent.');
   const depose = a.role === 'ACTEUR' || (a.role === 'FOCAL' && !coord);
   if (coord) a.terr = perimetre_(a.raw);
   const dep = a.role === 'SPSMEH' ? cleDep_(a.fs.Departement) : '';
@@ -2854,7 +2868,7 @@ function structuresCouvertes_(a, p) {
 }
 
 // Population cible et critères d'alerte : une ligne par zone sanitaire
-function cibles_(a, action, p) {
+function populationCibles_(a, action, p) {
   const id = cleEpi_(a.fs), trouver = () => lire_(SH.CIBLES).find(x => x.ID === id);
   if (action === 'getCibles') { const l = trouver(); const res = { ok: true, contenu: l ? jsonSur_(l.Donnees, {}) : {} };
     // le département reçoit aussi la population importée par chacune de ses zones
