@@ -5,14 +5,44 @@ const U = (function () {
   let ecran = null;   // session d'un lien d'écran : en mémoire seulement
   const Session = {
     forcer(s) { ecran = s; },
-    set(token, user, fs) { localStorage.setItem(CLE, JSON.stringify({ token, user, fs })); },
+    set(token, user, fs) { localStorage.setItem(CLE, JSON.stringify({ token, user, fs })); HorsLigne.actualiser({ token, user, fs }); },
     get() { if (ecran) return ecran; try { return JSON.parse(localStorage.getItem(CLE)) || null; } catch (e) { return null; } },
     clear() { if (ecran) return; localStorage.removeItem(CLE); vider(); }
   };
 
+  // Connexion sans réseau : après une connexion réussie, l'appareil garde une empreinte du mot de passe (jamais le mot de passe).
+  const HorsLigne = (function () {
+    const CLE_HL = 'notif_hors_ligne';
+    const lire = () => { try { return JSON.parse(localStorage.getItem(CLE_HL)) || {}; } catch (e) { return {}; } };
+    const ecrire = v => { try { localStorage.setItem(CLE_HL, JSON.stringify(v)); } catch (e) { /* stockage plein */ } };
+    const cle = t => String(t || '').toLowerCase().replace(/[\s.\-]/g, '');
+    const hex = o => Array.from(new Uint8Array(o), x => x.toString(16).padStart(2, '0')).join('');
+    async function empreinte(sel, mdp) {
+      const c = await crypto.subtle.importKey('raw', new TextEncoder().encode(mdp), 'PBKDF2', false, ['deriveBits']);
+      return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sel), iterations: 150000 }, c, 256));
+    }
+    async function memoriser(identifiant, mdp, session) {
+      try {
+        const sel = hex(crypto.getRandomValues(new Uint8Array(16))), h = await empreinte(sel, mdp), v = lire();
+        Object.keys(v).filter(k => v[k].s.user.ID === session.user.ID).forEach(k => delete v[k]);
+        [identifiant, session.user.Telephone].forEach(t => { if (cle(t)) v[cle(t)] = { sel, h, s: session }; });
+        ecrire(v);
+      } catch (e) { /* navigateur sans chiffrement : connexion en ligne seulement */ }
+    }
+    async function verifier(identifiant, mdp) {
+      const x = lire()[cle(identifiant)];
+      if (!x) return null;
+      return (await empreinte(x.sel, mdp)) === x.h ? x.s : false;
+    }
+    function actualiser(session) { const v = lire(); let change = false; Object.keys(v).forEach(k => { if (v[k].s.user.ID === session.user.ID) { v[k].s = session; change = true; } }); if (change) ecrire(v); }
+    function oublier(id) { const v = lire(); Object.keys(v).forEach(k => { if (v[k].s.user.ID === id) delete v[k]; }); ecrire(v); }
+    async function changerMdp(mdp) { const s = Session.get(); if (s && s.user) await memoriser(s.user.Telephone, mdp, { token: s.token, user: s.user, fs: s.fs }); }
+    return { memoriser, verifier, actualiser, oublier, changerMdp };
+  })();
+
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
   const LISTES = ['labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getFiche', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
-  const LECTURES = LISTES.concat(['rapportConsolide', 'ecranConfig', 'getCibles', 'analyse', 'mesAnalyses', 'me', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'spsmehListe', 'spsmehArchives', 'listAgents', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
+  const LECTURES = LISTES.concat(['rapportConsolide', 'ecranConfig', 'getCibles', 'analyse', 'mesAnalyses', 'me', 'cibles', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'spsmehListe', 'spsmehArchives', 'listAgents', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
   const PREFIXE = 'notif_cache:';
   let generation = 0, direct = false; // direct : affichage sur écran, toujours les données du serveur
   const enDirect = () => { direct = true; };
@@ -25,9 +55,22 @@ const U = (function () {
   async function appel(action, payload) {
     if (LECTURES.indexOf(action) === -1) {
       perimer();
-      try { const r = await reseau(action, payload); File.oublier(action, payload); return r; }
+      try {
+        const r = await reseau(action, payload); File.oublier(action, payload);
+        if (action === 'changePassword' || action === 'premiereConnexion') await HorsLigne.changerMdp(payload.nouveau);
+        return r;
+      }
       catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, payload); throw e; }
       finally { perimer(); }
+    }
+    // Indispensables à la saisie : gardés par personne, même après « Quitter »
+    if (action === 'cibles' || action === 'getDecoupage') {
+      const u = (Session.get() || {}).user || {}, k = 'notif_ref:' + u.ID + ':' + action;
+      let connu = null; try { connu = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+      const frais = reseau(action, payload).then(d => { try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} return d; });
+      if (!connu) return frais;
+      frais.catch(() => {});
+      return connu;
     }
     if (direct || LISTES.indexOf(action) === -1) {   // réseau d'abord, dernière réponse connue en secours
       const k = cleCache(action, payload);
@@ -82,7 +125,8 @@ const U = (function () {
     }
     window.addEventListener('online', vider);
     setInterval(vider, 60000); setTimeout(vider, 3000);
-    return { accepte, ajouter, oublier };
+    const enAttente = (a, p) => { const x = lire().find(i => i.k === ident(a, p)); return x ? x.payload : null; };
+    return { accepte, ajouter, oublier, enAttente };
   })();
   // Envoi d'une écriture sans jamais déconnecter l'utilisateur ni perdre ses données (utilisé par la file hors connexion).
   // Les erreurs de réseau portent e.reseau = true ; une session expirée porte e.session = true.
@@ -107,7 +151,7 @@ const U = (function () {
       const msg = (data && data.error) || 'Erreur inconnue.';
       // Seul « Se déconnecter » ferme la session (ou la désactivation du compte par l'administrateur).
       if (/Session (expirée|invalide)/.test(msg) && action !== 'login') throw echec(msg, 'session');
-      if (/Compte désactivé/.test(msg) && action !== 'login' && !(opts && opts.garder)) { Session.clear(); location.hash = ''; location.reload(); }
+      if (/Compte désactivé/.test(msg) && action !== 'login' && !(opts && opts.garder)) { if (s && s.user) HorsLigne.oublier(s.user.ID); Session.clear(); location.hash = ''; location.reload(); }
       throw echec(msg);
     }
     return data;
@@ -299,5 +343,5 @@ const U = (function () {
     return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
   }
 
-  return { visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
+  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
 })();

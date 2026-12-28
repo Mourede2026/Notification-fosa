@@ -224,7 +224,17 @@ const Rapport = (function () {
     const { annee, semaine, type, serviceId, fsId, onSemaine } = opt;
     zone.innerHTML = ''; zone.appendChild(h('p.chargement', 'Chargement…'));
     let rep;
-    try { rep = await U.appel('getAgregat', { annee, semaine, type, serviceId, fsId }); } catch (e) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
+    const demande = { annee, semaine, type, serviceId, fsId };
+    let vierge = false;
+    try { rep = await U.appel('getAgregat', demande); }
+    catch (e) {
+      if (!e.reseau && !e.session) { zone.innerHTML = ''; zone.appendChild(h('div.alerte.rouge', e.message)); return; }
+      const s = U.Session.get();   // sans réseau : tableau vierge
+      vierge = true;
+      rep = { data: {}, statut: '', fs: s.fs || { Nom: '' }, service: s.user.ServiceId ? { Nom: s.user.ServiceNom || '' } : null };
+    }
+    const attente = U.enAttente('saveAgregat', demande);   // saisie pas encore envoyée : c'est elle qu'on affiche
+    if (attente) { rep = Object.assign({}, rep, { data: attente.data, statut: attente.statut }); vierge = false; }
     const data = normaliser(rep.data);
     let modifie = false;
     const valide = rep.statut === 'Validé';
@@ -255,6 +265,7 @@ const Rapport = (function () {
         h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', rep.fs.Nom + (rep.service ? ' · Service ' + rep.service.Nom : ''))),
         h('div.etat', !rep.statut ? h('span.badge.ocre', 'Pas encore saisi') : valide ? h('span.badge.vert', 'Validé le ' + dateHeure(rep.dateValidation)) : h('span.badge.ocre', 'Brouillon')),
         h('div.barre', h('button.btn.sec.petit', { onclick: () => onSemaine(U.semainePrec(annee, semaine)) }, '‹ Semaine précédente'), h('button.btn.sec.petit', { onclick: () => onSemaine(U.semaineSuiv(annee, semaine)) }, 'Semaine suivante ›'))),
+      vierge ? h('div.alerte.rouge', 'Cette semaine n’a pas pu être chargée. Si des chiffres ont déjà été envoyés depuis un autre appareil, votre saisie les remplacera.') : '',
       h('div.alerte', 'Ces données n’entrent dans le rapport hebdomadaire du service et du centre qu’une fois validées. Les cases vides comptent pour zéro.'),
       h('div.feuille-rapport', h('h2.titre-rapport', { style: 'text-align:left' }, TITRES[type]), formulaire(tableau(data, true, () => { modifie = true; }, FILTRES[type]))),
       h('div.pied-form', bZero, bBr, bVal));

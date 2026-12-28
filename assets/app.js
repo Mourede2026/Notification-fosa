@@ -190,8 +190,18 @@
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true; btn.textContent = 'Connexion…';
-      try { const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value, invitation }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs); session = U.Session.get(); location.hash = r.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); }
-      catch (err) { msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
+      const entrer = () => { session = U.Session.get(); location.hash = session.user.Role === 'ADMIN' ? '#/suivi' : '#/accueil'; demarrer(); };
+      try {
+        const r = await U.appel('login', { telephone: tel.value, motDePasse: mdp.value, invitation }); if (r.service) r.user.ServiceNom = r.service.Nom; U.Session.set(r.token, r.user, r.fs);
+        await U.HorsLigne.memoriser(tel.value, mdp.value, { token: r.token, user: r.user, fs: r.fs }); entrer();
+      }
+      catch (err) {
+        if (err.reseau) {   // pas de réseau : vérification sur l'appareil
+          const s = await U.HorsLigne.verifier(tel.value, mdp.value).catch(() => null);
+          if (s && !(invitation.indexOf('S-') === 0 && s.user.ServiceId !== invitation)) { U.Session.set(s.token, s.user, s.fs); return entrer(); }
+          err = new Error(s === false ? 'Mot de passe incorrect.' : 'Pas de connexion. La première connexion de ce compte sur cet appareil demande Internet.');
+        }
+        msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
     } },
       h('img.logo-connexion', { src: 'assets/icons/logo.png', alt: 'Logo de la plateforme', width: 96, height: 96 }), h('div.drapeau', h('i'), h('i'), h('i')), h('h1', 'Notification des cas'), h('p.sous', 'Surveillance épidémiologique — Bénin'), lieu, msg,
       h('div.champ', h('label', { for: 'tel' }, 'Numéro de téléphone ou identifiant'), tel), h('div.champ', { style: 'margin:12px 0 18px' }, h('label', { for: 'mdp' }, 'Mot de passe'), mdp), btn,
@@ -1043,6 +1053,13 @@
       ['listFiches', { annee: cur.annee, semaine: '', type: '', q: '', departement: '', zoneSanitaire: '', commune: '' }]]);
     setTimeout(lancer, 4000);   // laisse d'abord passer les demandes de la page affichée
   }
+  // Met sur l'appareil, dès qu'il y a du réseau, ce que la saisie demandera ensuite sans réseau
+  function preparerHorsLigne() {
+    const charger = (a, p) => U.appel(a, p).catch(() => {});
+    charger('getDecoupage', {});
+    if (peutChoisirCible()) charger('cibles', {});
+    if (!collecteur() && !coord() && !labo()) { const c = U.semaineEpi(U.today()); ['palu', 'autres'].forEach(type => charger('getAgregat', { annee: c.annee, semaine: c.semaine, type })); }
+  }
   async function demarrer() {
     const lien = location.hash.match(/^#\/ecran\/(E\.[\w=.-]+)/);
     if (lien) { U.Session.forcer({ token: lien[1], user: { Role: 'ECRAN' } }); window.addEventListener('hashchange', () => location.reload()); return Ecran.demarrer(); }
@@ -1052,7 +1069,7 @@
     if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
     if (aCompleter()) return session.user.Provisoire === 'Oui' ? ecranPremiere() : ecranAssocier();
     structure(); route();
-    if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN' && !dep()) Offline.demarrer();
+    if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') { Offline.demarrer(); preparerHorsLigne(); }
     if (!dep()) prechauffer();
     try {
       const r = await U.appel('me'), photo = session.user.Photo || ''; if (r.service) r.user.ServiceNom = r.service.Nom;
