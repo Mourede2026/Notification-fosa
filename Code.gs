@@ -96,7 +96,7 @@ const ACTIONS_ADMIN = {
 
 // Pendant une simple lecture, chaque feuille n'est lue qu'une fois
 let MEMO = null;
-const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents'];
+const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents', 'rapportConsolide'];
 function route_(action, payload, token) {
   MEMO = null;
   migrer_();
@@ -151,6 +151,11 @@ function route_(action, payload, token) {
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (action === 'ecranConfig') return ecranConfig_(actor);
+  if (action === 'rapportConsolide') {
+    if (!portee) fail_('Rapport consolidé réservé aux comptes commune, zone sanitaire et département.');
+    actor.terr = perimetre_(user);
+    return rapportConsolide_(actor, payload);
+  }
   // Analyses et tableaux de bord personnels : chaque compte ne lit et n'écrit que les siens
   if (action === 'mesAnalyses' || action === 'saveAnalyses') {
     if (actor.role === 'ECRAN' || estAgent_(actor) || estLabo_(actor)) fail_('L\u2019analyse n\u2019est pas ouverte à ce compte.');
@@ -1938,7 +1943,7 @@ function agreger_(fiches) {
     if (f.Statut === 'Exclu') return;
     nb++;
     const age = f.AgeAns === '' || f.AgeAns === undefined ? null : Number(f.AgeAns);
-    if (f.Maladie && (!estMeningite_(f) || probable_(f) === true)) {
+    if (f.Maladie && (!estMeningite_(f) || probable_(f) !== false)) {
       const r = mal[f.Maladie] || (mal[f.Maladie] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] });
       const i = (age !== null && age < 5 ? 0 : 2) + (f.Sexe === 'F' ? 1 : 0);
       r.S[i]++;
@@ -2035,9 +2040,9 @@ function peutValiderRapport_(a, serviceId) {
 }
 
 // Somme des données agrégées VALIDÉES (paludisme, asthme, HTA, near miss, flambées) d'une formation sanitaire ou d'un service
-function saisieAgregats_(fsId, annee, semaine, serviceId) {
+function saisieAgregats_(fsId, annee, semaine, serviceId, enCours) {
   const t = { mal: {}, dec: { nearMiss: 0 }, fl: {}, pal: {} };
-  lire_(SH.AGREGATS).filter(r => r.FSId === fsId && Number(r.Annee) === annee && Number(r.Semaine) === semaine && r.Statut === 'Validé' && (!serviceId || r.ServiceId === serviceId)).forEach(r => {
+  lire_(SH.AGREGATS).filter(r => (fsId.has ? fsId.has(r.FSId) : r.FSId === fsId) && Number(r.Annee) === annee && Number(r.Semaine) === semaine && (enCours || r.Statut === 'Validé') && (!serviceId || r.ServiceId === serviceId)).forEach(r => {
     let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
     LIGNES_MANUELLES.forEach(k => { const x = (d.mal || {})[k]; if (!x) return; const c = t.mal[k] || (t.mal[k] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] }); ['S', 'D', 'C'].forEach(q => { c[q] = somme4_(c[q], nombres4_(x[q])); }); });
     t.dec.nearMiss += entier_((d.dec || {}).nearMiss);
@@ -2057,7 +2062,7 @@ function reportPrefill_(a, p) {
     .map(r => ({ Type: r.Type, ServiceNom: r.ServiceNom, Statut: r.Statut }));
   return {
     ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: publicFS_(fs), service: c.service ? publicService_(c.service) : null,
-    data: composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId)), nbFiches: agg.nbFiches, agregats: agregats,
+    data: composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId, !ex || statutRapport_(ex) !== 'Validé')), nbFiches: agg.nbFiches, agregats: agregats,
     peutValider: peutValiderRapport_(a, c.serviceId), soumis: infoRapport_(ex)
   };
 }
@@ -2518,6 +2523,18 @@ function rapportsPeriode_(a, p) {
 }
 
 function somme4_(x, y) { return [0, 1, 2, 3].map(i => (x ? x[i] : 0) + (y ? y[i] : 0)); }
+
+// Rapport hebdomadaire consolidé (commune, zone, département) : en cours, dès l'enregistrement des cas
+function rapportConsolide_(a, p) {
+  const w = semaineValide_(p), b = bornesSemaine_(w.annee, w.semaine);
+  const liste = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, {}, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }));
+  const ids = new Set(liste.map(f => f.ID));
+  const fiches = lire_(SH.FICHES).filter(f => ids.has(f.FSId) && Number(f.Annee) === w.annee && Number(f.Semaine) === w.semaine);
+  const valides = new Set(lire_(SH.RAPPORTS).filter(r => !r.ServiceId && Number(r.Annee) === w.annee && Number(r.Semaine) === w.semaine && statutRapport_(r) === 'Validé').map(r => r.FSId));
+  return { ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin,
+    data: composerRapport_(agreger_(fiches), saisieAgregats_(ids, w.annee, w.semaine, '', true)),
+    centres: liste.map(f => ({ nom: f.Nom, zone: f.ZoneSanitaire, cas: fiches.filter(x => x.FSId === f.ID && x.Statut !== 'Exclu').length, valide: valides.has(f.ID) })) };
+}
 
 function synthese_(a, p) {
   if (estAgent_(a)) fail_('La synthèse n\u2019est pas ouverte au compte agent.');

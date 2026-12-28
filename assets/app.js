@@ -264,7 +264,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fs', 'Formations sanitaires'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
+  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fs', 'Formations sanitaires'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/consolide', 'Rapport hebdomadaire'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']], zs() ? [] : [['#/fiches', 'Mes notifications']]));
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -282,7 +282,7 @@
       h('a.btn.petit', { href: '#/investigations' }, 'Voir les rapports'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: marquer }, 'Marquer comme vu')));
   }
   setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
-  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/cibles', 'Populations cibles'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/cibles', 'Populations cibles'], ['#/consolide', 'Rapport hebdomadaire'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   function copierAccesZone(c) {
     const lien = location.href.split('#')[0];
     const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe provisoire : ' + c.motDePasse : '');
@@ -386,7 +386,7 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'consolide', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
       else if (zs() && page === 'fs') { pret(); await Admin.formationsSanitaires(zone); }
       else if ((zs() || dep()) && page === 'cibles') { pret(); await Cibles.page(zone); }
@@ -424,6 +424,7 @@
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2], p[3], p[4]); }
       else if (page === 'fiches') { pret(); await listeFiches(zone); }
+      else if (page === 'consolide') { pret(); await consolideEcran(zone, p); }
       else if (page === 'rapport') { pret(); await rapportEcran(zone, p); }
       else if (page === 'compte') { pret(); compte(zone); }
       else { redirige = true; location.hash = '#/' + defaut; }
@@ -844,6 +845,22 @@
   }
 
   // ---------------------------------------------------------------- Rapport hebdomadaire
+  async function consolideEcran(zone, p) {
+    const h = U.h, cur = U.semaineEpi(U.today()), annee = +p[0] || cur.annee, semaine = +p[1] || cur.semaine;
+    const r = await U.appel('rapportConsolide', { annee, semaine });
+    const jour = t => String(t).split('-').reverse().join('/');
+    const choix = h('select', { 'aria-label': 'Semaine', onchange: e => { location.hash = '#/consolide/' + annee + '/' + e.target.value; } },
+      Array.from({ length: annee === cur.annee ? cur.semaine : 52 }, (x, i) => h('option', { value: i + 1 }, 'S' + (i + 1) + ' ' + annee)).reverse());
+    choix.value = semaine;
+    const zones = Array.from(new Set(r.centres.map(c => c.zone))).sort();
+    zone.innerHTML = '';
+    zone.append(h('h1', 'Rapport hebdomadaire consolidé'), h('p', 'S' + semaine + ' ' + annee + ', du ' + jour(r.debut) + ' au ' + jour(r.fin) + '. Données en cours : elles peuvent changer à la validation.'),
+      h('div.barre', choix, h('button.btn.sec.petit', { type: 'button', onclick: () => window.print() }, 'Imprimer')), Rapport.vue(r.data).el,
+      ...zones.map(z => { const l = r.centres.filter(c => c.zone === z);
+        return h('div.carte', h('h3', 'Zone ' + z + ' : ' + l.reduce((s, c) => s + c.cas, 0) + ' notification(s), ' + l.filter(c => c.valide).length + '/' + l.length + ' rapports validés'),
+          h('ul', l.map(c => h('li', c.nom + ' : ' + c.cas + ' notification(s), ' + (c.valide ? 'rapport validé' : 'non validé'))))); }));
+  }
+
   async function rapportEcran(zone, p) {
     const cur = U.semaineEpi(U.today());
     const annee = +p[1] || cur.annee, semaine = +p[2] || cur.semaine, fsId = p[3] && p[3] !== '_' ? p[3] : undefined, serviceId = p[4] || undefined;
