@@ -411,12 +411,14 @@
       else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
       else if (page === 'synthese' && !admin && !labo()) { pret(); await Admin.synthese(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
-      else if (page === 'archives') { pret(); await Bord.archives(zone); }
+      else if (page === 'archives') {
+        pret(); await Bord.archives(zone);
+        if (admin || dep()) { const bloc = h('div'); zone.append(bloc); await Investigation.consultation(bloc, true); }
+      }
       else if (page === 'labo') { pret(); await Labo.page(zone); }
       else if (page === 'carte') { pret(); await Bord.carte(zone); }
       else if (page === 'courbes') { pret(); await Bord.courbes(zone); }
-      else if (page === 'investigations' && admin) { pret(); await Investigation.liste(zone); }
-      else if (page === 'investigation' && admin) { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
+      else if (page === 'investigations' && admin) { pret(); await Investigation.consultation(zone); }
       else if (page === 'agents' && (coord() || (session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP'))) { pret(); await Admin.agents(zone); }
       else if (page === 'equipe' && session.user.Role === 'FOCAL') { pret(); await Admin.equipe(zone); }
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }

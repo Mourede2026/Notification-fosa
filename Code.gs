@@ -210,6 +210,8 @@ function route_(action, payload, token) {
   if ((action === 'addPhoto' || action === 'deletePhoto') && user.Role !== 'ADMIN' && !(actor.role === 'FOCAL' && user.Portee === 'ZONE')) fail_('Action réservée à l\u2019administrateur.');
   if (user.Role === 'ADMIN' && ['saveFiche', 'deleteFiche', 'saveReport', 'saveAgregat', 'saveInvestigation', 'deleteInvestigation', 'uploadFichierInv', 'deleteFichierInv', 'declarerDeces', 'annulerDeces', 'labSave', 'labEnvoi'].indexOf(action) !== -1)
     fail_('Niveau national : consultation seulement, sans modification des données.');
+  // Le niveau national ne reçoit que les investigations transmises par les zones
+  if (user.Role === 'ADMIN' && action === 'listInvestigations') return { ok: true, investigations: listInvestigations_().investigations.filter(function (i) { return i.DateTransmission; }) };
   if (ACTIONS_CONNECTE[action]) return ACTIONS_CONNECTE[action](actor, payload);
   if (ACTIONS_GESTION[action]) {
     if (actor.role !== 'ADMIN' && actor.role !== 'FOCAL') fail_('Action réservée à l\u2019administrateur et au point focal.');
