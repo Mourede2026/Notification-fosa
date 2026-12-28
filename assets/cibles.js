@@ -74,6 +74,10 @@ const Cibles = (function () {
     let d; try { d = await lire(); } catch (e) { return () => ''; }
     return nom => { const x = ['village', 'arrondissement', 'commune'].map(t => d.unites.find(u => u.type === t && cle(u.nom) === cle(nom))).find(Boolean); return x ? x.t[0] : ''; };
   }
+  // Suspects = tous les cas notifiés non exclus, confirmés compris. Anciens critères « confirmés seuls » conservés.
+  const baseAlerte = c => c.baseA || (c.confirmes ? 'confirmes' : 'suspects');
+  const baseEpidemie = c => c.baseE || 'confirmes';
+  const LIB = { suspects: 'cas suspects', confirmes: 'cas confirmés' };
   // Niveau atteint par maladie et par unité sur les N dernières semaines
   async function evaluer(d) {
     if (!d.criteres.length) return [];
@@ -84,16 +88,18 @@ const Cibles = (function () {
     const out = [];
     d.criteres.forEach(c => {
       const periode = rang.slice(0, c.sem), n = {};
-      cas.filter(x => x.Maladie === c.m && periode.indexOf(x.Annee * 100 + Number(x.Semaine)) !== -1 && (!c.confirmes || x.Statut === 'Confirmé')).forEach(x => {
+      cas.filter(x => x.Maladie === c.m && x.Statut !== 'Exclu' && periode.indexOf(x.Annee * 100 + Number(x.Semaine)) !== -1).forEach(x => {
         const nom = c.niv === 'zone' ? 'Zone' : c.niv === 'commune' ? x.Donnees.comResidence || x.Commune : x.Donnees.arrondissement;
         if (!nom) return;
-        const k = cle(nom); (n[k] || (n[k] = { nom, n: 0 })).n++;
+        const k = cle(nom), t = n[k] || (n[k] = { nom, suspects: 0, confirmes: 0 });
+        t.suspects++; if (x.Statut === 'Confirmé') t.confirmes++;
       });
       Object.keys(n).forEach(k => {
-        const u = d.unites.find(u => u.type === c.niv && (c.niv === 'zone' || cle(u.nom) === k)), pop = u ? u.t[0] : 0;
-        const val = c.mode === '100k' ? (pop ? Math.round(n[k].n * 1e6 / pop) / 10 : null) : n[k].n;
-        const etat = val === null ? 'Population absente' : c.epidemie && val >= c.epidemie ? 'ÉPIDÉMIE' : c.alerte && val >= c.alerte ? 'ALERTE' : 'Sous le seuil';
-        out.push({ c, unite: n[k].nom, n: n[k].n, pop, val, etat });
+        const u = d.unites.find(u => u.type === c.niv && (c.niv === 'zone' || cle(u.nom) === k)), pop = u ? u.t[0] : 0, t = n[k];
+        const mesure = v => c.mode === '100k' ? (pop ? Math.round(v * 1e6 / pop) / 10 : null) : v;
+        const va = mesure(t[baseAlerte(c)]), ve = mesure(t[baseEpidemie(c)]);
+        const etat = va === null ? 'Population absente' : c.epidemie && ve >= c.epidemie ? 'ÉPIDÉMIE' : c.alerte && va >= c.alerte ? 'ALERTE' : 'Sous le seuil';
+        out.push({ c, unite: t.nom, suspects: t.suspects, confirmes: t.confirmes, pop, va, ve, etat });
       });
     });
     return out;
@@ -101,7 +107,7 @@ const Cibles = (function () {
   function messages(res) {
     const h = U.h;
     return res.filter(r => r.etat === 'ALERTE' || r.etat === 'ÉPIDÉMIE').sort((a, b) => b.etat.localeCompare(a.etat)).map(r => h('div.alerte' + (r.etat === 'ÉPIDÉMIE' ? '.rouge' : ''),
-      h('b', r.etat + ' : ' + r.c.m + ' — ' + r.unite), ' : ' + r.n + ' cas en ' + r.c.sem + ' semaine(s)' + (r.c.mode === '100k' ? ', soit ' + r.val + ' pour 100 000 habitants' : '') + '. ',
+      h('b', r.etat + ' : ' + r.c.m + ' — ' + r.unite), ' : ' + r.suspects + ' cas suspect(s), dont ' + r.confirmes + ' confirmé(s), en ' + r.c.sem + ' semaine(s). Seuil atteint sur les ' + LIB[r.etat === 'ÉPIDÉMIE' ? baseEpidemie(r.c) : baseAlerte(r.c)] + (r.c.mode === '100k' ? ' (' + (r.etat === 'ÉPIDÉMIE' ? r.ve : r.va) + ' pour 100 000 habitants)' : '') + '. ',
       r.etat === 'ÉPIDÉMIE' ? h('span', h('b', 'Faites immédiatement l’investigation '), 'et informez le niveau supérieur. ', h('a', { href: '#/investigations' }, 'Ouvrir les investigations')) : 'Vérifiez les cas et renforcez la surveillance. ',
       ' ', h('a', { href: '#/cibles' }, 'Détails')));
   }
@@ -145,10 +151,10 @@ const Cibles = (function () {
     const fichier = champImport(d.unites.filter(u => u.type === 'commune').map(u => cle(u.nom)), r => { Object.assign(d, r); return enregistrer(); });
     const liste = (opts) => h('select', opts.map(([v, l]) => h('option', { value: v }, l)));
     const nombre = v => h('input', { type: 'number', min: 0, step: 'any', value: v });
-    const f = { m: liste(FicheSchemas.MALADIES_EPI.map(m => [m, m])), niv: liste([['arrondissement', 'Par arrondissement'], ['commune', 'Par commune'], ['zone', 'Toute la zone']]), mode: liste([['cas', 'Nombre de cas'], ['100k', 'Pour 100 000 habitants']]), confirmes: liste([['', 'Tous les cas'], ['1', 'Cas confirmés seuls']]), sem: nombre(1), alerte: nombre(''), epidemie: nombre('') };
-    const libelles = { m: 'Maladie', niv: 'Unité', mode: 'Mesure', confirmes: 'Cas comptés', sem: 'Sur combien de semaines', alerte: 'Seuil d’alerte', epidemie: 'Seuil d’épidémie' };
+    const f = { m: liste(FicheSchemas.MALADIES_EPI.map(m => [m, m])), niv: liste([['arrondissement', 'Par arrondissement'], ['commune', 'Par commune'], ['zone', 'Toute la zone']]), mode: liste([['cas', 'Nombre de cas'], ['100k', 'Pour 100 000 habitants']]), sem: nombre(1), baseA: liste([['suspects', 'Cas suspects'], ['confirmes', 'Cas confirmés']]), alerte: nombre(''), baseE: liste([['confirmes', 'Cas confirmés'], ['suspects', 'Cas suspects']]), epidemie: nombre('') };
+    const libelles = { m: 'Maladie', niv: 'Unité', mode: 'Mesure', sem: 'Sur combien de semaines', baseA: 'Alerte basée sur les', alerte: 'Seuil d’alerte', baseE: 'Épidémie basée sur les', epidemie: 'Seuil d’épidémie' };
     const ajouter = () => {
-      const c = { m: f.m.value, niv: f.niv.value, mode: f.mode.value, confirmes: !!f.confirmes.value, sem: Math.min(52, Math.max(1, Math.round(+f.sem.value) || 1)), alerte: +f.alerte.value, epidemie: +f.epidemie.value };
+      const c = { m: f.m.value, niv: f.niv.value, mode: f.mode.value, baseA: f.baseA.value, baseE: f.baseE.value, sem: Math.min(52, Math.max(1, Math.round(+f.sem.value) || 1)), alerte: +f.alerte.value, epidemie: +f.epidemie.value };
       if (!c.alerte && !c.epidemie) return U.toast('Indiquez au moins un seuil.', true);
       d.criteres = d.criteres.filter(x => x.m !== c.m || x.niv !== c.niv).concat(c); enregistrer();
     };
@@ -156,8 +162,8 @@ const Cibles = (function () {
     zone.append(h('div.titre-page', h('div', h('h1', 'Cibles et alertes'), h('p', 'Population cible de la zone et critères définis par le RCSE.'))),
       ...messages(res),
       h('div.carte', h('h2', 'Critères d’alerte et d’épidémie'), h('div.an-barre', Object.keys(f).map(k => h('label', libelles[k] + ' ', f[k])), h('button.btn.petit', { type: 'button', onclick: ajouter }, 'Ajouter ou remplacer')),
-        table(['Maladie', 'Unité', 'Mesure', 'Semaines', 'Alerte', 'Épidémie', ''], d.criteres.map(c => [c.m, c.niv, (c.mode === '100k' ? 'pour 100 000' : 'cas') + (c.confirmes ? ' confirmés' : ''), String(c.sem), String(c.alerte || '—'), String(c.epidemie || '—'), h('button.btn.sec.petit', { type: 'button', onclick: () => { d.criteres = d.criteres.filter(x => x !== c); enregistrer(); } }, 'Supprimer')]))),
-      h('div.carte', h('h2', 'Niveau d’atteinte des seuils'), res.length ? table(['Maladie', 'Unité', 'Cas', 'Population', 'Valeur', '% du seuil d’alerte', '% du seuil d’épidémie', 'Situation'], res.map(r => [r.c.m, r.unite, String(r.n), String(r.pop || '—'), String(r.val === null ? '—' : r.val), r.c.alerte && r.val !== null ? Math.round(100 * r.val / r.c.alerte) + ' %' : '—', r.c.epidemie && r.val !== null ? Math.round(100 * r.val / r.c.epidemie) + ' %' : '—', r.etat])) : h('p.note', 'Aucun cas concerné par vos critères.')),
+        table(['Maladie', 'Unité', 'Mesure', 'Semaines', 'Alerte', 'Épidémie', ''], d.criteres.map(c => [c.m, c.niv, c.mode === '100k' ? 'pour 100 000' : 'nombre de cas', String(c.sem), c.alerte ? c.alerte + ' (' + LIB[baseAlerte(c)] + ')' : '—', c.epidemie ? c.epidemie + ' (' + LIB[baseEpidemie(c)] + ')' : '—', h('button.btn.sec.petit', { type: 'button', onclick: () => { d.criteres = d.criteres.filter(x => x !== c); enregistrer(); } }, 'Supprimer')]))),
+      h('div.carte', h('h2', 'Niveau d’atteinte des seuils'), res.length ? table(['Maladie', 'Unité', 'Cas suspects', 'Cas confirmés', 'Population', '% du seuil d’alerte', '% du seuil d’épidémie', 'Situation'], res.map(r => [r.c.m, r.unite, String(r.suspects), String(r.confirmes), String(r.pop || '—'), r.c.alerte && r.va !== null ? Math.round(100 * r.va / r.c.alerte) + ' %' : '—', r.c.epidemie && r.ve !== null ? Math.round(100 * r.ve / r.c.epidemie) + ' %' : '—', r.etat])) : h('p.note', 'Aucun cas concerné par vos critères.')),
       h('div.carte', h('h2', 'Population cible'), h('p', 'Importez votre fichier Excel (.xlsx). Un nouvel import remplace le précédent.'), fichier,
         d.unites.length ? table(['Type', 'Nom'].concat(d.groupes), d.unites.map(u => [u.type, u.nom].concat(u.t.map(String)))) : h('p.note', 'Aucune population importée.')));
   }
@@ -170,5 +176,5 @@ const Cibles = (function () {
       return { l: g, min: m ? m[1] / d : +p[1], max: m ? (+m[2] + 1) / d : 999, pop: unite.t[i] };
     }).filter(Boolean);
   }
-  return { page, bandeau, chercheur, extraire, lire, tranches };
+  return { lireXlsx, page, bandeau, chercheur, extraire, lire, tranches };
 })();

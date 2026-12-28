@@ -792,7 +792,7 @@ const FicheSchemas = (function () {
   }
   const manquants = (type, d) => manquantsDetail(type, d).map(x => x.l);
 
-  const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(t) !== -1;
+  const estHopital = t => ['HZ', 'CHD', 'CHUD', 'CHU', 'CNHU'].indexOf(t) !== -1;
   return { sigleSite, delaiApparition, PRODUIT, nouveauNe, PAYS_ETR, completerGps, repartirDuree, asymetrie, DATES_VACCIN, estHopital, fsProches, sigleZone, incoherences, MALADIES_EPI, SCHEMAS, ORDRE, REPORT, cond, nonVide, manquants, manquantsDetail, ageAns, nombre, visible,
     meta: (type, d) => SCHEMAS[type].meta(d),
     types: () => ORDRE.map(t => SCHEMAS[t]) };

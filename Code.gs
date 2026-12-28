@@ -58,7 +58,8 @@ const PALU_ENCEINTE = ['simpleEnceinte', 'graveEnceinte'];
 // ============================================================
 // POINTS D'ENTRÉE WEB
 // ============================================================
-function doGet() { return json_({ ok: true, message: 'API de notification — en ligne.' }); }
+function doGet(e) { if (e && e.parameter && e.parameter.nettoyage) return pageNettoyage_(e.parameter.nettoyage);
+  return json_({ ok: true, message: 'API de notification — en ligne.' }); }
 
 function doPost(e) {
   appliquerRenommages_();
@@ -178,7 +179,14 @@ function route_(action, payload, token) {
     if (action === 'archivesZones') return archivesZones_(actor, payload);
     if (portee !== 'COMMUNE' && ['listUsers', 'setUserActif', 'deleteUser'].indexOf(action) !== -1) return ACTIONS_GESTION[action](actor, payload);
     if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
-    if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
+    if (portee === 'DEPARTEMENT' && (action === 'zonesDep' || action === 'sigleDep')) {
+      const dep = fsParId_(actor.raw.FSId).Departement, noms = zonesDuDep_(dep);
+      if (action === 'zonesDep') { const s = siglesZones_(); return { ok: true, zones: noms.map(z => ({ zone: z, sigle: s[cleZone_(dep, z)] || '' })) }; }
+      const zs = noms.find(z => cleZS_(dep, z) === cleZS_(dep, payload.zoneSanitaire));
+      if (!zs) fail_('Zone sanitaire introuvable dans votre département.');
+      return saveZones_(actor, { zones: [{ departement: dep, zoneSanitaire: zs, sigle: payload.sigle }] });
+    }
+    if (portee === 'ZONE' && ['saveFS', 'importFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
     if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
     if ((portee === 'ZONE' || portee === 'DEPARTEMENT') && (action === 'getCibles' || action === 'setCibles')) return populationCibles_(actor, action, payload);
   if (portee === 'ZONE' && (action === 'getEpidemies' || action === 'setEpidemies')) return epidemies_(actor, action, payload);
@@ -200,6 +208,8 @@ function route_(action, payload, token) {
     fail_('Ce compte sert uniquement à l\u2019affichage.');
   }
   if ((action === 'addPhoto' || action === 'deletePhoto') && user.Role !== 'ADMIN' && !(actor.role === 'FOCAL' && user.Portee === 'ZONE')) fail_('Action réservée à l\u2019administrateur.');
+  if (user.Role === 'ADMIN' && ['saveFiche', 'deleteFiche', 'saveReport', 'saveAgregat', 'saveInvestigation', 'deleteInvestigation', 'uploadFichierInv', 'deleteFichierInv', 'declarerDeces', 'annulerDeces', 'labSave', 'labEnvoi'].indexOf(action) !== -1)
+    fail_('Niveau national : consultation seulement, sans modification des données.');
   if (ACTIONS_CONNECTE[action]) return ACTIONS_CONNECTE[action](actor, payload);
   if (ACTIONS_GESTION[action]) {
     if (actor.role !== 'ADMIN' && actor.role !== 'FOCAL') fail_('Action réservée à l\u2019administrateur et au point focal.');
@@ -815,8 +825,10 @@ function fsDeZone_(a, action, p) {
   if (p.id && !couvertes_(a.raw).some(f => f.ID === p.id)) fail_('Formation sanitaire hors de votre zone.');
   if (action === 'setFSActif') return setFSActif_(a, p);
   const z = fsParId_(a.raw.FSId);
+  if (action === 'importFS') return importFS_(a, { rows: (p.rows || []).map(r => Object.assign({}, r, { departement: z.Departement, zoneSanitaire: z.ZoneSanitaire })) });
   return saveFS_(a, Object.assign({}, p, { departement: cleDep_(p.departement) === cleDep_(z.Departement) ? p.departement : z.Departement, zoneSanitaire: z.ZoneSanitaire }));
 }
+function refuserAdminFS_(a) { if (a.raw.Role === 'ADMIN') fail_('Le paramétrage des formations sanitaires est réservé à la zone sanitaire.'); }
 function fsParId_(id) { if (String(id).indexOf('ZS:') === 0) { const v = String(id).slice(3).split('|'); return fsZone_(v[0], v[1]); }
   return String(id).indexOf('DEP:') === 0 ? fsDep_(String(id).slice(4)) : lire_(SH.FS).find(f => f.ID === id) || null; }
 
@@ -927,11 +939,11 @@ function saveZones_(a, p) {
     lire_(SH.ZONES).forEach(z => { exist[cleZone_(z.Departement, z.ZoneSanitaire)] = z; });
     let modifies = 0;
     l.forEach(z => {
-      const dep = txt_(z.departement, 60), zs = txt_(z.zoneSanitaire, 80), sg = txt_(z.sigle, 20);
+      const dep = txt_(z.departement, 60), zs = txt_(z.zoneSanitaire, 80), sg = txt_(z.sigle, 40), cellule = /^[\d\s.,\/-]+$/.test(sg) ? "'" + sg : sg;   // un sigle en chiffres reste du texte
       if (!zs) return;
       const e = exist[cleZone_(dep, zs)];
-      if (e) { if (String(e.Sigle || '') !== sg) { ecrireLigne_(SH.ZONES, Object.assign({}, e, { Sigle: sg }), e._row); modifies++; } }
-      else if (sg) { ecrireLigne_(SH.ZONES, { ID: nouvelId_('ZS'), Departement: dep, ZoneSanitaire: zs, Sigle: sg }); modifies++; }
+      if (e) { if (String(e.Sigle || '') !== sg) { ecrireLigne_(SH.ZONES, Object.assign({}, e, { Sigle: cellule }), e._row); modifies++; } }
+      else if (sg) { ecrireLigne_(SH.ZONES, { ID: nouvelId_('ZS'), Departement: dep, ZoneSanitaire: zs, Sigle: cellule }); modifies++; }
     });
     SIGLES_ZONES_ = null;
     return { ok: true, modifies: modifies };
@@ -996,10 +1008,10 @@ function listFS_(a, p) {
 function validerFS_(p) {
   const o = { Departement: txt_(p.departement, 60), ZoneSanitaire: txt_(p.zoneSanitaire, 80), Commune: txt_(p.commune, 60), Nom: txt_(p.nom, 120), Type: txt_(p.type, 40), Secteur: txt_(p.secteur, 30), Arrondissement: txt_(p.arrondissement, 60) };
   // Types de formation sanitaire ; le secteur se choisit pour HZ et « Autres », il se déduit pour les autres types
-  const types = ['CHD', 'HZ', 'CS public', 'CS privé', 'CHUD', 'CNHU', 'Autres'], sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const types = ['CHD', 'HZ', 'CS public', 'CS privé', 'CHUD', 'CHU', 'CNHU', 'Autres'], sansAccent = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   o.Type = types.find(t => sansAccent(t) === sansAccent(o.Type));
   if (!o.Type) fail_('Type obligatoire : ' + types.join(', ') + '.');
-  o.Secteur = o.Type === 'CS privé' ? 'Privé' : ['HZ', 'Autres'].indexOf(o.Type) !== -1 && ['Privé', 'Confessionnel'].indexOf(o.Secteur) !== -1 ? o.Secteur : 'Public';
+  o.Secteur = o.Type === 'CS privé' ? (o.Secteur === 'Confessionnel' ? o.Secteur : 'Privé') : ['HZ', 'Autres'].indexOf(o.Type) !== -1 && ['Privé', 'Confessionnel'].indexOf(o.Secteur) !== -1 ? o.Secteur : 'Public';
   if (!o.Arrondissement) fail_('L\u2019arrondissement est obligatoire.');
   if (!o.Departement || !o.Commune || !o.Nom) fail_('Département, commune et nom de la formation sanitaire sont obligatoires.');
   return o;
@@ -1007,6 +1019,7 @@ function validerFS_(p) {
 const cleFS_ = o => [o.Departement, o.Commune, o.Nom].join('|').toUpperCase();
 
 function saveFS_(a, p) {
+  refuserAdminFS_(a);
   const o = validerFS_(p);
   return avecVerrou_(() => {
     const tous = lire_(SH.FS);
@@ -1042,6 +1055,7 @@ function servicesParDefaut_(fsId, type, nom, choix) {
 }
 
 function importFS_(a, p) {
+  refuserAdminFS_(a);
   const lignes = Array.isArray(p.rows) ? p.rows : [];
   if (!lignes.length) fail_('Aucune ligne à importer.');
   if (lignes.length > 1500) fail_('Maximum 1500 lignes par import.');
@@ -1067,6 +1081,7 @@ function importFS_(a, p) {
 }
 
 function setFSActif_(a, p) {
+  refuserAdminFS_(a);
   return avecVerrou_(() => {
     const f = lire_(SH.FS).find(x => x.ID === p.id);
     if (!f) fail_('Formation sanitaire introuvable.');
@@ -1081,7 +1096,7 @@ function setFSActif_(a, p) {
 // ============================================================
 // Le laboratoire est un service standard des hôpitaux (HZ, CHD), transversal : ni créé ni désactivé à la main
 const estNomLabo_ = n => /labo/i.test(String(n || ''));
-const estHopital_ = fs => !!fs && ['HZ', 'CHD', 'CHUD', 'CNHU'].indexOf(fs.Type) !== -1;
+const estHopital_ = fs => !!fs && ['HZ', 'CHD', 'CHUD', 'CHU', 'CNHU'].indexOf(fs.Type) !== -1;
 function assurerLabo_(fsId) {
   if (!fsId || !estHopital_(fsParId_(fsId))) return;
   const actif = () => lire_(SH.SERVICES).some(x => x.FSId === fsId && estNomLabo_(x.Nom) && String(x.Actif) === 'Oui');
@@ -1799,7 +1814,7 @@ function structure_(a, fs) {
   if (!fs) return a.raw.Portee === 'COMMUNE' && a.fs ? 'dans la commune ' + de_(a.fs.Commune) : 'dans la zone sanitaire ' + nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS));
   const nom = String(fs.Nom || '').trim(), m = nom.match(/^(chd|hz|h[oô]pital de zone|csc|cs|centre de sant[ée])(\s+|$)(de |d[’'])?/i), reste = m ? nom.slice(m[0].length) : nom;
   if (fs.Type === 'CHD') return 'au ' + (/^chd/i.test(nom) ? nom : 'CHD ' + de_(nom));
-  if (fs.Type === 'CHUD' || fs.Type === 'CNHU') return 'au ' + (/^(chud|cnhu)/i.test(nom) ? nom : fs.Type + ' ' + de_(nom));
+  if (fs.Type === 'CHUD' || fs.Type === 'CHU' || fs.Type === 'CNHU') return 'au ' + (/^(chud|chu|cnhu)/i.test(nom) ? nom : fs.Type + ' ' + de_(nom));
   if (fs.Type === 'HZ') return 'à l\u2019hôpital de zone' + (reste ? ' ' + de_(reste) : '');
   if (fs.Type === 'CS privé' && !m) return 'à la formation sanitaire ' + nom;
   return 'au centre de santé' + (reste ? ' ' + de_(reste) : '');
@@ -1811,7 +1826,7 @@ function aire_(a, fs, choix) {
   const commune = c => ({ communes: [cleLieu_(c.Commune)], nom: 'la commune ' + de_(c.Commune) });
   if (a.raw.Portee === 'DEPARTEMENT' && a.fs) return dep(a.fs.Departement);
   if (!fs) { const b = a.fs || lire_(SH.FS)[0]; return !b ? null : a.raw.Portee === 'COMMUNE' ? commune(b) : zone(b); }
-  if (['CHD', 'CHUD', 'CNHU'].indexOf(fs.Type) !== -1) return dep(fs.Departement);
+  if (['CHD', 'CHUD', 'CHU', 'CNHU'].indexOf(fs.Type) !== -1) return dep(fs.Departement);
   if (fs.Type === 'HZ') return zone(fs);
   const parCommune = choix === 'commune' || (!choix && /^csc\b|commun/i.test(fs.Nom)) || !fs.Arrondissement;
   return Object.assign(commune(fs), { choix: parCommune ? 'commune' : 'arrondissement' }, parCommune ? {} : { arr: cleLieu_(fs.Arrondissement), nom: 'l\u2019arrondissement ' + de_(fs.Arrondissement) });

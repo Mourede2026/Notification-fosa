@@ -3,6 +3,24 @@
   'use strict';
   const { h } = U, FS = FicheSchemas;
   const racine = document.getElementById('racine');
+
+  // Œil pour afficher ou masquer chaque mot de passe, sur tous les écrans
+  const OEIL = barre => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (barre ? '<path d="M4 4l16 16"/>' : '') + '</svg>';
+  function ajouterYeux() {
+    document.querySelectorAll('input[type=password]:not([data-oeil])').forEach(champ => {
+      champ.dataset.oeil = '1';
+      const boite = document.createElement('span'), oeil = document.createElement('button');
+      boite.className = 'champ-mdp'; oeil.type = 'button'; oeil.className = 'oeil';
+      const maj = () => {
+        const visible = champ.type === 'text', lib = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
+        oeil.innerHTML = OEIL(visible); oeil.title = lib; oeil.setAttribute('aria-label', lib);
+      };
+      oeil.onclick = e => { e.preventDefault(); champ.type = champ.type === 'password' ? 'text' : 'password'; maj(); };
+      champ.replaceWith(boite); boite.append(champ, oeil); maj();
+    });
+  }
+  new MutationObserver(ajouterYeux).observe(document.body, { childList: true, subtree: true });
+  ajouterYeux();
   let session = U.Session.get();
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
@@ -246,7 +264,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
+  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fs', 'Formations sanitaires'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']], zs() ? [] : [['#/fiches', 'Mes notifications']]));
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -296,17 +314,18 @@
     const h = U.h, refaire = () => mesLiens(zone);
     const envoyer = async (action, donnees, message) => { try { await U.appel(action, donnees); U.toast(message); refaire(); } catch (e) { U.toast(e.message, true); } };
     const champ = (lib, el) => h('div.champ', h('label', lib), el);
-    if (dep()) return;   // les zones sanitaires sont préétablies
-    const cle = t => U.norm(String(t)).replace('atakora', 'atacora').replace('kouffo', 'couffo');
-    const d = GEO_BENIN.find(x => cle(x.d) === cle(session.fs.Departement)) || { d: session.fs.Departement, c: [] };
-    const com = h('select', { onchange: () => { arr.value = ''; liste.innerHTML = ''; ((DECOUPAGE[com.value] || {}).a || []).forEach(a => liste.appendChild(h('option', { value: a }))); } }, h('option', { value: '' }, '— Choisir —'), d.c.map(c => h('option', { value: c }, c)));
-    const liste = h('datalist', { id: 'arr-zone' }), arr = h('input', { type: 'text', list: 'arr-zone' }), nom = h('input', { type: 'text' });
-    const type = h('select', APP.TYPES_FS.map(t => h('option', { value: t }, t)));
-    const fs = (await U.appel('listFS', {})).fs;
-    zone.append(h('div.carte', h('h2', 'Ajouter une formation sanitaire'), h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Commune *', com), champ('Arrondissement *', arr), champ('Nom *', nom), champ('Type *', type)), liste,
-      h('button.btn', { type: 'button', style: 'margin-top:10px', onclick: () => envoyer('saveFS', { departement: d.d, commune: com.value, arrondissement: arr.value, nom: nom.value, type: type.value }, 'Formation sanitaire ajoutée.') }, 'Ajouter')),
-      fs.length ? h('div.carte', h('h2', 'Mes formations sanitaires'), fs.map(f => h('p', h('b', f.Nom), ' · ' + f.Type + ' · ' + f.Commune + ' ',
-        h('button.btn.sec.petit', { type: 'button', onclick: () => envoyer('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }, 'Enregistré.') }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))) : '');
+    if (dep()) {   // le département ajoute une zone manquante et renseigne les sigles
+      const zones = (await U.appel('zonesDep', {})).zones;
+      const saisie = (v, lib) => h('input', { type: 'text', value: v, maxlength: 40, autocapitalize: 'none', autocomplete: 'off', 'aria-label': lib, style: 'width:100%;max-width:320px' });
+      const nouvelle = saisie('', 'Nom de la zone sanitaire');
+      zone.append(h('div.carte', h('h2', 'Zones sanitaires et sigles'),
+        zones.map(z => { const s = saisie(z.sigle, 'Sigle de ' + z.zone); return h('div.barre', h('b', z.zone), s, h('button.btn.sec.petit', { type: 'button', onclick: () => envoyer('sigleDep', { zoneSanitaire: z.zone, sigle: s.value }, 'Sigle enregistré.') }, 'Enregistrer le sigle')); }),
+        h('h3', 'Ajouter une zone sanitaire'), h('div.barre', nouvelle, h('button.btn.petit', { type: 'button', onclick: () => envoyer('saveZoneDep', { zoneSanitaire: nouvelle.value }, 'Zone sanitaire ajoutée.') }, 'Ajouter'))));
+      return;
+    }
+    const fs = (await U.appel('listFS', {})).fs;   // un seul formulaire, avec type et secteur
+    zone.append(h('div.carte', h('h2', 'Formations sanitaires'), h('p', fs.length + ' formation(s) sanitaire(s). Précisez pour chacune le type et le secteur.'),
+      h('a.btn', { href: '#/fs' }, 'Ajouter ou modifier une formation sanitaire')));
   }
   async function lienEcran(zone) {
     zone.innerHTML = '';
@@ -367,8 +386,9 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
+      else if (zs() && page === 'fs') { pret(); await Admin.formationsSanitaires(zone); }
       else if ((zs() || dep()) && page === 'cibles') { pret(); await Cibles.page(zone); }
     else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
       else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
@@ -787,7 +807,7 @@
         const dossiersSemaine = e.miens ? parType(l, '') : Object.entries(grouper(l, f => coord() ? f.FSNom : focal ? (f.ServiceNom ? 'Service ' + f.ServiceNom : 'Hors service') : estMienne(f) ? '' : nomNet(f.CreePar))).sort(([x], [y]) => x.localeCompare(y)).map(([nom, fiches]) =>
           dossier('agent:' + nom, coord() || focal ? (nom || 'Moi') + ' — ' + fiches.length + ' fiche(s)'
             : h('span.dossier-agent', U.personne(nom || 'Moi', nom ? fiches[0].AuteurPhoto : session.user.Photo), h('span', fiches.length + ' fiche(s)')), h('div' + (focal ? '.sans-agent' : ''), parType(fiches, nom + ':'))));
-        corps.replaceChildren(...[avisPourCompte(r.fiches), h('p.muet', l.length + ' fiche(s)'), ...dossiersSemaine].filter(Boolean));
+        corps.replaceChildren(...[avisPourCompte(r.fiches), h('p.muet', l.length + ' fiche(s)'), ...(collecteur() ? dossiersSemaine : [tableauFiches(l, coord())])].filter(Boolean));
       } catch (x) { if (n === numero) corps.replaceChildren(h('div.alerte', x.reseau ? 'Cette semaine n’a pas encore été chargée sur cet appareil. Reconnectez-vous à Internet pour la voir.' : x.message)); }
     }
     zone.append(h('div.titre-page', h('h1', zs() ? 'Notifications de la zone' : 'Mes notifications')), titre, semaines, onglets, corps);
@@ -806,7 +826,7 @@
       try {
         const r = await U.appel('listFiches', etat); avecPhotos(r); derniere = r.fiches;
         compteur.textContent = r.total + ' fiche(s)' + (r.total > r.fiches.length ? ' — affichage limité aux ' + r.fiches.length + ' plus récentes, affinez les filtres' : '');
-        corps.innerHTML = ''; corps.appendChild(tableauFiches(r.fiches, admin, admin ? async f => { if (await U.confirmer('Supprimer la fiche ' + f.ID + ' (' + (f.Patient || f.Maladie) + ') ? Le rapport de la semaine sera recalculé.', 'Supprimer', true)) { try { await U.appel('deleteFiche', { id: f.ID }); charger(); } catch (e) { U.toast(e.message, true); } } } : null));
+        corps.innerHTML = ''; corps.appendChild(tableauFiches(r.fiches, admin));
       } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); }
     }
     const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les années'), [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: String(etat.annee) === String(a) }, a)));

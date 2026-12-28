@@ -749,3 +749,9 @@ input[type="file"], select { max-width: 100%; }
   .pied-form { gap: 6px; padding: 8px 14px; flex-wrap: nowrap; }
   .pied-form > * { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; font-size: .82rem; text-align: center; justify-content: center; }
 }
+
+/* Mot de passe : bouton œil */
+.champ-mdp { display: flex; align-items: center; gap: 6px; }
+.champ-mdp > input { flex: 1; min-width: 0; }
+.champ-mdp > .oeil { flex: none; display: inline-flex; padding: 8px; background: none; border: 1px solid var(--trait-2); border-radius: 8px; color: inherit; cursor: pointer; }
+input::-ms-reveal { display: none; }

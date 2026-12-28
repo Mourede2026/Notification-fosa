@@ -78,6 +78,7 @@ const Admin = (function () {
   }
 
   // ------------------------------------------------------------------ Formations sanitaires
+  const estZone = () => U.Session.get().user.Portee === 'ZONE';
   async function formationsSanitaires(zone) {
     const fsListe = await chargerFS();
     const etat = { departement: '', zoneSanitaire: '', commune: '', q: '' };
@@ -87,11 +88,11 @@ const Admin = (function () {
       const l = fsListe.filter(f => (!etat.departement || f.Departement === etat.departement) && (!etat.zoneSanitaire || f.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || f.Commune === etat.commune) && (!q || U.norm(f.Nom).indexOf(q) !== -1))
         .sort((a, b) => a.Departement.localeCompare(b.Departement) || a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom));
       corps.innerHTML = '';
-      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Arrondissement', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
-        h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Arrondissement), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Secteur', 'Arrondissement', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
+        h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Secteur || '—'), h('td', f.Arrondissement), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
           h('td', f.Actif === 'Oui' ? h('span.badge.vert', 'Active') : h('span.badge', 'Désactivée')),
-          h('td.droite', h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier'), ' ',
-            h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')))))))
+          h('td.droite', estZone() ? null : h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', estZone() ? h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier') : null, ' ',
+            estZone() ? h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver') : null))))))
         : h('div.carte.vide', fsListe.length ? 'Aucun résultat.' : 'Aucune formation sanitaire. Ajoutez-en une ou importez une liste.'));
       compte.textContent = l.length + ' formation(s) sanitaire(s)';
     }
@@ -104,12 +105,20 @@ const Admin = (function () {
       coms();
       const zs = h('input', { type: 'text', list: 'zs-liste', value: e.ZoneSanitaire, oninput: () => { e.ZoneSanitaire = zs.value; } });
       const nom = h('input', { type: 'text', value: e.Nom, oninput: () => { e.Nom = nom.value; } });
-      const typ = h('select', { onchange: () => { e.Type = typ.value; } }, APP.TYPES_FS.map(t => h('option', { value: t, selected: t === e.Type }, t)));
+      const typ = h('select', { onchange: () => { e.Type = typ.value; secteurs(); } }, APP.TYPES_FS.map(t => h('option', { value: t, selected: t === e.Type }, t)));
       const sect = h('select', { onchange: () => { e.Secteur = sect.value; } }, APP.SECTEURS.map(t => h('option', { value: t, selected: t === e.Secteur }, t)));
+      // secteurs possibles selon le type ; le serveur applique la même règle
+      function secteurs() {
+        const permis = e.Type === 'CS privé' ? ['Privé', 'Confessionnel'] : ['HZ', 'Autres'].indexOf(e.Type) !== -1 ? APP.SECTEURS : ['Public'];
+        if (permis.indexOf(e.Secteur) === -1) e.Secteur = permis[0];
+        [...sect.options].forEach(o => { o.disabled = permis.indexOf(o.value) === -1; });
+        sect.value = e.Secteur;
+      }
+      secteurs();
       const liste = h('datalist', { id: 'zs-liste' }, [...new Set(fsListe.map(x => x.ZoneSanitaire).filter(Boolean))].sort().map(z => h('option', { value: z })));
       U.modale(f && f.ID ? 'Modifier la formation sanitaire' : 'Nouvelle formation sanitaire', h('div.grille', { style: 'grid-template-columns:1fr 1fr' },
         h('div.champ', h('label', 'Département *'), dep), h('div.champ', h('label', 'Commune *'), com), h('div.champ.w2', h('label', 'Zone sanitaire'), zs, liste), h('div.champ.w2', h('label', 'Arrondissement *'), h('input', { type: 'text', list: 'arr-fs', value: e.Arrondissement || '', onfocus: () => { const d = document.getElementById('arr-fs'); d.innerHTML = ''; ((DECOUPAGE[e.Commune] || {}).a || []).forEach(a => d.appendChild(h('option', { value: a }))); }, oninput: ev => { e.Arrondissement = ev.target.value; } })), h('div.champ.w2', h('label', 'Nom de la formation sanitaire *'), nom),
-        h('datalist', { id: 'arr-fs' }), h('div.champ', h('label', 'Type'), typ), h('div.champ', h('label', 'Secteur (imposé pour CS, CHD, CHUD, CNHU)'), sect), h('div.champ.w2', h('label', 'Unités (centres CS)'), h('select', { onchange: ev => { e.unites = ev.target.value; } }, [['', 'Automatique selon le nom (ne change pas l’existant)'], ['D', 'Dispensaire seul'], ['M', 'Maternité seule'], ['DM', 'Dispensaire et maternité']].map(o => h('option', { value: o[0], selected: o[0] === (e.unites || '') }, o[1]))))),
+        h('datalist', { id: 'arr-fs' }), h('div.champ', h('label', 'Type'), typ), h('div.champ', h('label', 'Secteur'), sect), h('div.champ.w2', h('label', 'Unités (centres CS)'), h('select', { onchange: ev => { e.unites = ev.target.value; } }, [['', 'Automatique selon le nom (ne change pas l’existant)'], ['D', 'Dispensaire seul'], ['M', 'Maternité seule'], ['DM', 'Dispensaire et maternité']].map(o => h('option', { value: o[0], selected: o[0] === (e.unites || '') }, o[1]))))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
         try { await U.appel('saveFS', { id: f && f.ID, unites: e.unites, departement: e.Departement, zoneSanitaire: e.ZoneSanitaire, commune: e.Commune, nom: e.Nom, arrondissement: e.Arrondissement, type: e.Type, secteur: e.Secteur }); fermer(); U.toast('Formation sanitaire enregistrée.'); formationsSanitaires(zone); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer'), f && f.ID ? null : h('button.btn', { onclick: async () => {
@@ -119,88 +128,51 @@ const Admin = (function () {
         } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer et saisir la suivante')]);
     }
-    function importer() {
-      const COL = ['Département', 'Zone sanitaire', 'Commune', 'Arrondissement', 'Formation sanitaire', 'Type'];
-      const TYPES = APP.TYPES_FS;
-      const ALIAS = { 'hopital de zone': 'HZ', 'centre de sante': 'CS public', 'cs': 'CS public', 'centre de sante public': 'CS public', 'centre de sante prive': 'CS privé' };
-      const lignes = [], corpsG = h('tbody'), bilan = h('div', { role: 'status', style: 'margin:8px 0' });
-      function ajouterLigne() {
-        const l = { champs: [], note: h('td.petit', { style: 'color:var(--rouge);min-width:200px' }) };
-        const tr = h('tr');
-        COL.forEach((nom, j) => {
-          const c = j === 5 ? h('select', h('option', { value: '' }, ''), TYPES.map(t => h('option', { value: t }, t))) : h('input', { type: 'text' });
-          c.setAttribute('aria-label', nom); c.style.minWidth = j === 4 ? '190px' : '120px';
-          c.addEventListener('change', verifier);
-          c.addEventListener('paste', ev => coller(ev, lignes.indexOf(l), j));
-          l.champs.push(c); tr.appendChild(h('td', { style: 'padding:2px' }, c));
+    // Canevas de la zone : à télécharger, remplir dans Excel, puis importer
+    const COL = ['Commune', 'Arrondissement', 'Formation sanitaire', 'Type', 'Secteur'];
+    const net = v => U.norm(v || '').toLowerCase();
+    const maZone = () => U.Session.get().fs || {};
+    function canevas() {
+      const lignes = [];
+      Object.keys(DECOUPAGE).filter(c => net(DECOUPAGE[c].z) === net(maZone().ZoneSanitaire))
+        .forEach(c => (DECOUPAGE[c].a || []).forEach(a => lignes.push([c, a, '', '', ''])));
+      U.telecharger('canevas_formations_sanitaires.csv', U.csv([COL].concat(lignes)));
+    }
+    async function lireFichier(f) {
+      if (/\.xlsx$/i.test(f.name)) return (await Cibles.lireXlsx(f))[0] || [];
+      const o = await f.arrayBuffer();
+      let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(o); } catch (e) { t = new TextDecoder('windows-1252').decode(o); }
+      t = t.replace(/^\ufeff/, '');
+      const sep = [';', '\t', ','].find(x => t.split('\n')[0].indexOf(x) !== -1) || ';';
+      return t.split(/\r?\n/).map(l => l.split(sep).map(x => x.replace(/^"(.*)"$/, '$1').replace(/""/g, '"')));
+    }
+    async function importer(f) {
+      const ALIAS = { 'hopital de zone': 'HZ', 'centre de sante': 'CS public', 'cs': 'CS public', 'centre de sante public': 'CS public', 'centre de sante prive': 'CS privé', 'cht': 'CHD' };
+      try {
+        const t = (await lireFichier(f)).map(r => COL.map((c, k) => String(r[k] || '').trim()));
+        if (!t.length || net(t[0][0]) !== 'commune' || net(t[0][2]) !== 'formation sanitaire') throw new Error('Utilisez le canevas téléchargé, sans changer les titres des colonnes.');
+        const dep = GEO_BENIN.find(d => net(d.d) === net(maZone().Departement)) || { d: maZone().Departement, c: [] };
+        const rows = [], numeros = [], erreurs = [];
+        t.forEach((v, n) => {
+          if (!n || !v[2]) return;   // titres, ou ligne du canevas laissée sans formation sanitaire
+          const com = dep.c.find(x => net(x) === net(v[0])), arr = com && ((DECOUPAGE[com] || {}).a || []).find(a => net(a) === net(v[1]));
+          const type = APP.TYPES_FS.find(x => net(x) === net(v[3])) || ALIAS[net(v[3])], secteur = APP.SECTEURS.find(x => net(x) === net(v[4]));
+          const err = [!com && 'commune inconnue', com && !arr && 'arrondissement inconnu', !type && 'type à corriger', v[4] && !secteur && 'secteur à corriger'].filter(Boolean);
+          if (err.length) return erreurs.push('Ligne ' + (n + 1) + ' (' + v[2] + ') : ' + err.join(', '));
+          rows.push({ departement: dep.d, zoneSanitaire: maZone().ZoneSanitaire, commune: com, arrondissement: arr, nom: v[2], type, secteur: secteur || '' });
+          numeros.push(n + 1);
         });
-        tr.appendChild(l.note); corpsG.appendChild(tr); lignes.push(l);
-      }
-      function poser(c, j, v) {
-        v = v.trim();
-        if (j === 5) v = TYPES.find(t => U.norm(t) === U.norm(v)) || ALIAS[U.norm(v).toLowerCase()] || '';
-        c.value = v;
-      }
-      // Collage d'un bloc copié depuis Excel, à partir de la cellule choisie
-      function coller(ev, i, j) {
-        const texte = ev.clipboardData.getData('text');
-        if (!/[\t\n]/.test(texte.trim())) return;
-        ev.preventDefault();
-        texte.replace(/\r/g, '').split('\n').filter(x => x.trim()).map(x => x.split('\t'))
-          .filter((r, n) => !(n === 0 && /^d[ée]partement$/i.test(r[0].trim())))
-          .forEach((r, n) => {
-            while (lignes.length <= i + n) ajouterLigne();
-            r.forEach((v, k) => { if (j + k < 6) poser(lignes[i + n].champs[j + k], j + k, v); });
-          });
-        verifier();
-      }
-      function verifier() {
-        let bonnes = 0, fausses = 0;
-        lignes.forEach(l => {
-          const v = l.champs.map(c => c.value.trim()), err = [];
-          l.champs.forEach(c => { c.style.background = ''; c.style.borderColor = ''; });
-          l.valeurs = null; l.note.textContent = '';
-          if (!v.some(x => x)) return;
-          const faux = (j, m) => { l.champs[j].style.borderColor = 'var(--rouge)'; l.champs[j].style.background = 'rgba(215,48,39,.18)'; err.push(m); };
-          const dep = GEO_BENIN.find(d => U.norm(d.d) === U.norm(v[0]));
-          const com = dep && dep.c.find(x => U.norm(x) === U.norm(v[2]));
-          if (!dep) faux(0, 'Département inconnu');
-          if (!v[2] || (dep && !com)) faux(2, 'Commune absente du département');
-          const arrOk = com && ((DECOUPAGE[com] || {}).a || []).find(a => U.norm(a) === U.norm(v[3]));
-          if (!arrOk) faux(3, 'Arrondissement inconnu dans cette commune');
-          if (!v[4]) faux(4, 'Nom manquant');
-          if (!v[5]) faux(5, 'Choisir le type');
-          l.note.textContent = err.join(' · ');
-          if (err.length) fausses++;
-          else { bonnes++; l.valeurs = { departement: dep.d, zoneSanitaire: v[1], commune: com, arrondissement: arrOk, nom: v[4], type: v[5] }; }
-        });
-        bilan.textContent = bonnes + ' ligne(s) prête(s) · ' + fausses + ' à corriger';
-      }
-      async function enregistrer(fermer) {
-        verifier();
-        const prêtes = lignes.filter(l => l.valeurs);
-        if (!prêtes.length) return U.toast('Aucune ligne prête à enregistrer.', true);
-        try {
-          const r = await U.appel('importFS', { rows: prêtes.map(l => l.valeurs) });
-          const refus = {};
-          (r.erreurs || []).forEach(m => { const x = m.match(/^Ligne (\d+) : (.*)$/); if (x) refus[x[1] - 1] = x[2]; });
-          // Les lignes enregistrées se vident, les autres restent à corriger
-          prêtes.forEach((l, n) => { if (refus[n]) l.note.textContent = refus[n]; else { l.champs.forEach(c => { c.value = ''; }); l.valeurs = null; } });
-          U.toast(r.ajoutes + ' ajoutée(s), ' + r.ignores + ' déjà existante(s).');
-          formationsSanitaires(zone);
-          if (!lignes.some(l => l.champs.some(c => c.value))) fermer(); else bilan.textContent = 'Il reste des lignes à corriger.';
-        } catch (x) { U.toast(x.message, true); }
-      }
-      for (let i = 0; i < 10; i++) ajouterLigne();
-      U.modale('Importer une liste', h('div', h('p.note', 'Copiez vos colonnes dans Excel, cliquez sur la première cellule puis collez. Les cases en rouge sont à corriger.'),
-        h('div', { style: 'overflow:auto;max-height:50vh' }, h('table.liste', h('thead', h('tr', COL.concat('Erreurs').map(t => h('th', t)))), corpsG)),
-        h('button.btn.sec.petit', { type: 'button', onclick: () => { for (let i = 0; i < 10; i++) ajouterLigne(); } }, 'Ajouter 10 lignes'), bilan),
-        fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: () => enregistrer(fermer) }, 'Enregistrer')]);
-      const m = document.querySelector('.voile:last-of-type .modale');
-      if (m) { m.style.maxWidth = '96vw'; m.style.width = '1100px'; }
+        if (!rows.length && !erreurs.length) throw new Error('Le fichier ne contient aucune formation sanitaire.');
+        const r = rows.length ? await U.appel('importFS', { rows }) : { ajoutes: 0, ignores: 0 };
+        (r.erreurs || []).forEach(m => erreurs.push(m.replace(/^Ligne (\d+)/, (x, n) => 'Ligne ' + numeros[n - 1])));
+        await formationsSanitaires(zone);
+        U.modale('Résultat de l’import', h('div', h('p', r.ajoutes + ' formation(s) sanitaire(s) ajoutée(s), ' + r.ignores + ' déjà enregistrée(s).'),
+          erreurs.length ? h('div.alerte', h('b', erreurs.length + ' ligne(s) à corriger puis réimporter :'), h('ul', erreurs.map(m => h('li', m)))) : null),
+          fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]);
+      } catch (e) { U.toast(e.message, true); }
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', 'Paramétrez les centres de santé de chaque commune.')), h('div.barre', h('button.btn.sec', { onclick: importer }, 'Importer une liste'), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter'))),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', estZone() ? 'Paramétrez les centres de santé de chaque commune.' : 'Consultation. Le paramétrage est fait par chaque zone sanitaire.')), estZone() ? h('div.barre', h('button.btn.sec', { onclick: canevas }, 'Télécharger le canevas'), h('label.btn.sec', 'Importer le fichier rempli', h('input', { type: 'file', accept: '.csv,.xlsx', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importer(f); } })), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter')) : null),
       h('div.barre', { style: 'margin-bottom:12px' }, filtres(fsListe, etat, dessiner), h('input', { type: 'search', placeholder: 'Rechercher un nom…', style: 'max-width:220px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();
   }
@@ -240,9 +212,9 @@ const Admin = (function () {
       const q = U.norm(etat.q);
       const l = zones.filter(z => (!etat.departement || z.Departement === etat.departement) && (!q || U.norm(z.ZoneSanitaire).indexOf(q) !== -1 || U.norm(valeurs[cle(z)]).indexOf(q) !== -1));
       corps.innerHTML = '';
-      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle', 'Compte de la zone', 'Inscription'].map(t => h('th', t)))),
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Département', 'Zone sanitaire', 'Formations sanitaires enregistrées', 'Sigle'].map(t => h('th', t)))),
         h('tbody', l.map(z => h('tr', h('td', z.Departement), h('td', h('b', z.ZoneSanitaire), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => renommer(z) }, 'Modifier le nom'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => supprimer(z) }, 'Supprimer')), h('td.petit', (z.FS || []).join(', ') || (z.NbFS ? String(z.NbFS) : '—')),
-          h('td', h('input', { type: 'text', maxlength: 20, value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'max-width:140px', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })), h('td', z.Compte ? [h('div.petit', z.Compte.identifiant), h('button.btn.petit', { type: 'button', onclick: () => window.copierAccesZone(z.Compte) }, 'Copier l’accès'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { await U.appel('zoneReinit', { departement: z.Departement, zone: z.ZoneSanitaire }); U.toast('Nouveau mot de passe créé.'); zonesSanitaires(zone); } catch (e) { U.toast(e.message, true); } } }, 'Nouveau mot de passe')] : '—'), h('td', z.Lien ? boutonLien('Zone sanitaire ' + z.ZoneSanitaire, z.Lien) : '—'))))))
+          h('td', h('input', { type: 'text', maxlength: 40, autocapitalize: 'none', value: valeurs[cle(z)], placeholder: 'ex. DAA', 'aria-label': 'Sigle de ' + z.ZoneSanitaire, style: 'width:280px;max-width:none', oninput: e => { valeurs[cle(z)] = e.target.value; modifies[cle(z)] = 1; } })))))))
         : h('div.carte.vide', 'Aucun résultat.'));
       if (departements.length) corps.appendChild(h('div.carte', h('h3', 'Liens d’inscription des départements'), departements.map(x => h('p', h('b', x.Departement), ' ', boutonLien('Département ' + x.Departement, x.Lien)))));
       compte.textContent = l.length + ' zone(s) sanitaire(s), ' + zones.filter(z => (valeurs[cle(z)] || '').trim()).length + ' sigle(s) renseigné(s)';
