@@ -207,6 +207,14 @@ const Analyse = (function () {
   const legende = (noms, y) => noms.map((n, i) => rect(10 + (i % 2) * 360, y + Math.floor(i / 2) * 18, 10, 10, i) + txt(25 + (i % 2) * 360, y + 9 + Math.floor(i / 2) * 18, String(n).length > 54 ? String(n).slice(0, 53) + '…' : n)).join('');
   const nomDe = v => v.length ? v.join(' · ') : 'Total';
 
+  // Lissage qui passe par les vrais points, sans dépasser leurs valeurs (jamais de cas négatifs)
+  function trace(p, lisse) {
+    if (!lisse || p.length < 3) return p.map((x, i) => (i ? 'L' : 'M') + x[0] + ' ' + x[1]).join('');
+    const d = p.slice(1).map((x, i) => (x[1] - p[i][1]) / (x[0] - p[i][0]));
+    const m = p.map((x, i) => !i ? d[0] : i === d.length ? d[i - 1] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]));
+    return p.slice(1).reduce((c, x, i) => { const a = p[i], t = (x[0] - a[0]) / 3; return c + 'C' + (a[0] + t) + ' ' + (a[1] + m[i] * t) + ' ' + (x[0] - t) + ' ' + (x[1] - m[i + 1] * t) + ' ' + x[0] + ' ' + x[1]; }, 'M' + p[0][0] + ' ' + p[0][1]);
+  }
+
   function graphique(q, t) {
     const lignes = t.L.slice(0, 60), empile = !estTaux(q), v = (l, c) => c.v(l);
     // 10 séries au plus : au-delà, les moins importantes d'un effectif sont réunies dans « Autres » (les totaux restent justes)
@@ -244,7 +252,7 @@ const Analyse = (function () {
     }
     const W = 720, x0 = 90, larg = 620, y0 = 250, haut = 230, Y = n => y0 - n * haut / max, pas = larg / Math.max(1, lignes.length);
     let corps = [0, .25, .5, .75, 1].map(f => '<path d="M' + x0 + ' ' + Y(max * f) + 'H' + (x0 + larg) + '" stroke="#e3e9e7"/>' + txt(x0 - 6, Y(max * f) + 4, Math.round(max * f * 10) / 10, 'end')).join('');
-    if (q.type === 'courbe') corps += cols.map((c, j) => '<polyline fill="none" stroke-width="2" stroke="' + COUL[j] + '" points="' + lignes.map((l, i) => (x0 + pas * (i + .5)) + ',' + Y(v(l, c))).join(' ') + '"/>' + lignes.map((l, i) => '<circle r="3.5" fill="' + COUL[j] + '" cx="' + (x0 + pas * (i + .5)) + '" cy="' + Y(v(l, c)) + '"><title>' + esc(nomDe(l) + ' — ' + c.nom + ' : ' + v(l, c)) + '</title></circle>').join('')).join('');
+    if (q.type === 'courbe') corps += cols.map((c, j) => '<path fill="none" stroke-width="2" stroke="' + COUL[j] + '" d="' + trace(lignes.map((l, i) => [x0 + pas * (i + .5), Y(v(l, c))]), q.lisse) + '"/>' + lignes.map((l, i) => '<circle r="3.5" fill="' + COUL[j] + '" cx="' + (x0 + pas * (i + .5)) + '" cy="' + Y(v(l, c)) + '"><title>' + esc(nomDe(l) + ' — ' + c.nom + ' : ' + v(l, c)) + '</title></circle>').join('')).join('');
     else corps += lignes.map((l, i) => {
       const larB = Math.min(46, pas * .75), x = x0 + pas * i + (pas - larB) / 2; let y = y0;
       return cols.map((c, j) => {
@@ -465,7 +473,9 @@ const Analyse = (function () {
     const panneau = h('aside.an-panneau'), barre = h('div.an-barre'), disposition = h('div.an-disposition'), resultat = h('div.carte.an-resultat');
     const volets = h('details.an-mobile', { open: window.innerWidth > 900 }, h('summary', 'Dimensions et filtres'), panneau);
     racine.append(barre, h('div.an-grille', volets, h('div.an-droite', disposition, resultat)));
-    let data = [], numero = 0, resultatCourant = null;
+    let data = [], numero = 0, resultatCourant = null, qAffiche = null, glisse = false;
+    const btnMaj = h('button.btn.petit', { type: 'button', onclick: () => majAnalyse() }, 'Mettre à jour');
+    async function majAnalyse() { btnMaj.textContent = 'Mettre à jour'; qAffiche = copie(q); resultatCourant = await afficher(resultat, qAffiche); }
     const deplies = new Set(); // dimensions dépliées dans le panneau
 
     async function actualiser() {
@@ -474,9 +484,40 @@ const Analyse = (function () {
       try { data = grouper(await charger(q), q); } catch (e) { if (n === numero) { data = []; dessinerPanneau(); resultat.replaceChildren(h('div.alerte.rouge', e.message)); } return; }
       if (n !== numero) return;
       dessinerPanneau(); dessinerDisposition();
-      resultatCourant = await afficher(resultat, q);
+      await majAnalyse();
     }
-    const redessiner = async () => { dessinerDisposition(); resultatCourant = await afficher(resultat, q); };
+    const redessiner = () => { dessinerDisposition(); btnMaj.textContent = 'Mettre à jour ●'; };
+    // Glisser-déposer à la souris comme au doigt
+    function glisser(el, dim) {
+      el.style.touchAction = 'none'; el.style.cursor = 'grab';
+      el.onpointerdown = e => {
+        if (e.button) return;
+        const x = e.clientX, y = e.clientY; let fantome = null;
+        const cible = ev => { const c = document.elementFromPoint(ev.clientX, ev.clientY); return c && c.closest('.an-zone'); };
+        const effacer = () => document.querySelectorAll('.an-zone').forEach(z => { z.style.outline = ''; });
+        const bouger = ev => {
+          if (!fantome) {
+            if (Math.hypot(ev.clientX - x, ev.clientY - y) < 6) return;
+            fantome = h('div.an-puce', { style: 'position:fixed;z-index:999;pointer-events:none;padding:6px 12px;box-shadow:0 4px 14px rgba(0,0,0,.3)' }, dim);
+            document.body.append(fantome);
+          }
+          fantome.style.left = ev.clientX + 8 + 'px'; fantome.style.top = ev.clientY + 8 + 'px';
+          effacer(); const z = cible(ev); if (z) z.style.outline = '3px dashed #0f6b4f';
+          // près d'un bord, la page défile pour atteindre les cases
+          if (ev.clientY < 70) window.scrollBy(0, -15); else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 15);
+        };
+        const finir = ev => {
+          window.removeEventListener('pointermove', bouger); window.removeEventListener('pointerup', finir); window.removeEventListener('pointercancel', finir);
+          if (!fantome) return;
+          fantome.remove(); effacer(); glisse = true; setTimeout(() => { glisse = false; }, 50);
+          const z = ev.type === 'pointerup' && cible(ev); if (z) placer(dim, z.dataset.zone);
+        };
+        window.addEventListener('pointermove', bouger); window.addEventListener('pointerup', finir); window.addEventListener('pointercancel', finir);
+      };
+      // le clic qui suit un déplacement ne doit ni déplier ni ouvrir le menu
+      el.addEventListener('click', e => { if (glisse) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+      return el;
+    }
 
     function placer(dim, ou) {
       q.lignes = q.lignes.filter(x => x !== dim); q.colonnes = q.colonnes.filter(x => x !== dim); q.filtres = (q.filtres || []).filter(x => x !== dim);
@@ -517,11 +558,10 @@ const Analyse = (function () {
         } }), ' ', v)));
         if (!liste.children.length) liste.append(h('span.muet.petit', 'Aucune valeur sur la période.'));
       };
-      const bouton = (ou, lib) => { const mis = (q[ou] || []).indexOf(dim) !== -1; return h('button' + (mis ? '.actif' : ''), { type: 'button', 'aria-pressed': String(mis), title: 'Mettre en ' + lib.toLowerCase(), onclick: () => placer(dim, mis ? null : ou) }, lib); };
       const nb = (q.sel[dim] || []).length;
       const titre = h('span', dim + (nb ? ' (' + nb + ')' : ''));
-      const d = h('details.an-dim', { 'data-dim': dim, draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', dim), ontoggle: e => { if (!e.target.isConnected) return; if (e.target.open) { deplies.add(dim); remplir(); } else deplies.delete(dim); } },
-        h('summary', titre), h('div.an-placer', bouton('lignes', 'Ligne'), bouton('colonnes', 'Colonne'), bouton('filtres', 'Filtre')), liste);
+      const d = h('details.an-dim', { 'data-dim': dim, ontoggle: e => { if (!e.target.isConnected) return; if (e.target.open) { deplies.add(dim); remplir(); } else deplies.delete(dim); } },
+        h('summary', glisser(h('span', { title: 'Glisser vers Colonnes, Lignes ou Filtres' }, '⠿ ', titre), dim)), liste);
       if (deplies.has(dim)) { d.open = true; remplir(); } // reste dépliée quand le panneau est redessiné
       return d;
     }
@@ -611,9 +651,9 @@ const Analyse = (function () {
     }
 
     function dessinerDisposition() {
-      const zone = (ou, titre, puces) => h('div.an-zone', { 'data-zone': ou, ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); const d = e.dataTransfer.getData('text/plain'); if (d) placer(d, ou); } }, h('b', titre), puces);
-      const puce = (dim, texte, boutons) => h('span.an-puce', { draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', dim) },
-        h('button.an-nom', { type: 'button', title: 'Déplacer ou filtrer', onclick: () => menu(dim) }, texte), boutons);
+      const zone = (ou, titre, puces) => h('div.an-zone', { 'data-zone': ou }, h('b', titre), puces);
+      const puce = (dim, texte, boutons) => h('span.an-puce',
+        glisser(h('button.an-nom', { type: 'button', title: 'Glisser pour déplacer, cliquer pour filtrer', onclick: () => menu(dim) }, texte), dim), boutons);
       const placees = ou => q[ou].map((d, i) => puce(d, d + ((q.sel[d] || []).length ? ' (' + q.sel[d].length + ')' : '') + ' ▾', [
         i ? h('button', { type: 'button', title: 'Avancer', 'aria-label': 'Avancer ' + d, onclick: () => { q[ou].splice(i - 1, 0, q[ou].splice(i, 1)[0]); redessiner(); } }, '‹') : null,
         h('button', { type: 'button', title: 'Retirer', 'aria-label': 'Retirer ' + d, onclick: () => placer(d, null) }, '×')]));
@@ -634,9 +674,10 @@ const Analyse = (function () {
     function dessinerBarre() {
       const bouton = (lib, fn) => h('button.btn.sec.petit', { type: 'button', onclick: fn }, lib);
       barre.replaceChildren(
-        h('select.an-type', { 'aria-label': 'Type de visualisation', onchange: e => { q.type = e.target.value; redessiner(); } }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l))),
+        h('select.an-type', { 'aria-label': 'Type de visualisation', onchange: e => { q.type = e.target.value; dessinerBarre(); redessiner(); } }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l))),
         h('select', { 'aria-label': 'Valeurs affichées', onchange: e => { q.pct = e.target.value; redessiner(); } }, [['', 'Effectifs'], ['l', '% en ligne'], ['c', '% en colonne'], ['t', '% du total']].map(([v, l]) => h('option', { value: v, selected: q.pct === v }, l))),
-        bouton('Inverser lignes / colonnes', () => { const l = q.lignes; q.lignes = q.colonnes; q.colonnes = l; dessinerPanneau(); redessiner(); }),
+        q.type === 'courbe' ? h('label', h('input', { type: 'checkbox', checked: !!q.lisse, onchange: e => { q.lisse = e.target.checked; majAnalyse(); } }), ' Lisser') : '',
+        btnMaj,
         bouton('Nouveau', () => { q = Object.assign(nouvelle(), { pour: u.ID, groupes: q.groupes }); dessinerBarre(); actualiser(); }),
         bouton('Ouvrir', async () => {
           const m = await lireMagasin(), noms = Object.keys(m.analyses).sort();
@@ -656,7 +697,7 @@ const Analyse = (function () {
             m.tableaux[i].elements.push({ titre: titre || SOURCES[q.source], q: copie(q), large: false }); tableauCourant = i; ecrireMagasin();
           }, h('div.champ', h('label', 'Tableau de bord'), choix, nomTableau));
         }),
-        bouton('Télécharger (Excel)', () => { if (resultatCourant) U.telecharger('Analyse.csv', U.csv(lignesCsv(q, resultatCourant))); }),
+        bouton('Télécharger (Excel)', () => { if (resultatCourant) U.telecharger('Analyse.csv', U.csv(lignesCsv(qAffiche, resultatCourant))); }),
         bouton('Image', () => {
           const s = resultat.querySelector('svg'); if (!s) return U.toast('Choisissez d’abord un diagramme.', true);
           const v = s.viewBox.baseVal, img = new Image();
