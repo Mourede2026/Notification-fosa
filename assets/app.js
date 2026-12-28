@@ -66,6 +66,7 @@
     compte: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
     suivi: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>',
     investigations: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>',
+    consolide: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 17v-3M12 17v-6M15 17v-4"/>',
     synthese: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
     fs: '<path d="M4 21V5l8-2 8 2v16M2 21h20M12 8v6M9 11h6"/>',
     zones: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',

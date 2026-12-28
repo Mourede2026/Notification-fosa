@@ -351,7 +351,7 @@ const Bord = (function () {
       const pied = h('div', h('label', 'Texte en bas des cartes et courbes (suivi du sigle de la zone) '), h('input', { type: 'text', maxlength: 150, value: st.pied || '', style: 'width:100%', oninput: e => { st.pied = e.target.value; } }));
       const mode = h('select', { onchange: e => { st.mode = e.target.value; } }, [['zones', 'Zones colorées'], ['points', 'Points'], ['deux', 'Zones et points']].map(([v, t]) => h('option', { value: v }, t)));
       mode.value = st.mode;
-      return h('details.carte', h('summary', 'Paramétrer les légendes et couleurs (visible par tous)'), pied,
+      return h('details.carte', h('summary', role() === 'ADMIN' ? 'Paramétrer les légendes et couleurs (par défaut pour tous)' : 'Paramétrer mes légendes et couleurs'), pied,
         h('div', champ('Cas suspects', st, 'suspect', 'color'), champ('Cas confirmés', st, 'confirme', 'color'), champ('Décès', st, 'deces', 'color'), mode, champ(' 1 point =', st, 'valeurPoint', 'number')),
         h('p', 'Valeurs de la légende (sans valeur : calcul automatique)'), lignes,
         h('button.btn.sec.petit', { type: 'button', onclick: () => { st.classes.push({ min: 0, max: '', couleur: '#fcae91' }); classes(); } }, 'Ajouter une valeur'), ' ',
@@ -529,7 +529,7 @@ const Bord = (function () {
       const coche = (lib, k) => h('label', { style: 'margin-right:14px' }, h('input', Object.assign({ type: 'checkbox', onchange: e => { etat[k] = e.target.checked; dessiner(); } }, etat[k] ? { checked: 'checked' } : {})), ' ' + lib);
       corps.appendChild(h('div', coche('Noms des arrondissements', 'nomsArr'), coche('Noms des communes', 'nomsCom'), Object.keys(RESEAUX).map(k => coche(RESEAUX[k].lib, k)), coche('Points des cas', 'points'), coche('Seulement entre les lieux des cas', 'itineraire')));
       Object.keys(RESEAUX).forEach(k => { if (etat[k]) chargerReseau(k); });
-      if (role() === 'ADMIN' && etat.style) corps.appendChild(reglage());
+      if (etat.style) corps.appendChild(reglage());
       if (!etat.formes && etat.benin) corps.appendChild(h('div.alerte', 'Découpage national des arrondissements indisponible : la carte élargie reste par commune. Vérifiez la connexion ou ajoutez arrondissements-benin.geojson dans assets/geo.'));
       if (etat.dep || etat.autreZone ? !etat.benin : !etat.geo || !etat.communes) { corps.appendChild(h('div.alerte.rouge', etat.dep || etat.autreZone ? 'Fond des communes indisponible : vérifiez la connexion ou placez communes-benin.geojson dans assets/geo.' : 'Fond de carte absent (dossier assets/geo).')); return; }
       const evts = evenements().filter(x => !etat.maladie || x.nom === etat.maladie);
@@ -904,7 +904,7 @@ const Bord = (function () {
     }
     if (r0 === 'ADMIN') dessinerSemaines();
     const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Calendrier épidémiologique'), h('p', 'Pour chaque année, saisissez la date de début de la semaine 1 puis enregistrez. Une année non saisie commence 52 semaines après la précédente.'), corpsSem, calendrier);
-    zone.append(h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), reglageSem, corps);
+    zone.append(h('p', h('a', { href: '#/carte' }, 'Régler les couleurs et les échelles de cas (page Carte)')), h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), reglageSem, corps);
     await charger();
   }
 

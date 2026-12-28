@@ -151,6 +151,7 @@ function route_(action, payload, token) {
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (action === 'ecranConfig') return ecranConfig_(actor);
+  if (action === 'setStyle') return setStyle_(actor, payload);
   if (action === 'rapportConsolide') {
     if (!portee) fail_('Rapport consolidé réservé aux comptes commune, zone sanitaire et département.');
     actor.terr = perimetre_(user);
@@ -1821,7 +1822,11 @@ function listFiches_(a, p) {
 
 // Style des cartes et courbes : réglé par l'administrateur, appliqué à tous
 const STYLE_DEF = { suspect: '#2e75b6', confirme: '#d7191c', deces: '#000000', mode: 'zones', valeurPoint: 1, classes: [], pied: 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire' };
-function style_() { return Object.assign({}, STYLE_DEF, jsonSur_(PropertiesService.getScriptProperties().getProperty('STYLE_CARTE'), {})); }
+// Réglage commun de l'administrateur, puis réglage personnel du compte s'il en a un
+function style_(a) {
+  const p = PropertiesService.getScriptProperties(), lire = k => jsonSur_(p.getProperty(k), {});
+  return Object.assign({}, STYLE_DEF, lire('STYLE_CARTE'), a && a.raw.Role !== 'ADMIN' ? lire('STYLE_CARTE_' + a.raw.ID) : {});
+}
 // Maladies déclarées en épidémie, par zone sanitaire : réglées par la zone, vues du point focal seulement
 const cleEpi_ = fs => 'EPI_' + cleZS_(fs.Departement, fs.ZoneSanitaire);
 const lireEpi_ = fs => (fs ? jsonSur_(PropertiesService.getScriptProperties().getProperty(cleEpi_(fs)), []) : []) || [];
@@ -1831,13 +1836,12 @@ function epidemies_(a, action, p) {
   return { ok: true, liste: lireEpi_(a.fs) };
 }
 function setStyle_(a, p) {
-  if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
   const s = p.style || {}, coul = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
   const st = { suspect: coul(s.suspect, STYLE_DEF.suspect), confirme: coul(s.confirme, STYLE_DEF.confirme), deces: coul(s.deces, STYLE_DEF.deces),
     pied: txt_(s.pied, 150) || STYLE_DEF.pied,
     mode: ['zones', 'points', 'deux'].indexOf(s.mode) >= 0 ? s.mode : 'zones', valeurPoint: Math.max(1, Math.round(Number(s.valeurPoint)) || 1),
     classes: (s.classes || []).slice(0, 8).map(c => ({ min: Math.max(0, Number(c.min) || 0), max: c.max === '' || c.max === null ? '' : Number(c.max) || 0, couleur: coul(c.couleur, '#ffffff') })) };
-  PropertiesService.getScriptProperties().setProperty('STYLE_CARTE', JSON.stringify(st));
+  PropertiesService.getScriptProperties().setProperty(a.raw.Role === 'ADMIN' ? 'STYLE_CARTE' : 'STYLE_CARTE_' + a.raw.ID, JSON.stringify(st));
   return { ok: true, style: st };
 }
 // Un cas confirmé ou un décès reste un cas suspect : ce sont des sous-ensembles
@@ -1911,7 +1915,7 @@ function carte_(a, p) {
     });
   });
   const duCompte = a.terr ? centres.filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? centres.filter(x => cleZS_(x.Departement, x.ZoneSanitaire) === cleZS_(a.fs.Departement, a.fs.ZoneSanitaire)) : [];
-  return { ok: true, communes: Array.from(new Set(duCompte.map(x => x.Commune).filter(x => x))), siege: !a.terr && a.fs && a.fs.Commune ? { commune: a.fs.Commune, arrondissement: a.fs.Arrondissement || '' } : null, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
+  return { ok: true, communes: Array.from(new Set(duCompte.map(x => x.Commune).filter(x => x))), siege: !a.terr && a.fs && a.fs.Commune ? { commune: a.fs.Commune, arrondissement: a.fs.Arrondissement || '' } : null, structure: structure_(a, a.terr ? null : a.fs), cas: cas, style: style_(a), departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '', zone: nomZones_(a.terr ? lire_(SH.FS).filter(x => a.terr.indexOf(x.ID) !== -1) : a.fs ? [a.fs] : lire_(SH.FS)) };
 }
 
 function getFiche_(a, p) {
@@ -2310,7 +2314,7 @@ function courbe_(a, p) {
   });
   const communes = Array.from(new Set((fs ? [fs] : a.raw.Role === 'ADMIN' || a.terr ? lf.filter(x => String(x.Actif) === 'Oui') : [a.fs]).map(x => x.Commune).filter(Boolean))).sort();
   const lieu = { structure: structure_(a, fs), aire: aire ? aire.nom : '', choix: aire ? aire.choix || '' : '', ailleurs: ailleurs, zone: nomZones_(fs ? [fs] : lf), commune: fs ? fs.Commune : '', centre: fs ? fs.Nom : '', communes: communes, departement: a.raw.Portee === 'DEPARTEMENT' && a.fs ? a.fs.Departement : '' };
-  return { ok: true, lieu: lieu, deces: deces, style: style_(), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
+  return { ok: true, lieu: lieu, deces: deces, style: style_(a), annee: annee, nbSemaines: nb, semaineCourante: annee === cur.annee ? cur.semaine : (annee < cur.annee ? nb : 0), series: Object.keys(series).map(k => series[k]).sort((x, y) => y.total - x.total) };
 }
 
 // ============================================================
