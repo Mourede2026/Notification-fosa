@@ -773,8 +773,9 @@
     const ancien = document.getElementById('avis-gravite'); if (ancien) ancien.remove();
     const graves = l.filter(f => (f.SignesGravite || []).length && !estMienne(f) && vus.indexOf(f.ID) === -1);
     if (!graves.length) return;
-    const boite = U.h('div.alerte.rouge', { id: 'avis-gravite', role: 'alert' }, U.h('b', graves.length + ' MAPI / effet indésirable avec signe de gravité :'),
-      U.h('ul', graves.slice(0, 10).map(f => U.h('li', (f.Patient || f.ID) + ' — ' + f.FSNom + ', semaine S' + f.Semaine + ' : ' + f.SignesGravite.join(', ') + ' ', U.h('a', { href: '#/fiche/' + f.ID }, 'Ouvrir')))),
+    const boite = U.h('div.alerte', { id: 'avis-gravite', role: 'alert', style: 'background:#b3261e;border-color:#b3261e;color:#fff' },
+      Array.from(new Set(graves.map(f => f.FSNom + (f.ServiceNom ? ' (service ' + f.ServiceNom + ')' : '')))).map(q => U.h('p', U.h('b', q + ' a notifié un cas de MAPI grave.'))),
+      U.h('ul', graves.slice(0, 10).map(f => U.h('li', (f.Patient || f.ID) + ' — ' + f.FSNom + ', semaine S' + f.Semaine + ' : ' + f.SignesGravite.join(', ') + ' ', U.h('a', { href: '#/fiche/' + f.ID, style: 'color:#fff;font-weight:700' }, 'Ouvrir')))),
       U.h('button.btn.petit', { type: 'button', onclick: () => { try { localStorage.setItem(cle, JSON.stringify(vus.concat(graves.map(f => f.ID)).slice(-1000))); } catch (e) { /* stockage indisponible */ } boite.remove(); } }, 'Vu'));
     contenu.prepend(boite);
   }
@@ -954,7 +955,7 @@
 
   function compte(zone) {
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
-    const profil = { email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '',
+    const profil = { telephone: u.Telephone || '', email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '',
       specialite: u.Specialite || '', adresse: u.Adresse || '' };
     let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
@@ -992,7 +993,7 @@
       h('form.carte', { onsubmit: async e => {
         e.preventDefault();
         try {
-          const r = await U.appel('saveProfile', { email: profil.email, nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet,
+          const r = await U.appel('saveProfile', { telephone: profil.telephone, email: profil.email, nom: profil.nom, prenom: profil.prenom, qualification: profil.qualification, signature: profil.signature, cachet: centre ? undefined : cachet,
             specialite: profil.specialite, adresse: profil.adresse });
           r.user.ServiceNom = u.ServiceNom;
           if (!centre && (r.user.Cachet || '') !== cachet) throw new Error('Cachet non enregistré : mettez à jour Code.gs sur le serveur.');
@@ -1001,7 +1002,7 @@
           U.toast('Profil enregistré.');
         } catch (x) { U.toast(x.message, true); }
       } }, h('h2', 'Mes informations'),
-        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), h('div.champ.w2', h('label', 'Spécialité'), U.champSpecialite(profil.specialite, v => { profil.specialite = v; })), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
+        h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Numéro de téléphone (identifiant)', 'telephone', { w: 2 }), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), h('div.champ.w2', h('label', 'Spécialité'), U.champSpecialite(profil.specialite, v => { profil.specialite = v; })), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
         h('p.note', 'Ces informations préremplissent la partie « Notificateur » et « Investigateur » de vos fiches.'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),

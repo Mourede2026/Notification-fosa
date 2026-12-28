@@ -630,10 +630,10 @@ function emailValide_(v) {
   if (!/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(e)) fail_('Adresse e-mail invalide.');
   return e;
 }
-function courriel_(email, sujet, lignes) {
+function courriel_(email, sujet, lignes, pieces) {
   if (!email) return false;
   try {
-    MailApp.sendEmail({ to: email, subject: 'Notification des cas : ' + sujet, name: 'Notification des cas',
+    MailApp.sendEmail({ to: email, subject: 'Notification des cas : ' + sujet, name: 'Notification des cas', attachments: pieces || [],
       body: lignes.concat(ADRESSE_PLATEFORME ? ['', 'Plateforme : ' + ADRESSE_PLATEFORME] : []).join('\n') });
     return true;
   } catch (e) { console.error(e); return false; }
@@ -758,7 +758,10 @@ function saveProfile_(a, p) {
   const cachet = p.cachet === undefined || (a.raw.FSId && !estCoord_(a.raw)) ? undefined : imageValide_(p.cachet);
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === a.raw.ID);
-    const maj = Object.assign({}, u, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, champsMetier_(p), cachet === undefined ? {} : { Cachet: cachet }, p.email ? { Email: emailValide_(p.email) } : {});
+    const tel = p.telephone === undefined ? '' : normTel_(p.telephone), change = tel && tel !== normTel_(u.Telephone);
+    if (change && !/^01\d{8}$/.test(tel)) fail_('Le numéro doit comporter 10 chiffres et commencer par 01.');
+    if (change && lire_(SH.USERS).some(x => x.ID !== u.ID && normTel_(x.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
+    const maj = Object.assign({}, u, change ? { Telephone: tel } : {}, { Nom: nom, Prenom: prenom, Qualification: txt_(p.qualification, 80), Signature: signature }, champsMetier_(p), cachet === undefined ? {} : { Cachet: cachet }, p.email ? { Email: emailValide_(p.email) } : {});
     ecrireLigne_(SH.USERS, maj, u._row);
     return { ok: true, user: publicUser_(maj) };
   });
@@ -864,7 +867,8 @@ function comptesZones_(deps, zoneReinit) {
     const tous = lire_(SH.USERS), pris = tous.map(u => normTel_(u.Telephone)), r = [];
     deps.map(cleDep_).forEach(dep => zonesDuDep_(dep).forEach(zs => {
       const k = cleZS_(dep, zs);
-      let u = tous.find(x => x.Qualification === COMPTE_ZONE && x.Portee === 'ZONE' && String(x.FSId).indexOf('ZS:') === 0 && cleZone_.apply(null, String(x.FSId).slice(3).split('|')) === k);
+      const memes = tous.filter(x => roleDe_(x) === 'FOCAL' && x.Portee === 'ZONE' && posteDe_(x) === 'ZONE|' + k);
+      let u = memes.find(x => String(x.Actif) !== 'Non' && !libre_(x)) || memes.find(x => String(x.Actif) !== 'Non') || memes[0];
       const reinit = u && zoneReinit && cleZS_(dep, zoneReinit) === k;
       if (!u || reinit) {
         let ident = u && u.Telephone;
@@ -1188,6 +1192,34 @@ function peutGererUser_(a, u) {
   return a.role === 'ADMIN' || (roleDe_(u) === 'ACTEUR' && couvertes_(a.raw).some(f => f.ID === u.FSId));
 }
 
+// UN SEUL COMPTE PAR POSTE de point focal (centre, commune, zone, département).
+// Les services et les agents peuvent, eux, avoir plusieurs comptes.
+function posteDe_(u) {
+  const f = fsParId_(u.FSId), n = u.Portee || 'CENTRE';
+  if (!f || n === 'CENTRE') return 'CENTRE|' + u.FSId;
+  return n + '|' + (n === 'DEPARTEMENT' ? cleDep_(f.Departement) : n === 'ZONE' ? cleZS_(f.Departement, f.ZoneSanitaire) : cleDep_(f.Departement) + '|' + f.Commune);
+}
+// Compte « libre » : créé d'office, jamais personnalisé (ni e-mail, ni mot de passe choisi)
+const libre_ = u => !String(u.Email || '').trim() && String(u.Provisoire) === 'Oui';
+// Renvoie la ligne libre à réutiliser pour ce poste ; refuse si le poste a déjà son titulaire
+function lignePoste_(tous, neuf) {
+  const memes = tous.filter(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non' && posteDe_(u) === posteDe_(neuf));
+  const libre = memes.find(libre_);
+  if (memes.length && !libre) fail_('Ce poste a déjà un compte. Connectez-vous avec ce compte (ou « Mot de passe oublié »). En cas de changement de titulaire, l\u2019ancien compte doit d\u2019abord être désactivé.');
+  return libre || null;
+}
+// À exécuter UNE FOIS depuis l'éditeur Apps Script : retire les comptes créés d'office devenus des doublons
+function supprimerComptesDoublons() {
+  return avecVerrou_(() => {
+    const focaux = lire_(SH.USERS).filter(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non');
+    const occupes = focaux.filter(u => !libre_(u)).map(posteDe_);
+    const doublons = focaux.filter(u => libre_(u) && occupes.indexOf(posteDe_(u)) !== -1).sort((a, b) => b._row - a._row);
+    doublons.forEach(u => { Logger.log('Supprimé : ' + u.Nom + ' ' + u.Prenom + ' (' + u.Telephone + ')'); supprimerLigne_(SH.USERS, u._row); });
+    occupes.filter((k, i) => occupes.indexOf(k) !== i).forEach(k => Logger.log('À vérifier à la main (deux titulaires) : ' + k));
+    Logger.log(doublons.length + ' doublon(s) supprimé(s).');
+  });
+}
+
 // Inscription : UNIQUEMENT par le lien d'un service (envoyé par le point focal ou l'administrateur).
 // Un lien = un service d'une formation sanitaire ; il ne donne jamais le choix d'une autre structure ou d'un autre service.
 // Le compte reste « Attente » jusqu'à son acceptation.
@@ -1217,10 +1249,14 @@ function inscription_(p) {
   if (!txt_(p.qualification, 80)) fail_('La qualification est obligatoire.');
   const resultat = avecVerrou_(() => {
     const tous = lire_(SH.USERS);
-    if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
-    ecrireLigne_(SH.USERS, Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
+    const neuf = (Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
       Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Specialite: txt_(p.specialite, 80), Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
+    const cible = portee ? lignePoste_(tous, neuf) : labo ? tous.find(u => u.ServiceId === neuf.ServiceId && u.Nom === 'Laboratoire' && libre_(u) && String(u.Actif) !== 'Non') : null;
+    if (tous.some(u => (!cible || u.ID !== cible.ID) && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
+    // Poste déjà créé d'office : la même ligne du Sheet reçoit les informations de la personne
+    if (cible) ecrireLigne_(SH.USERS, Object.assign({}, cible, neuf, { ID: cible.ID, Coffre: '', Photo: '', Secours: '', SecoursFin: '' }), cible._row);
+    else ecrireLigne_(SH.USERS, neuf);
     // Cachet : enregistré seulement si la formation sanitaire n'en a pas encore (jamais remplacé à l'inscription)
     const centre = (!portee || portee === 'CENTRE') && cachet && lire_(SH.FS).find(x => x.ID === st.id);
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
@@ -1278,9 +1314,11 @@ function saveUser_(a, p) {
     }
     const mdp = String(p.motDePasse || '') || mdpProvisoire_();
     motDePasseValide_(mdp);
-    const id = nouvelId_('U');
+    const cible = role === 'FOCAL' ? lignePoste_(tous, champs) : null;
+    const id = cible ? cible.ID : nouvelId_('U');
     const neuf = Object.assign({ ID: id, Actif: 'Oui', DateCreation: maintenant_() }, champsProvisoires_(mdp), champs);
-    ecrireLigne_(SH.USERS, neuf);
+    if (cible) ecrireLigne_(SH.USERS, Object.assign({}, cible, neuf, { Coffre: '', Photo: '' }), cible._row);
+    else ecrireLigne_(SH.USERS, neuf);
     return { ok: true, id: id, mdp: mdp, envoye: envoyerAcces_(neuf, mdp) };
   });
 }
@@ -1507,15 +1545,29 @@ function saveFiche_(a, p) {
   });
 }
 
-// MAPI grave : sans nom de patient dans l'e-mail
+// MAPI grave : le corps du message reste sans nom de patient ; la fiche jointe (PDF) est réservée aux destinataires
+const LIB_MAPI = {"dateNotification": "Date de notification", "nom": "Nom", "prenoms": "Prénoms", "sexe": "Sexe", "dateNaissance": "Date de naissance (non imprimée)", "ageAns": "Âge : années", "ageMois": "Âge : mois", "ageJours": "Âge : jours", "poids": "Poids (kg)", "taille": "Taille (cm)", "geoDep": "depResidence", "geoCom": "comResidence", "arrondissement": "Arrondissement", "village": "Quartier / village", "maison": "Maison", "telephone": "Téléphone du patient ou d’un parent", "produitPrisPar": "Produit pris", "trimestre": "Trimestre de la grossesse", "produitPrisAutre": "Autre manière (précisez)", "antecedents": "Cochez ce qui s’applique", "antecedentsAutre": "Autres (précisez)", "evenements": "Événements observés", "evenementAutre": "Si autres, décrire", "datePrise": "Date de prise / vaccination", "heurePrise": "Heure de prise (facultatif)", "dateApparition": "Date d’apparition de l’événement", "heureApparition": "Heure d’apparition (facultatif)", "delaiMois": "Mois", "delaiJours": "Jours", "delaiHeures": "Heures", "delaiMinutes": "Minutes", "produits": "produits", "gravite": "Signes de gravité", "evolution": "Évolution", "arretMedicament": "Arrêt du médicament", "arretEffet": "Si oui, l’effet indésirable a", "diminutionDose": "Diminution de la dose du médicament", "diminutionEffet": "Si oui, l’effet indésirable a", "readministre": "Le médicament a-t-il été réadministré ?", "reapparu": "Si réadministré, l’effet indésirable est-il réapparu ?", "notifNom": "Nom et prénom", "notifProfession": "Qualification", "notifProfessionAutre": "Autre qualification (précisez)", "notifSpecialite": "Spécialité", "notifTel": "Téléphone", "notifEmail": "Email"};
+function fichePdf_(fs, ligne) {
+  const e = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const d = aplatir_(jsonSur_(ligne.Donnees, {}) || {});
+  const libelle = k => { const p = k.split('_'), n = p.filter(x => /^\d+$/.test(x)).join('.'); const c = p.filter(x => !/^\d+$/.test(x)).pop(); return (LIB_MAPI[c] || c) + (n ? ' (' + n + ')' : ''); };
+  const date = v => String(v).replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1');
+  const rangs = Object.keys(d).filter(k => d[k] !== '' && !/signature|cachet|photo|pourCompte|^labo/i.test(k) && String(d[k]).indexOf('data:') !== 0)
+    .map(k => '<tr><th align="left" width="40%">' + e(libelle(k)) + '</th><td>' + e(date(d[k])) + '</td></tr>').join('');
+  const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial;font-size:10pt"><h2>Fiche de notification MAPI</h2><p>' + e(fs.Nom) + (ligne.ServiceNom ? ' · ' + e(ligne.ServiceNom) : '') +
+    '<br>Notifiée le ' + e(date(ligne.DateNotification)) + ' (S' + e(ligne.Semaine) + ') · Réf. ' + e(ligne.ID) + '</p><table border="1" cellspacing="0" cellpadding="4" width="100%">' + rangs + '</table></body></html>';
+  return Utilities.newBlob(html, 'text/html', 'fiche.html').getAs('application/pdf').setName('Fiche_MAPI_' + ligne.ID + '.pdf');
+}
 function alerterGravite_(a, fs, ligne, signes) {
+  let pieces = [];
+  try { pieces = [fichePdf_(fs, ligne)]; } catch (e) { console.error(e); }   // l'alerte part même sans la pièce jointe
+  const qui = fs.Nom + (ligne.ServiceNom ? ' (service ' + ligne.ServiceNom + ')' : '');
   lire_(SH.USERS).filter(u => String(u.Actif) === 'Oui' && u.Email && u.ID !== a.raw.ID && roleDe_(u) === 'FOCAL' &&
     ((!u.Portee && u.FSId === fs.ID) || (u.Portee === 'ZONE' && couvertes_(u).some(f => f.ID === fs.ID))))
-    .forEach(u => courriel_(u.Email, 'MAPI avec signe de gravité', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Un cas avec signe de gravité a été notifié.',
-      'Formation sanitaire : ' + fs.Nom, 'Date de notification : ' + String(ligne.DateNotification).split('-').reverse().join('/') + ' (semaine S' + ligne.Semaine + ')',
-      'Signe(s) : ' + signes.join(', '), 'Référence de la fiche : ' + ligne.ID]));
+    .forEach(u => courriel_(u.Email, 'ALERTE MAPI GRAVE - ' + qui, ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', qui + ' a notifié un cas de MAPI grave.',
+      'Date de notification : ' + String(ligne.DateNotification).split('-').reverse().join('/') + ' (semaine S' + ligne.Semaine + ')',
+      'Critère(s) de gravité : ' + signes.join(', '), '', pieces.length ? 'La fiche de notification est jointe. Document confidentiel.' : 'La fiche est consultable sur la plateforme.'], pieces));
 }
-
 // Contrôle une fiche et renvoie la fonction qui la vérifie (verification = true : rien n'est écrit) ou l'enregistre
 function preparerFiche_(a, p, lien) {
   if (TYPES_FICHES.indexOf(p.type) === -1) fail_('Type de fiche inconnu.');
