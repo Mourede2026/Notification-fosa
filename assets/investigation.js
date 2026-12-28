@@ -191,12 +191,20 @@ const Investigation = (function () {
 
     // --- 5. Résultats (tableaux : calcul automatique, corrigeable)
     function pRes() {
-      const a = InvCanevas.stats(fiches);
+      const choixPop = h('div');
+      Cibles.lire().then(c => {
+        if (!c.unites.length) return choixPop.append(h('p.note', 'Importez la population cible (« Cibles et alertes ») pour obtenir les taux d’attaque par tranche d’âge.'));
+        const unites = c.unites.slice().sort((x, y) => ['zone', 'commune', 'arrondissement', 'village'].indexOf(x.type) - ['zone', 'commune', 'arrondissement', 'village'].indexOf(y.type));
+        const appliquer = k => { const u = unites[k]; d.tranches = Cibles.tranches(c.groupes, u); d.popNom = u.type === 'zone' ? 'zone sanitaire' : u.nom; d.age = {}; };
+        if (!d.tranches) { appliquer(0); dessinerPanneau(); return; }
+        choixPop.append(h('label', 'Population de référence pour les tranches d’âge ', h('select', { onchange: e => { appliquer(+e.target.value); dessinerPanneau(); } }, unites.map((u, k) => h('option', { value: k, selected: d.popNom === (u.type === 'zone' ? 'zone sanitaire' : u.nom) }, u.type + ' : ' + u.nom)))));
+      }).catch(() => {});
+      const a = InvCanevas.stats(fiches, d);
       const auto = (obj, k, valAuto, lib) => h('div.champ', h('label', lib), h('input', { type: 'number', min: 0, value: obj[k] === undefined ? '' : obj[k], placeholder: String(valAuto), oninput: ev => { obj[k] = ev.target.value; } }));
       const jeu = (titre, obj, defs) => bloc(titre, h('p.note', 'Calculé automatiquement à partir des cas cochés (valeur grisée). Saisissez un nombre pour le remplacer.'), grille(...defs.map(x => auto(obj, x[0], x[1], x[2]))));
       const tempsEl = h('div'), locEl = h('div');
       const dessinerLoc = () => { locEl.innerHTML = ''; locEl.append(tableauLignes(d.localites, [['nom', 'Localité'], ['population', 'Population', 'number'], ['cas', 'Cas', 'number'], ['deces', 'Décès', 'number']], 'Ajouter une localité', dessinerLoc,
-        h('button.btn.sec.petit', { type: 'button', onclick: () => { a.localites.forEach(l => { const ex = d.localites.find(x => U.norm(x.nom) === U.norm(l.nom)); if (ex) { ex.cas = l.cas; ex.deces = l.deces; } else d.localites.push({ nom: l.nom, population: '', cas: l.cas, deces: l.deces }); }); dessinerLoc(); } }, 'Pré-remplir depuis les cas cochés'))); };
+        h('button.btn.sec.petit', { type: 'button', onclick: async () => { const pop = await Cibles.chercheur(); a.localites.forEach(l => { const ex = d.localites.find(x => U.norm(x.nom) === U.norm(l.nom)); if (ex) { ex.cas = l.cas; ex.deces = l.deces; if (!ex.population) ex.population = pop(l.nom); } else d.localites.push({ nom: l.nom, population: pop(l.nom), cas: l.cas, deces: l.deces }); }); dessinerLoc(); } }, 'Pré-remplir depuis les cas cochés'))); };
       const dessinerTemps = () => { tempsEl.innerHTML = ''; tempsEl.append(tableauLignes(d.temps, [['periode', 'Semaine / période (ex. S47 2026)'], ['cas', 'Cas', 'number'], ['deces', 'Décès', 'number']], 'Ajouter une période', dessinerTemps,
         h('button.btn.sec.petit', { type: 'button', onclick: () => { d.temps.length = 0; a.temps.forEach(t => d.temps.push({ periode: t.periode, cas: t.cas, deces: t.deces })); dessinerTemps(); } }, 'Copier le calcul automatique pour le modifier'))); };
       dessinerLoc(); dessinerTemps();
@@ -209,7 +217,7 @@ const Investigation = (function () {
         jeu('Classification des cas', d.classif, [['suspect', a.classif.suspect, 'Suspects'], ['probable', a.classif.probable, 'Probables'], ['confirme', a.classif.confirme, 'Confirmés']]),
         jeu('Statut vaccinal', d.vaccin, [['vaccine', a.vaccin.vaccine, 'Vaccinés'], ['non', a.vaccin.non, 'Non vaccinés'], ['inconnu', a.vaccin.inconnu, 'Statut inconnu']]),
         jeu('Sexe', d.sexe, [['M', a.sexe.M, 'Masculin'], ['F', a.sexe.F, 'Féminin'], ['inc', a.sexe.inc, 'Non précisé']]),
-        jeu('Âge', d.age, InvCanevas.AGES.map(x => [x[0], a.age[x[0]], x[1]])),
+        choixPop, jeu('Âge', d.age, InvCanevas.agesDe(d).map(x => [x[0], a.age[x[0]], x[1]])),
         bloc('Signes cliniques', h('p.note', 'Sans saisie, les signes cochés dans les fiches sont comptés.'), (() => { const z = h('div'); const dess = () => { z.innerHTML = ''; z.append(tableauLignes(d.signes, [['signe', 'Signe / symptôme'], ['nb', 'Nombre de cas', 'number']], 'Ajouter un signe', dess, h('button.btn.sec.petit', { type: 'button', onclick: () => { d.signes.length = 0; a.signes.forEach(s => d.signes.push({ signe: s.signe, nb: s.nb })); dess(); } }, 'Copier le calcul automatique'))); }; dess(); return z; })()),
         bloc('Description des cas (1 à 3 cas) et commentaires', zoneTxt(d, 'descriptionCas', 'Description des cas (seulement s’il y a 1 à 3 cas)', null, 5), zoneTxt(d, 'resultatsCommentaire', 'Commentaires sur les résultats (facultatif)', null, 4)));
     }

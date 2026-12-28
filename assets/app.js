@@ -246,7 +246,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
+  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']], zs() ? [] : [['#/fiches', 'Mes notifications']]));
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -264,7 +264,7 @@
       h('a.btn.petit', { href: '#/investigations' }, 'Voir les rapports'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: marquer }, 'Marquer comme vu')));
   }
   setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
-  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/cibles', 'Populations cibles'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   function copierAccesZone(c) {
     const lien = location.href.split('#')[0];
     const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe provisoire : ' + c.motDePasse : '');
@@ -317,6 +317,7 @@
       zone.append(h('div.carte', h('p', 'Ouvrez ce lien sur l’appareil branché à l’écran : vos données défilent sans connexion à votre compte.'), champ,
         h('button.btn', { type: 'button', style: 'margin-top:8px', onclick: () => navigator.clipboard.writeText(url).then(() => U.toast('Lien copié.'), () => champ.select()) }, 'Copier le lien'),
         h('p.petit.muet', 'Toute personne qui a ce lien voit ces chiffres. Changer votre mot de passe l’annule.')));
+      await Ecran.choix(zone);
     } catch (e) { zone.append(h('div.alerte.rouge', e.message)); }
   }
 
@@ -366,9 +367,10 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations'] : zs() ? ['investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
-      else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
+      else if ((zs() || dep()) && page === 'cibles') { pret(); await Cibles.page(zone); }
+    else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
       else if (zs() && page === 'investigations') { pret(); await Investigation.liste(zone); }
       else if (zs() && page === 'investigation') { pret(); await Investigation.editeur(zone, p[1] || 'new'); }
       else if (zs() && page === 'agregat') { pret(); await agregatEcran(zone, ['agregat', 'flambees', p[2], p[3]]); }
@@ -385,7 +387,7 @@
         if (page === 'synthese') await Admin.synthese(zone);
         if (page === 'affichage') await Ecran.reglages(zone);
       }
-      else if (page === 'accueil' && !admin) { pret(); await accueil(zone); }
+      else if (page === 'accueil' && !admin) { pret(); await accueil(zone); if (zs()) Cibles.bandeau(zone); }
       else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
       else if (page === 'synthese' && !admin && !labo()) { pret(); await Admin.synthese(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }

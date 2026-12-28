@@ -24,7 +24,7 @@ const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se 
 const EMAIL_ADMIN = 'anssp.gouv.bj@gmail.com';   // tous les messages partent de ce compte
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000' };
 
-const SH = { USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References' };
+const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses' };
 const COLS = {
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
@@ -39,6 +39,8 @@ const COLS = {
   Transmissions: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'TransmisPar', 'DateTransmission'],
   References: ['ID', 'Fichiers', 'Auteur', 'DateMaj'],
   Audits: ['ID', 'DateAudit', 'Fichiers', 'Auteur', 'DateMaj'],
+  Analyses: ['ID', 'Donnees', 'DateModification'],
+  Cibles: ['ID', 'Donnees', 'DateModification'],
   Investigations: ['ID', 'Titre', 'Maladie', 'Annee', 'Statut', 'Departement', 'Commune', 'Arrondissement', 'Localite', 'DateDebut', 'DateFin', 'FicheIds', 'Contexte', 'Constats', 'Mesures', 'Conclusion', 'Fichiers', 'CreePar', 'DateCreation', 'DateModification', 'Donnees', 'ZoneSanitaire', 'DateTransmission', 'TransmisPar']
 };
 
@@ -101,10 +103,12 @@ function route_(action, payload, token) {
   if (ACTIONS_PUBLIQUES[action]) return ACTIONS_PUBLIQUES[action](payload);
   // Lien d'écran : lecture seule des chiffres et photos, dans le périmètre du compte qui l'a créé
   if (String(token).indexOf('E.') === 0) {
-    if (['photos', 'photo', 'getDecoupage', 'tableauBord', 'courbe', 'carte'].indexOf(action) === -1) fail_('Ce lien sert uniquement à l\u2019affichage.');
+    if (['photos', 'photo', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'ecranConfig', 'analyse'].indexOf(action) === -1) fail_('Ce lien sert uniquement à l\u2019affichage.');
     const u = compteEcran_(token), ac = acteurDe_(u);
     definirPortee_(u, action, payload);
     ac.terr = perimetre_(u);
+    if (action === 'ecranConfig') return ecranConfig_(ac);
+    if (action === 'analyse') return analyseEcran_(ac, payload || {});
     return ACTIONS_CONNECTE[action](ac, payload || {});
   }
   const user = verifierToken_(token);
@@ -145,6 +149,12 @@ function route_(action, payload, token) {
   }
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
+  if (action === 'ecranConfig') return ecranConfig_(actor);
+  // Analyses et tableaux de bord personnels : chaque compte ne lit et n'écrit que les siens
+  if (action === 'mesAnalyses' || action === 'saveAnalyses') {
+    if (actor.role === 'ECRAN' || estAgent_(actor) || estLabo_(actor)) fail_('L\u2019analyse n\u2019est pas ouverte à ce compte.');
+    return action === 'mesAnalyses' ? mesAnalyses_(actor) : saveAnalyses_(actor, payload || {});
+  }
   // N° EPID : point focal, responsable du centre de santé, zone sanitaire (RCSE) et administrateur
   if (action === 'setEpid' && (respCentre_(actor) || estZone_(actor))) {
     if (estZone_(actor)) actor.terr = perimetre_(user);
@@ -170,7 +180,8 @@ function route_(action, payload, token) {
     if (portee === 'DEPARTEMENT' && action === 'saveZoneDep') return saveZoneDep_(actor, payload);
     if (portee === 'ZONE' && ['saveFS', 'setFSActif', 'listFS'].indexOf(action) !== -1) return fsDeZone_(actor, action, payload);
     if (portee === 'DEPARTEMENT' && ['listInvestigations', 'getInvestigation', 'getFichierInv'].indexOf(action) !== -1) return investigationsDep_(actor, action, payload);
-    if (portee === 'ZONE' && (action === 'getEpidemies' || action === 'setEpidemies')) return epidemies_(actor, action, payload);
+    if ((portee === 'ZONE' || portee === 'DEPARTEMENT') && (action === 'getCibles' || action === 'setCibles')) return cibles_(actor, action, payload);
+  if (portee === 'ZONE' && (action === 'getEpidemies' || action === 'setEpidemies')) return epidemies_(actor, action, payload);
     if (portee === 'ZONE') {   // seule la zone écrit : flambées, investigations, envoi au laboratoire national, photos à afficher
       if (action === 'transmettreZone') return transmettreZone_(actor, payload);
       if (INV_ZONE.indexOf(action) !== -1) return investigationsZone_(actor, action, payload);
@@ -2154,13 +2165,16 @@ function tableauBord_(a, p) {
   }
   const resume = semaines.map(() => ({ attendus: 0, valides: 0, promptes: 0 }));
   const total = { attendus: 0, valides: 0, promptes: 0 };
+  const lieux = {}; lire_(SH.FS).forEach(f => { lieux[f.ID] = f; });
   const lignes = entites.map(en => {
     const cells = semaines.map((sem, i) => {
       const code = codePromptitude_(index[en.fsId + '|' + en.serviceId + '|' + sem], annee, sem, maint);
       if (code !== 'E') { resume[i].attendus++; total.attendus++; if (code === 'P' || code === 'T') { resume[i].valides++; total.valides++; } if (code === 'P') { resume[i].promptes++; total.promptes++; } }
       return code;
     });
-    return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells };
+    // Situation de la structure : sert à l’analyse par département, zone et commune
+    const f = lieux[en.fsId] || a.fs || {};
+    return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells, dep: f.Departement || '', zs: f.ZoneSanitaire || '', commune: f.Commune || '', fsNom: f.Nom || '' };
   });
   return { transmissions: a.role === 'FOCAL' && a.raw.Portee === 'ZONE' ? mesTransmissions_(a) : null, territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: 52 };
 }
@@ -2808,6 +2822,7 @@ function analyse_(a, p) {
   const garder = (r, cles) => cles.reduce((o, k) => { o[k] = r[k]; return o; }, {});
   const base = ['Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'Commune', 'FSNom'];
   const mort = a.role === 'SPSMEH';
+  if (p.source === 'structures') return structuresCouvertes_(a, p);
   if (p.source === 'rapports') {
     if (mort) fail_('Ce compte analyse uniquement les d\u00e9c\u00e8s maternels et n\u00e9onatals.');
     const service = a.role === 'ACTEUR' && a.raw.ServiceId;
@@ -2818,6 +2833,71 @@ function analyse_(a, p) {
   return { ok: true, lignes: lire_(SH.FICHES).filter(f => dans(f) && visible(f)).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {}, propre = {};
     Object.keys(d).forEach(k => { if (!ANALYSE_MASQUE.test(k) && (typeof d[k] !== 'object' || Array.isArray(d[k]))) propre[k] = d[k]; });
-    return Object.assign(garder(f, base.concat(['Type', 'Maladie', 'DateNotification', 'ServiceNom', 'Statut', 'Sexe', 'AgeAns', 'Deces'])), { Donnees: propre });
+    return Object.assign(garder(f, base.concat(['FSId', 'Type', 'Maladie', 'DateNotification', 'ServiceNom', 'Statut', 'Sexe', 'AgeAns', 'Deces'])), { Donnees: propre });
   }) };
+}
+
+// Formations sanitaires couvertes par le compte, avec les semaines où leur rapport validé est parvenu :
+// sert à repérer les structures silencieuses (aucun cas notifié pour une affection sur la période)
+function structuresCouvertes_(a, p) {
+  if (a.role === 'SPSMEH') fail_('Ce compte analyse uniquement les d\u00e9c\u00e8s maternels et n\u00e9onatals.');
+  const service = a.role === 'ACTEUR' && a.raw.ServiceId ? a.raw.ServiceId : '';
+  const d1 = Number(p.anneeDebut) * 100 + Number(p.semaineDebut), d2 = Number(p.anneeFin) * 100 + Number(p.semaineFin);
+  const recus = {};
+  lire_(SH.RAPPORTS).forEach(r => {
+    const k = Number(r.Annee) * 100 + Number(r.Semaine);
+    if (k < d1 || k > d2 || (r.ServiceId || '') !== service || statutRapport_(r) !== 'Valid\u00e9') return;
+    (recus[r.FSId] || (recus[r.FSId] = {}))[k] = 1;
+  });
+  return { ok: true, structures: lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, {}, { FSId: f.ID, ServiceId: service, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
+    .map(f => ({ fsId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune, Nom: f.Nom, semaines: Object.keys(recus[f.ID] || {}).length, recues: Object.keys(recus[f.ID] || {}).map(Number) })) };
+}
+
+// Population cible et critères d'alerte : une ligne par zone sanitaire
+function cibles_(a, action, p) {
+  const id = cleEpi_(a.fs), trouver = () => lire_(SH.CIBLES).find(x => x.ID === id);
+  if (action === 'getCibles') { const l = trouver(); const res = { ok: true, contenu: l ? jsonSur_(l.Donnees, {}) : {} };
+    // le département reçoit aussi la population importée par chacune de ses zones
+    if (a.raw.Portee === 'DEPARTEMENT') {
+      const lignes = lire_(SH.CIBLES);
+      res.zones = zonesDuDep_(a.fs.Departement).map(z => { const x = lignes.find(y => y.ID === 'EPI_' + cleZS_(a.fs.Departement, z)); return { zone: z, contenu: x ? jsonSur_(x.Donnees, {}) : {} }; });
+    }
+    return res;
+  }
+  const json = JSON.stringify(p.contenu || {});
+  if (json.length > 48000) fail_('Tableau de population trop grand.');
+  return avecVerrou_(() => { const l = trouver(); ecrireLigne_(SH.CIBLES, { ID: id, Donnees: json, DateModification: maintenant_() }, l ? l._row : 0); return { ok: true }; });
+}
+
+// Ce que le propriétaire du lien a coché pour l'affichage en boucle
+function ecranConfig_(a) {
+  const m = mesAnalyses_(a).contenu || {}, e = m.ecran || {}, analyses = {};
+  (e.analyses || []).forEach(n => { if (m.analyses && m.analyses[n]) analyses[n] = m.analyses[n]; });
+  return { ok: true, masques: e.masques || [], analyses: analyses, champs: e.champs || [] };
+}
+// Par le lien d'écran : seulement les données utiles aux analyses cochées
+function analyseEcran_(a, p) {
+  const c = ecranConfig_(a);
+  if (!Object.keys(c.analyses).length || ['fiches', 'rapports'].indexOf(p.source) === -1) fail_('Aucune analyse choisie pour l\u2019écran.');
+  const res = analyse_(a, p);
+  if (p.source === 'fiches') res.lignes.forEach(l => {
+    const d = {};
+    c.champs.forEach(k => { if (l.Donnees[k] !== undefined) d[k] = l.Donnees[k]; });
+    l.Donnees = d;
+  });
+  return res;
+}
+
+function mesAnalyses_(a) {
+  const l = lire_(SH.ANALYSES).find(x => x.ID === a.raw.ID);
+  return { ok: true, contenu: l ? jsonSur_(l.Donnees, null) : null };
+}
+function saveAnalyses_(a, p) {
+  const json = JSON.stringify(p.contenu || {});
+  if (json.length > 45000) fail_('Trop d\u2019analyses enregistrées : supprimez-en quelques-unes.');
+  return avecVerrou_(() => {
+    const l = lire_(SH.ANALYSES).find(x => x.ID === a.raw.ID);
+    ecrireLigne_(SH.ANALYSES, { ID: a.raw.ID, Donnees: json, DateModification: maintenant_() }, l ? l._row : 0);
+    return { ok: true };
+  });
 }

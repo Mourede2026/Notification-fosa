@@ -68,13 +68,21 @@ const Ecran = (function () {
       return z;
     }
     async function charger() {
-      const l = [], tb = await rendre(Bord.tableauBord), co = await rendre(Bord.courbes), ca = await rendre(Bord.carte);
+      let cfg = { masques: [], analyses: {} };
+      try { cfg = await U.appel('ecranConfig', {}); } catch (e) { /* serveur pas à jour : tout s'affiche */ }
+      const oui = k => cfg.masques.indexOf(k) === -1;
+      const l = [], tb = oui('indicateurs') || oui('tableaux') ? await rendre(Bord.tableauBord) : null, co = oui('courbes') ? await rendre(Bord.courbes) : null, ca = oui('cartes') ? await rendre(Bord.carte) : null;
+      Analyse.vider();
+      for (const [nom, q] of Object.entries(cfg.analyses)) {
+        const z = h('div', { style: 'background:#fff;color:#111;padding:12px' }); reserve.appendChild(z);
+        try { if (await Analyse.afficher(z, q)) l.push({ titre: nom, el: blocAgrandi(h('div', h('h2', nom), z)) }); } catch (e) { z.remove(); }
+      }
       if (tb) {
         // Une diapositive pour les indicateurs, puis le tableau découpé par groupe (commune ou formation sanitaire)
         const titreTb = 'Promptitude et complétude de l’information sanitaire';
         const jauges = tb.querySelector('.jauge');
-        if (jauges) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: blocAgrandi(jauges.parentNode) });
-        const table = tb.querySelector('table.xl'), debuts = table ? [...table.tBodies[0].rows].filter(r => r.classList.contains('groupe')) : [];
+        if (jauges && oui('indicateurs')) l.push({ titre: 'Indicateurs de promptitude et de complétude', el: blocAgrandi(jauges.parentNode) });
+        const table = oui('tableaux') ? tb.querySelector('table.xl') : null, debuts = table ? [...table.tBodies[0].rows].filter(r => r.classList.contains('groupe')) : [];
         debuts.forEach(debut => {
           const t = table.cloneNode(false), corps = document.createElement('tbody');
           t.appendChild(table.tHead.cloneNode(true)); t.appendChild(corps);
@@ -85,13 +93,13 @@ const Ecran = (function () {
           l.push({ titre: titreTb + ' — ' + debut.cells[1].textContent, el: tableauPlein(t) });
         });
         // Sans découpage par commune (compte d'un seul centre) : le tableau du centre
-        if (!debuts.length) l.push({ titre: titreTb, el: table ? tableauPlein(table.cloneNode(true)) : tb });
+        if (!debuts.length && oui('tableaux')) l.push({ titre: titreTb, el: table ? tableauPlein(table.cloneNode(true)) : tb });
       }
       if (co) co.querySelectorAll('.courbe').forEach(c => { c.hidden = false; l.push({ titre: c.dataset.nom, el: dessinPlein(c) }); });
       if (ca) ca.querySelectorAll('.carte').forEach(c => { c.hidden = false; if (c.querySelector('svg')) l.push({ titre: 'Carte sanitaire', el: dessinPlein(c) }); });
-      try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
+      if (oui('photos')) try { (await U.appel('photos', {})).photos.forEach(p => l.push({ titre: p.legende || 'Activité', photo: p.id })); } catch (e) { /* pas de photos */ }
       const u = U.Session.get().user;
-      if (u.Role === 'ADMIN' || u.Portee === 'DEPARTEMENT') try {
+      if (oui('investigations') && (u.Role === 'ADMIN' || u.Portee === 'DEPARTEMENT')) try {
         for (const inv of (await U.appel('listInvestigations', {})).investigations.filter(x => x.NbFichiers).slice(0, 10)) {
           const e = (await U.appel('getInvestigation', { id: inv.ID })).investigation;
           (e.Fichiers || []).filter(x => String(x.mime).indexOf('image/') === 0).forEach(x => l.push({ titre: 'Investigation — ' + inv.Titre, photo: x.id, inv: inv.ID, mime: x.mime }));
@@ -120,7 +128,8 @@ const Ecran = (function () {
           l.forEach(d => { const a = d.photo && diapos.find(x => x.photo === d.photo); if (a) d.el = a.el; });
           const titre = diapos[i] && diapos[i].titre, reste = ecoule, k = l[i] && l[i].titre === titre ? i : Math.max(0, l.findIndex(x => x.titre === titre));
           diapos = l; pages.replaceChildren(); await montrer(k); ecoule = reste;
-        } else if (!diapos.length) { legende.hidden = false; legende.textContent = 'Informations indisponibles. Nouvel essai dans un instant.'; }
+        } else {
+          diapos = []; pages.replaceChildren(); scene.innerHTML = ''; legende.hidden = false; legende.textContent = 'Rien à afficher pour le moment. Vérifiez les éléments cochés dans « Lien pour écran ».'; }
       } finally { reserve.innerHTML = ''; enCours = false; }
     }
     // Plein écran ou fenêtre redimensionnée : la page affichée est recalculée
@@ -140,6 +149,23 @@ const Ecran = (function () {
     setInterval(actualiser, 60000);
     window.addEventListener('online', actualiser);
     actualiser();
+  }
+
+  // Choix de ce qui passe en boucle : enregistré sur le compte, le lien ne change pas
+  async function choix(zone) {
+    const m = await Analyse.lireMagasin(), masques = new Set(m.ecran.masques || []), choisies = new Set(m.ecran.analyses || []);
+    const coche = (lib, on, fn) => h('label', { style: 'display:block;padding:5px 0' }, h('input', { type: 'checkbox', checked: on, onchange: e => fn(e.target.checked) }), ' ' + lib);
+    const noms = Object.keys(m.analyses).sort();
+    zone.append(h('div.carte', h('h2', 'Ce qui passe en boucle'),
+      ...[['indicateurs', 'Indicateurs de promptitude et complétude'], ['tableaux', 'Tableaux de promptitude et complétude'], ['courbes', 'Courbes épidémiques'], ['cartes', 'Cartes'], ['photos', 'Photos d’activités'], ['investigations', 'Photos des investigations']]
+        .map(([k, lib]) => coche(lib, !masques.has(k), on => on ? masques.delete(k) : masques.add(k))),
+      h('h3', 'Mes analyses enregistrées'),
+      ...(noms.length ? noms.map(n => coche(n, choisies.has(n), on => on ? choisies.add(n) : choisies.delete(n))) : [h('p.note', 'Dans « Analyse des données », faites votre requête puis cliquez sur « Enregistrer » : elle apparaîtra ici.')]),
+      h('button.btn', { type: 'button', onclick: () => {
+        const liste = noms.filter(n => choisies.has(n));
+        m.ecran = { masques: [...masques], analyses: liste, champs: Analyse.champs(liste.map(n => m.analyses[n])) };
+        Analyse.ecrireMagasin();
+      } }, 'Enregistrer mon choix')));
   }
 
   // Réduit la photo avant l'envoi
@@ -167,5 +193,5 @@ const Ecran = (function () {
       h('div.carte', h('h2', 'Photos affichées (' + photos.length + ')'), photos.length ? photos.map(p => h('div', { style: 'display:flex;gap:10px;margin-bottom:6px' }, h('span', p.legende),
         h('button.btn.danger.petit', { type: 'button', onclick: async () => { if (await U.confirmer('Retirer cette photo ?', 'Retirer', true)) { try { await U.appel('deletePhoto', { id: p.id }); redessiner(); } catch (x) { U.toast(x.message, true); } } } }, 'Retirer'))) : h('p.muet', 'Aucune photo.')));
   }
-  return { demarrer, reglages };
+  return { choix, demarrer, reglages };
 })();

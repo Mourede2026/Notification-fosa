@@ -325,3 +325,17 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 
 ## Version 167
 - Sites d'injection de la fiche MAPI repris de la fiche PFA, avec sigles (BD, BG, ABD, ABG, FD, FG, CD, CG, JD, JG). `Code.gs` inchangé depuis la version 166.
+
+## Version 168 : analyse des données (disposition type DHIS2)
+- Volets Données, Période, Unité d'organisation, Personne, Questions du formulaire ; zones Colonnes, Lignes, Filtres.
+- Tableau croisé dynamique, colonnes, barres, courbe, camembert ; complétude et promptitude.
+- MAPI : les produits suspects (nom, lot, fabricant, voie, site…) sont analysables.
+- Analyses enregistrées et tableaux de bord personnalisés (feuille `Analyses`, créée automatiquement).
+- Mise à jour : coller le nouveau `Code.gs`, déployer une nouvelle version, puis redéposer le site.
+
+## Version 169 : structures silencieuses
+- Analyse des données, onglet « Structures silencieuses » : formations sanitaires sans aucun cas notifié pour une affection ou un formulaire sur une période, avec les rapports hebdomadaires reçus et la dernière notification.
+- Mise à jour : coller le nouveau `Code.gs`, déployer une nouvelle version, puis redéposer le site.
+
+## Version 170
+- Analyse : toute rubrique se déplace entre Lignes, Colonnes et Filtres, en glissant ou en touchant son étiquette (téléphone).

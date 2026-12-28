@@ -14,19 +14,22 @@ const InvCanevas = (function () {
   const nomMois = s => { const m = /^(\d{4})-(\d{2})/.exec(s || ''); return m ? MOIS[+m[2] - 1].replace(/^./, c => c.toUpperCase()) + ' ' + m[1] : ''; };
 
   // ---------------------------------------------------------------- Calculs automatiques
-  function stats(fiches) {
+  const agesDe = d => d && d.tranches ? d.tranches.map(t => [t.l, t.l]).concat([['inc', 'Âge inconnu']]) : AGES;
+  function stats(fiches, d0) {
+    const tr = d0 && d0.tranches, ages = agesDe(d0);
+    const classer = a => { if (!tr) return classeAge(a); const t = a === '' || a === null || a === undefined ? null : tr.find(t => Number(a) >= t.min && Number(a) < t.max); return t ? t.l : 'inc'; };
     const f = (fiches || []).filter(x => x.Statut !== 'Exclu');
     const o = { n: f.length, deces: f.filter(x => x.Deces === 'Oui').length };
     o.classif = { suspect: 0, probable: 0, confirme: 0 };
     o.vaccin = { vaccine: 0, non: 0, inconnu: 0 }; o.sexe = { M: 0, F: 0, inc: 0 };
-    o.age = {}; AGES.forEach(a => { o.age[a[0]] = 0; });
+    o.age = {}; ages.forEach(a => { o.age[a[0]] = 0; });
     const signes = {}, sem = {}, loc = {};
     f.forEach(x => {
       const d = x.Data || {};
       if (x.Statut === 'Confirmé') o.classif.confirme++; else if (d.Classification === 'Probable') o.classif.probable++; else o.classif.suspect++;
       if (d.Vaccinal === 'Vacciné') o.vaccin.vaccine++; else if (d.Vaccinal === 'Non vacciné') o.vaccin.non++; else o.vaccin.inconnu++;
       if (x.Sexe === 'M') o.sexe.M++; else if (x.Sexe === 'F') o.sexe.F++; else o.sexe.inc++;
-      o.age[classeAge(x.AgeAns)]++;
+      o.age[classer(x.AgeAns)]++;
       (d.Signes || []).forEach(s => { signes[s] = (signes[s] || 0) + 1; });
       const se = U.semaineEpi(String(dateRef(x) || '').slice(0, 10));
       if (se) { const k = se.annee + '-' + U.pad(se.semaine); const r = sem[k] || (sem[k] = { periode: 'S' + se.semaine + (se.annee ? ' ' + se.annee : ''), cle: k, cas: 0, deces: 0 }); r.cas++; if (x.Deces === 'Oui') r.deces++; }
@@ -47,7 +50,7 @@ const InvCanevas = (function () {
     v.classif = { suspect: eff(m('classif').suspect, a.classif.suspect), probable: eff(m('classif').probable, a.classif.probable), confirme: eff(m('classif').confirme, a.classif.confirme) };
     v.vaccin = { vaccine: eff(m('vaccin').vaccine, a.vaccin.vaccine), non: eff(m('vaccin').non, a.vaccin.non), inconnu: eff(m('vaccin').inconnu, a.vaccin.inconnu) };
     v.sexe = { M: eff(m('sexe').M, a.sexe.M), F: eff(m('sexe').F, a.sexe.F), inc: eff(m('sexe').inc, a.sexe.inc) };
-    v.age = {}; AGES.forEach(x => { v.age[x[0]] = eff(m('age')[x[0]], a.age[x[0]]); });
+    v.age = {}; agesDe(d).forEach(x => { v.age[x[0]] = eff(m('age')[x[0]], a.age[x[0]]); });
     const tot = o => Object.keys(o).reduce((s, k) => s + o[k], 0);
     v.totClassif = tot(v.classif);
     v.signes = (d.signes || []).filter(s => s.signe).length ? d.signes.filter(s => s.signe).map(s => ({ signe: s.signe, nb: num(s.nb) || 0 })) : a.signes;
@@ -108,7 +111,7 @@ const InvCanevas = (function () {
 
   // Document complet. e = investigation (colonnes), d = données du canevas, fiches = cas rattachés
   function document_(e, d, fiches, user, photos) {
-    const a = stats(fiches), v = valeurs(d, a), ev = d.eval || {}, C = InvTexte.contexte(e, d, fiches), T = k => InvTexte.effectif(k, C);
+    const a = stats(fiches, d), v = valeurs(d, a), ev = d.eval || {}, C = InvTexte.contexte(e, d, fiches), T = k => InvTexte.effectif(k, C);
     const dep = (e.Departement || '').toUpperCase(), zs = (d.zoneSanitaire || '').toUpperCase();
     const maladie = e.Maladie || 'XXX', loc = e.Localite || e.Arrondissement || 'XXX', com = (e.Commune || 'XXX').toUpperCase();
     const dateRapport = d.dateRapport || U.today();
@@ -150,7 +153,9 @@ const InvCanevas = (function () {
       sousTitre('Classification des cas'), pctTab('Classification', [['Suspects', v.classif.suspect], ['Probables', v.classif.probable], ['Confirmés', v.classif.confirme]], v.totClassif),
       sousTitre('Distribution des cas selon le statut vaccinal'), pctTab('Statut vaccinal', [['Vaccinés', v.vaccin.vaccine], ['Non vaccinés', v.vaccin.non], ['Statut inconnu', v.vaccin.inconnu]], v.vaccin.vaccine + v.vaccin.non + v.vaccin.inconnu),
       sousTitre('Distribution des cas selon le sexe'), pctTab('Sexe', [['Masculin', v.sexe.M], ['Féminin', v.sexe.F], ['Non précisé', v.sexe.inc]].filter(r => r[1] || r[0] !== 'Non précisé'), v.sexe.M + v.sexe.F + v.sexe.inc),
-      sousTitre('Distribution des cas selon l’âge'), pctTab('Tranche d’âge', AGES.filter(x => x[0] !== 'inc' || v.age.inc).map(x => [x[1], v.age[x[0]]]), Object.keys(v.age).reduce((s, k) => s + v.age[k], 0)),
+      sousTitre('Distribution des cas selon l’âge'), d.tranches
+        ? tab(['Tranche d’âge', 'Cas', '%', 'Population (' + d.popNom + ')', 'Taux d’attaque pour 100 000'], agesDe(d).filter(x => x[0] !== 'inc' || v.age.inc).map(x => { const t = d.tranches.find(t => t.l === x[0]), p = t ? t.pop : 0; return [x[1], v.age[x[0]], pct(v.age[x[0]], Object.values(v.age).reduce((s, n) => s + n, 0)), p || '—', p ? String(Math.round(v.age[x[0]] * 1e6 / p) / 10).replace('.', ',') : '—']; }))
+        : pctTab('Tranche d’âge', AGES.filter(x => x[0] !== 'inc' || v.age.inc).map(x => [x[1], v.age[x[0]]]), Object.keys(v.age).reduce((s, k) => s + v.age[k], 0)),
       sousTitre('Distribution des cas en fonction des signes'), tab(['Signe / symptôme', 'Cas', '% des cas'], v.signes.map(s => [s.signe, s.nb, pct(s.nb, nbCas)])),
       T('constats') ? h('div', sousTitre('Constats de l’investigation'), texte(T('constats'))) : null,
       petit || d.descriptionCas ? h('div', sousTitre('Description des cas', '(1 à 3 cas)'), texte(d.descriptionCas)) : null,
@@ -180,5 +185,5 @@ const InvCanevas = (function () {
     return h('div.inv-doc', couverture, corps, annexes);
   }
 
-  return { stats, valeurs, document_, intervalle, jours, IND, AGES, num, nomMois };
+  return { stats, valeurs, document_, intervalle, jours, IND, AGES, agesDe, num, nomMois };
 })();

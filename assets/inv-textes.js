@@ -80,7 +80,7 @@ const InvTexte = (function () {
   const toutesMesures = m => { const x = mesuresListe(m); return x.specifiques.concat(x.generales); };
 
   // ---- Contexte de génération
-  function contexte(e, d, fiches) { const a = InvCanevas.stats(fiches), v = InvCanevas.valeurs(d, a); return { e, d, fiches: fiches || [], a, v, f: famille(e.Maladie) }; }
+  function contexte(e, d, fiches) { const a = InvCanevas.stats(fiches, d), v = InvCanevas.valeurs(d, a); return { e, d, fiches: fiches || [], a, v, f: famille(e.Maladie) }; }
   const nonExclus = C => C.fiches.filter(x => x.Statut !== 'Exclu');
   const ref = f => String((f.Data && f.Data.DateDebut) || f.DateNotification || '').slice(0, 10);
   function resume(C) {
@@ -140,7 +140,7 @@ const InvTexte = (function () {
       const loc = v.localites.filter(x => Number(x.population) > 0);
       if (loc.length) { const tc = loc.reduce((s, x) => s + (Number(x.cas) || 0), 0), tp = loc.reduce((s, x) => s + Number(x.population), 0); p.push('Le taux d’attaque global est de ' + pct(tc, tp) + '.'); }
       const prof = [], sx = v.sexe.M + v.sexe.F; if (sx) prof.push(v.sexe.M >= v.sexe.F ? 'le sexe masculin (' + pct(v.sexe.M, sx) + ')' : 'le sexe féminin (' + pct(v.sexe.F, sx) + ')');
-      const ages = InvCanevas.AGES.filter(x => x[0] !== 'inc'), top = ages.slice().sort((x, y) => v.age[y[0]] - v.age[x[0]])[0], ta = ages.reduce((s, x) => s + v.age[x[0]], 0);
+      const ages = InvCanevas.agesDe(C.d).filter(x => x[0] !== 'inc'), top = ages.slice().sort((x, y) => v.age[y[0]] - v.age[x[0]])[0], ta = ages.reduce((s, x) => s + v.age[x[0]], 0);
       if (ta && v.age[top[0]]) prof.push('la tranche d’âge « ' + top[1].toLowerCase() + ' » (' + pct(v.age[top[0]], ta) + ')');
       if (prof.length) p.push('Les cas touchent surtout ' + liste(prof) + '.');
       const tv = v.vaccin.vaccine + v.vaccin.non; if (tv && v.vaccin.non) p.push(pct(v.vaccin.non, tv) + ' des cas dont le statut vaccinal est connu n’étaient pas vaccinés.');
