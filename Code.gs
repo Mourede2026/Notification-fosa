@@ -407,13 +407,14 @@ function dateDepuisStr_(s) {
   return (d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]) ? d : null;
 }
 function strDepuisDate_(d) { return d.toISOString().slice(0, 10); }
-// 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : lundi ISO)
+// 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : 52 semaines après le précédent)
 let REGL_SEM = null;
 function reglSemaines_() { return REGL_SEM || (REGL_SEM = JSON.parse(PropertiesService.getScriptProperties().getProperty('SEMAINES') || '{}')); }
 function debutAnnee_(a) {
   if (reglSemaines_()[a]) return dateDepuisStr_(reglSemaines_()[a]).getTime();
-  const j = new Date(Date.UTC(a, 0, 4));
-  return j.getTime() - ((j.getUTCDay() + 6) % 7) * 86400000;
+  // Toujours 52 semaines, jamais 53. Repère : S1 2027 = 28/12/2026, ou la dernière date fixée ensuite par l'administrateur
+  const fixe = Object.keys(reglSemaines_()).map(Number).filter(x => x < a && reglSemaines_()[x]).sort((x, y) => y - x)[0];
+  return (fixe ? dateDepuisStr_(reglSemaines_()[fixe]).getTime() : Date.UTC(2026, 11, 28)) + (a - (fixe || 2027)) * 364 * 86400000;
 }
 function semaineEpi_(s) {
   const d = dateDepuisStr_(s);
@@ -430,7 +431,7 @@ function bornesSemaine_(annee, semaine) {
 function setSemaines_(a, p) {
   if (a.raw.Role !== 'ADMIN') fail_('Réservé à l’administrateur.');
   const an = Number(p.annee), d = dateDepuisStr_(String(p.debut || ''));
-  if (!an || !d || Math.abs(d.getTime() - Date.UTC(an, 0, 1)) > 10 * 86400000) fail_('La semaine 1 doit commencer à 10 jours au plus du 1er janvier.');
+  if (!an || !d || Math.abs(d.getTime() - Date.UTC(an, 0, 1)) > 40 * 86400000) fail_('La semaine 1 doit commencer à 40 jours au plus du 1er janvier.');
   REGL_SEM = null;
   const r = reglSemaines_();
   r[an] = p.debut;

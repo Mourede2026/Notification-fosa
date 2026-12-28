@@ -143,11 +143,13 @@ const U = (function () {
   function dateCourte(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] : ''; }
   function dateLongue(s) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? (+m[3]) + ' ' + MOIS[+m[2] - 1] + ' ' + m[1] : ''; }
 
-  // 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : lundi ISO) — identique au backend
+  // 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : 52 semaines après le précédent) — identique au backend
   function debutAnnee(a) {
     let regl = {}; try { regl = JSON.parse(localStorage.getItem('notif-semaines')) || {}; } catch (e) {}
     if (regl[a]) return Date.parse(regl[a]);
-    const j = new Date(Date.UTC(a, 0, 4)); return j.getTime() - ((j.getUTCDay() + 6) % 7) * 864e5;
+    // Toujours 52 semaines, jamais 53 (même règle que le serveur)
+    const fixe = Object.keys(regl).map(Number).filter(x => x < a && regl[x]).sort((x, y) => y - x)[0];
+    return (fixe ? Date.parse(regl[fixe]) : Date.UTC(2026, 11, 28)) + (a - (fixe || 2027)) * 364 * 864e5;
   }
   function semaineEpi(s) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;

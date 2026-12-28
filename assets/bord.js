@@ -883,10 +883,27 @@ const Bord = (function () {
       select.value = choisi; montrer();
       corps.append(h('div.barre', select, h('button.btn.sec.petit', { onclick: () => sortir([dessin(series[choisi])], 'Courbe_' + series[choisi].maladie + '_' + etat.annee) }, 'Imprimer cette courbe'), h('button.btn.sec.petit', { onclick: () => sortir(series.map(dessin), 'Courbes_' + etat.annee) }, 'Imprimer toutes (une par page)')), h('div', cartes));
     }
-    const debutSem = h('input', { type: 'date' }), anSem = h('select', { onchange: () => { debutSem.value = U.bornes(+anSem.value, 1).debut; } }, [-1, 0, 1].map(i => h('option', { value: etat.annee + i }, String(etat.annee + i))));
-    anSem.value = etat.annee; debutSem.value = U.bornes(etat.annee, 1).debut;
-    const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Définir les semaines épidémiologiques'), h('p', 'Date de début de la semaine 1. Chaque année compte 52 semaines ; la semaine 52 se termine la veille de la semaine 1 suivante.'),
-      h('div.barre', anSem, debutSem, h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('setSemaines', { annee: +anSem.value, debut: debutSem.value }); U.toast('Semaines enregistrées'); charger(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')));
+    // Calendrier épidémiologique : l'administrateur fixe la date de début de chaque année
+    const corpsSem = h('div'), calendrier = h('div');
+    const jour = t => t.split('-').reverse().join('/');
+    const voir = a => {
+      calendrier.innerHTML = '';
+      calendrier.append(h('h3', 'Calendrier ' + a), h('div.defil', h('table.liste', h('tbody', Array.from({ length: 52 }, (x, i) => { const w = U.bornes(a, i + 1); return h('tr', h('td', h('b', 'S' + (i + 1))), h('td', 'du ' + jour(w.debut) + ' au ' + jour(w.fin))); })))));
+    };
+    function dessinerSemaines() {
+      const an = +U.today().slice(0, 4), dernier = Math.max(2029, an + 3);
+      corpsSem.innerHTML = '';
+      corpsSem.append(...Array.from({ length: dernier - 2025 }, (x, i) => {
+        const a = 2026 + i, debut = U.bornes(a, 1).debut, champ = h('input', { type: 'date', value: debut, 'aria-label': 'Début de la semaine 1 de ' + a });
+        const nb = Math.round((Date.parse(U.bornes(a + 1, 1).debut) - Date.parse(debut)) / 6048e5 * 10) / 10;
+        return h('div', h('div.barre', h('b', String(a)), champ,
+          h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('setSemaines', { annee: a, debut: champ.value }); U.toast('Calendrier ' + a + ' enregistré.'); dessinerSemaines(); voir(a); charger(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer'),
+          h('button.btn.sec.petit', { type: 'button', onclick: () => voir(a) }, 'Voir le calendrier')),
+          nb === 52 ? null : h('div.alerte', 'Entre le début de ' + a + ' et celui de ' + (a + 1) + ', il y a ' + String(nb).replace('.', ',') + ' semaines au lieu de 52. Vérifiez les deux dates.'));
+      }));
+    }
+    if (r0 === 'ADMIN') dessinerSemaines();
+    const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Calendrier épidémiologique'), h('p', 'Pour chaque année, saisissez la date de début de la semaine 1 puis enregistrez. Une année non saisie commence 52 semaines après la précédente.'), corpsSem, calendrier);
     zone.append(h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), reglageSem, corps);
     await charger();
   }

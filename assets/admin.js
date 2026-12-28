@@ -198,16 +198,26 @@ const Admin = (function () {
           numeros.push(n + 1);
         });
         if (!rows.length && !erreurs.length) throw new Error('Le fichier ne contient aucune formation sanitaire.');
-        const r = rows.length ? await U.appel('importFS', { rows }) : { ajoutes: 0, ignores: 0 };
-        (r.erreurs || []).forEach(m => erreurs.push(m.replace(/^Ligne (\d+)/, (x, n) => 'Ligne ' + numeros[n - 1])));
-        await formationsSanitaires(zone);
-        U.modale('Résultat de l’import', h('div', h('p', r.ajoutes + ' formation(s) sanitaire(s) ajoutée(s), ' + r.ignores + ' déjà enregistrée(s).'),
-          erreurs.length ? h('div.alerte', h('b', erreurs.length + ' ligne(s) à corriger puis réimporter :'), h('ul', erreurs.map(m => h('li', m)))) : null),
-          fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]);
+        // Aperçu par commune : rien n'est enregistré avant « Ajouter »
+        const h = U.h, aCorriger = liste => liste.length ? h('div.alerte', h('b', liste.length + ' ligne(s) à corriger puis réimporter :'), h('ul', liste.map(m => h('li', m)))) : null;
+        const ajouter = async (fermer, bouton) => {
+          bouton.disabled = true;
+          try {
+            const r = await U.appel('importFS', { rows });
+            const refus = (r.erreurs || []).map(m => m.replace(/^Ligne (\d+)/, (x, n) => 'Ligne ' + numeros[n - 1]));
+            fermer(); await formationsSanitaires(zone);
+            U.modale('Résultat de l’ajout', h('div', h('p', r.ajoutes + ' formation(s) sanitaire(s) ajoutée(s), ' + r.ignores + ' déjà enregistrée(s).'), aCorriger(refus)),
+              f => [h('button.btn', { onclick: f }, 'Fermer')]);
+          } catch (e) { bouton.disabled = false; U.toast(e.message, true); }
+        };
+        U.modale(rows.length + ' formation(s) sanitaire(s) dans le fichier', h('div',
+          [...new Set(rows.map(x => x.commune))].sort().map(c => h('div', h('h3', c), h('ul', rows.filter(x => x.commune === c).map(x => h('li', h('b', x.nom), ' (' + x.arrondissement + ', ' + x.type + ')'))))),
+          aCorriger(erreurs)),
+          fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), rows.length ? h('button.btn', { onclick: ev => ajouter(fermer, ev.currentTarget) }, 'Ajouter') : null]);
       } catch (e) { U.toast(e.message, true); }
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', estZone() ? 'Paramétrez les centres de santé de chaque commune.' : 'Consultation. Le paramétrage est fait par chaque zone sanitaire.')), estZone() ? h('div.barre', h('button.btn.sec', { onclick: canevas }, 'Télécharger le canevas'), h('label.btn.sec', 'Importer le fichier rempli', h('input', { type: 'file', accept: '.xlsx', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importer(f); } })), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter')) : null),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', estZone() ? 'Paramétrez les centres de santé de chaque commune.' : 'Consultation. Le paramétrage est fait par chaque zone sanitaire.')), estZone() ? h('div.barre', h('button.btn.sec', { onclick: canevas }, 'Télécharger le canevas'), h('label.btn.sec', 'Importer le fichier rempli', h('input', { type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importer(f); } })), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter')) : null),
       h('div.barre', { style: 'margin-bottom:12px' }, filtres(fsListe, etat, dessiner), h('input', { type: 'search', placeholder: 'Rechercher un nom…', style: 'max-width:220px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();
   }
