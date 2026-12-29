@@ -361,3 +361,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - **v199** : S1 2027 commence le lundi 4 janvier 2027 ; page « Mon équipe » pour la zone. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
 
 - **v200** : années à 52 ou 53 semaines (calendrier ISO) dans les rapports, filtres et courbes. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v201** : changement de responsable d'un centre avec l'accord du titulaire. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v202** : demandes d'admission et de changement de responsable en fenêtre bloquante sur toutes les pages. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**

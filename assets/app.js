@@ -101,7 +101,13 @@
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
       if (!f.fonction) { dire('Choisissez votre fonction.'); btn.disabled = false; return; }
-      try { const r = await U.appel('inscription', f); U.toast((r.envoye ? 'Inscription enregistrée. Après validation, votre mot de passe provisoire arrivera par e-mail. ' : 'Inscription enregistrée, mais l’e-mail n’a pas pu partir : vérifiez votre adresse avec votre responsable. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
+      try { let r = await U.appel('inscription', f);
+        if (r.posteOccupe) {
+          if (!await U.confirmer(r.posteOccupe + ' est déjà responsable de votre centre. Voulez-vous lui demander de passer agent, pour que vous soyez responsable ? Rien ne change sans son accord.', 'Oui, lui demander')) { btn.disabled = false; return; }
+          r = await U.appel('inscription', Object.assign({}, f, { demanderRemplacement: true }));
+        }
+        if (r.demande) { U.toast('Demande envoyée à ' + r.demande + '. Vous recevrez votre mot de passe par e-mail s’il accepte.'); retour(); return; }
+        U.toast((r.envoye ? 'Inscription enregistrée. Après validation, votre mot de passe provisoire arrivera par e-mail. ' : 'Inscription enregistrée, mais l’e-mail n’a pas pu partir : vérifiez votre adresse avec votre responsable. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
@@ -446,6 +452,40 @@
   }
 
   // ---------------------------------------------------------------- Accueil agent
+  // Demandes à valider (remplacement du responsable, admissions) : fenêtre bloquante sur toutes les pages
+  let verifEnCours = false;
+  async function verifierDemandes() {
+    if (verifEnCours || !session || session.user.Role === 'ECRAN' || aCompleter() || !navigator.onLine || document.getElementById('blocage')) return;
+    verifEnCours = true;
+    let r; try { r = await U.appel('remplacement', {}); } catch (e) { return; } finally { verifEnCours = false; }
+    if (!session || document.getElementById('blocage')) return;
+    const h = U.h, d = r.demande, u = (r.admissions || [])[0];
+    if (!d && !u) return;
+    const fermer = () => { voile.remove(); racine.inert = false; };
+    const repondre = async (oui, bouton) => {
+      bouton.parentNode.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        const x = d ? await U.appel('repondreRemplacement', { id: d.id, accepter: oui }) : await U.appel('setUserActif', { id: u.id, actif: oui });
+        fermer();
+        if (d && oui) { const m = await U.appel('me', {}); U.Session.set(session.token, m.user, m.fs); location.hash = '#/accueil'; location.reload(); return; }
+        U.toast(oui ? 'Compte accepté.' : 'Demande refusée.');
+        if (oui && x.mdp && !x.envoye) U.modale('Accès à transmettre', h('p', 'L’e-mail n’est pas parti. Identifiant : ' + x.identifiant + ' ; mot de passe provisoire : ' + x.mdp), f => [h('button.btn', { onclick: f }, 'Fermer')]);
+        else verifierDemandes();
+      } catch (e) { fermer(); U.toast(e.message, true); }
+    };
+    const texte = d
+      ? [h('h2', 'Demande de changement de responsable'), h('p', h('b', d.nom + ' (' + d.tel + ')'), ' demande à vous admettre comme agent et non plus comme responsable. Si vous acceptez, cette personne devient le responsable du centre.')]
+      : [h('h2', 'Demande d’admission' + (r.admissions.length > 1 ? ' (1 sur ' + r.admissions.length + ')' : '')), h('p', h('b', u.nom), ' (' + u.tel + ')'), h('p', u.fonction + (u.lieu ? ' · ' + u.lieu : '')), h('p.muet', u.qualification)];
+    const voile = h('div', { id: 'blocage', role: 'alertdialog', 'aria-modal': 'true', style: 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto' },
+      h('div.carte', { style: 'max-width:440px;width:100%;margin:auto' }, ...texte,
+        h('div.barre', h('button.btn', { type: 'button', onclick: e => repondre(true, e.currentTarget) }, 'Accepter'), h('button.btn.sec', { type: 'button', onclick: e => repondre(false, e.currentTarget) }, 'Refuser'))));
+    racine.inert = true;
+    document.body.appendChild(voile);
+  }
+  setInterval(() => { if (!document.hidden) verifierDemandes(); }, 30000);
+  window.addEventListener('hashchange', () => verifierDemandes());
+  setTimeout(verifierDemandes, 2500);
+
   async function accueil(zone) {
     const cur = U.semaineEpi(U.today()), b = U.bornes(cur.annee, cur.semaine);
     let lf, lr;

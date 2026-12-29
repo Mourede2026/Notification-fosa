@@ -27,7 +27,7 @@ const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '010000000
 const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', RAPPORTS_ZONES: 'RapportsZones', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses' };
 const COLS = {
   RapportsZones: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'ValidePar', 'ValideParId', 'DateValidation'],
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse', 'Remplace'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
@@ -97,7 +97,7 @@ const ACTIONS_ADMIN = {
 
 // Pendant une simple lecture, chaque feuille n'est lue qu'une fois
 let MEMO = null;
-const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents', 'rapportConsolide', 'equipeZone'];
+const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents', 'rapportConsolide', 'equipeZone', 'remplacement'];
 function route_(action, payload, token) {
   MEMO = null;
   migrer_();
@@ -132,6 +132,8 @@ function route_(action, payload, token) {
   }
   // Ancien compte sans e-mail : la personne l'associe sans changer de mot de passe (ouvert à tous les types de compte)
   if (action === 'associerEmail') return associerEmail_(actor, payload || {});
+  if (action === 'remplacement') return remplacement_(actor);
+  if (action === 'repondreRemplacement') return repondreRemplacement_(actor, payload || {});
   if (action === 'analyse') return analyse_(actor, payload || {});
   if (action === 'exportBase') return exportBase_(actor, payload || {});
   if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
@@ -283,14 +285,14 @@ function recaler2027_() {
 function migrer_() {
   recaler2027_();
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v15')) return;
+  if (cache.get('migre_v16')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
     if (!sh) return;
     entetes_(sh, COLS[nom]);
   });
-  cache.put('migre_v15', '1', 21600);
+  cache.put('migre_v16', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -1227,7 +1229,7 @@ function posteDe_(u) {
 const libre_ = u => !String(u.Email || '').trim() && String(u.Provisoire) === 'Oui';
 // Renvoie la ligne libre à réutiliser pour ce poste ; refuse si le poste a déjà son titulaire
 function lignePoste_(tous, neuf) {
-  const memes = tous.filter(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non' && posteDe_(u) === posteDe_(neuf));
+  const memes = tous.filter(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non' && !u.Remplace && posteDe_(u) === posteDe_(neuf));
   const libre = memes.find(libre_);
   if (memes.length && !libre) fail_('Ce poste a déjà un compte. Connectez-vous avec ce compte (ou « Mot de passe oublié »). En cas de changement de titulaire, l\u2019ancien compte doit d\u2019abord être désactivé.');
   return libre || null;
@@ -1276,6 +1278,17 @@ function inscription_(p) {
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     const neuf = (Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
       Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Specialite: txt_(p.specialite, 80), Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
+    // Centre qui a déjà son responsable : le nouveau peut lui demander de passer agent
+    const titulaire = portee === 'CENTRE' ? titulairePoste_(tous, neuf) : null;
+    if (titulaire) {
+      const nomT = (titulaire.Prenom + ' ' + titulaire.Nom).trim();
+      if (!p.demanderRemplacement) return { ok: true, posteOccupe: nomT };
+      if (tous.some(u => u.Remplace === titulaire.ID && String(u.Actif) === 'Attente')) fail_('Une demande est déjà en attente auprès de ' + nomT + '.');
+      if (tous.some(u => normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
+      ecrireLigne_(SH.USERS, Object.assign(neuf, { Remplace: titulaire.ID }));
+      courriel_(titulaire.Email, 'demande de changement de responsable', ['Bonjour ' + nomT + ',', '', prenom + ' ' + nom + ' demande à être responsable de votre centre et à vous admettre comme agent, et non plus comme responsable.', 'Connectez-vous à la plateforme pour accepter ou refuser.']);
+      return { ok: true, demande: nomT };
+    }
     const cible = portee ? lignePoste_(tous, neuf) : labo ? tous.find(u => u.ServiceId === neuf.ServiceId && u.Nom === 'Laboratoire' && libre_(u) && String(u.Actif) !== 'Non') : null;
     if (tous.some(u => (!cible || u.ID !== cible.ID) && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone a déjà un compte.');
     // Poste déjà créé d'office : la même ligne du Sheet reçoit les informations de la personne
@@ -1286,6 +1299,7 @@ function inscription_(p) {
     if (centre && !centre.Cachet) ecrireLigne_(SH.FS, Object.assign({}, centre, { Cachet: cachet }), centre._row);
     return { ok: true };
   });
+  if (resultat.posteOccupe) return resultat;
   // Accusé de réception : le mot de passe provisoire n'est créé et envoyé qu'à la validation
   resultat.envoye = courriel_(email, 'inscription reçue', ['Bonjour ' + prenom + ' ' + nom + ',', '', 'Votre inscription est enregistrée avec le numéro ' + tel + '.',
     'Après validation par votre responsable, vous recevrez à cette adresse votre mot de passe provisoire.']);
@@ -1359,6 +1373,50 @@ function saveUser_(a, p) {
   });
 }
 
+// Changement de responsable d'un centre
+function titulairePoste_(tous, neuf) {
+  return tous.find(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non' && !u.Remplace && !libre_(u) && posteDe_(u) === posteDe_(neuf)) || null;
+}
+function retrograder_(id) {
+  const t = lire_(SH.USERS).find(x => x.ID === id);
+  if (t) ecrireLigne_(SH.USERS, Object.assign(t, { Role: 'ACTEUR', Portee: '', ServiceId: '' }), t._row);
+}
+const demandeur_ = a => lire_(SH.USERS).find(u => u.Remplace === a.raw.ID && String(u.Actif) === 'Attente');
+function remplacement_(a) {
+  const d = a.role === 'FOCAL' && !a.raw.Portee ? demandeur_(a) : null;
+  const sv = {}, fsNom = {}; lire_(SH.SERVICES).forEach(x => { sv[x.ID] = x.Nom; }); lire_(SH.FS).forEach(x => { fsNom[x.ID] = x.Nom; });
+  // Admissions : seulement celles que ce compte doit lui-même autoriser (le niveau juste au-dessus)
+  const direct = u => {
+    if (roleDe_(u) === 'ACTEUR') return a.role === 'FOCAL' && !a.raw.Portee && u.FSId === a.raw.FSId;
+    if (u.Portee === 'DEPARTEMENT') return a.raw.Role === 'ADMIN';
+    if (u.Portee === 'ZONE') return a.raw.Portee === 'DEPARTEMENT' && peutGererUser_(a, u);
+    return !u.Portee && estZone_(a) && peutGererUser_(a, u);
+  };
+  const admissions = a.role === 'ACTEUR' ? [] : lire_(SH.USERS).filter(u => String(u.Actif) === 'Attente' && !u.Remplace && direct(u))
+    .map(u => ({ id: u.ID, nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone), qualification: u.Qualification,
+      fonction: roleDe_(u) === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Responsable' : 'Agent') : u.Portee === 'DEPARTEMENT' ? 'Compte département' : u.Portee === 'ZONE' ? 'Compte zone sanitaire' : 'Point focal du centre',
+      lieu: [fsNom[u.FSId], sv[u.ServiceId]].filter(Boolean).join(', ') }));
+  return { ok: true, demande: d ? { id: d.ID, nom: (d.Prenom + ' ' + d.Nom).trim(), tel: String(d.Telephone) } : null, admissions: admissions };
+}
+function repondreRemplacement_(a, p) {
+  return avecVerrou_(() => {
+    const d = demandeur_(a);
+    if (a.role !== 'FOCAL' || a.raw.Portee || !d || d.ID !== p.id) fail_('Cette demande n\u2019est plus en attente.');
+    if (!p.accepter) {
+      feuille_(SH.USERS).deleteRow(d._row);
+      courriel_(d.Email, 'demande refusée', ['Bonjour ' + d.Prenom + ' ' + d.Nom + ',', '', 'Le responsable actuel du centre a refusé votre demande. Voyez avec lui ou avec votre zone sanitaire.']);
+      return { ok: true };
+    }
+    let mdp = String(d.MotDePasse || '');
+    if (!d.Hash && !mdp) { mdp = mdpProvisoire_(); Object.assign(d, champsProvisoires_(mdp)); }
+    Object.assign(d, { Actif: 'Oui', Remplace: '' });
+    ecrireLigne_(SH.USERS, d, d._row);
+    retrograder_(a.raw.ID);
+    envoyerAdmission_(d, mdp);
+    return { ok: true };
+  });
+}
+
 function setUserActif_(a, p) {
   return avecVerrou_(() => {
     const u = lire_(SH.USERS).find(x => x.ID === p.id);
@@ -1369,6 +1427,8 @@ function setUserActif_(a, p) {
     let mdp = p.actif && !u.Hash && !u.MotDePasse ? mdpProvisoire_() : '';
     if (mdp) Object.assign(u, champsProvisoires_(mdp));
     else if (p.actif && enAttente && u.Provisoire === 'Oui') mdp = String(u.MotDePasse || '');
+    const remplace = p.actif && enAttente && u.Remplace;   // validation par la hiérarchie (responsable absent)
+    if (remplace) { retrograder_(u.Remplace); u.Remplace = ''; }
     ecrireLigne_(SH.USERS, u, u._row);
     return mdp ? { ok: true, identifiant: u.Telephone, mdp: mdp, envoye: (enAttente ? envoyerAdmission_ : envoyerAcces_)(u, mdp) } : { ok: true };
   });
