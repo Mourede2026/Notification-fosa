@@ -140,6 +140,7 @@ function route_(action, payload, token) {
   if (action === 'repondreRemplacement') return repondreRemplacement_(actor, payload || {});
   if (action === 'analyse') return analyse_(actor, payload || {});
   if (action === 'exportBase') return exportBase_(actor, payload || {});
+  if (/^spot/.test(action)) return spot_(actor, action, payload || {});
   if (/^(audit(Liste|Save|Fichier)|ref(Liste|Ajouter|Fichier))$/.test(action)) return audits_(actor, action, payload || {});
   // SPSMEH : consultation des seules fiches de décès maternels et néonatals de son département
   if (actor.role === 'SPSMEH') {
@@ -729,9 +730,9 @@ function courriel_(email, sujet, lignes, pieces) {
 }
 const mdpProvisoire_ = () => 'Nc-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
 function champsProvisoires_(mdp) { const sel = Utilities.getUuid(); return { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', ConnecteLe: '', Secours: '', SecoursFin: '' }; }
-const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Changez-le dès votre première connexion, dans « Mon compte » : sans cela votre compte n\u2019est pas sécurisé.']);
+const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Vous pouvez vous connecter directement avec ce mot de passe. Changez ensuite ce mot de passe et ajoutez votre signature (et le cachet du service si vous en êtes responsable) : sans cela votre compte n\u2019est pas sécurisé.']);
 const envoyerAdmission_ = (u, mdp) => courriel_(u.Email, 'votre compte est accepté', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Votre inscription est validée : vous êtes admis sur la plateforme.', '',
-  'Numéro de téléphone : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Connectez-vous avec ces deux informations, puis choisissez votre mot de passe dans « Mon compte ».']);
+  'Numéro de téléphone : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Connectez-vous avec ces deux informations, puis, dans « Mon compte », changez votre mot de passe et ajoutez votre signature (et le cachet du service si vous en êtes responsable).']);
 const confirmerChangement_ = u => courriel_(u.Email, 'mot de passe modifié', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Le mot de passe du compte ' + u.Telephone + ' vient d\u2019être modifié.', 'Si ce n\u2019est pas vous, prévenez votre responsable.']);
 
 // Première connexion : nouveau mot de passe, e-mail, signature et cachet
@@ -3446,5 +3447,89 @@ function effacerDonneesDeTest() {
         sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
       });
     });
+  });
+}
+
+// ===== SPOTREP : notificateur, commune/chef de service, laboratoire, zone ; département après validation =====
+function spot_(a, action, p) {
+  if (a.role === 'ECRAN' || a.role === 'SPSMEH') fail_('Accès non autorisé.');
+  const portee = a.role === 'FOCAL' ? String(a.raw.Portee || '') : '';
+  const coord = ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(portee) !== -1;
+  if (coord) a.terr = perimetre_(a.raw);
+  const labo = a.role === 'ACTEUR' && /labo/i.test(String((lire_(SH.SERVICES).find(s => s.ID === a.raw.ServiceId) || {}).Nom || ''));
+  const types = ['fhv', 'mpox', 'rage', 'tetanos_neonatal'];
+  const fiches = lire_(SH.FICHES).filter(f => types.indexOf(f.Type) !== -1 && (labo ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) : filtrerFS_(a, {}, f)));
+  return avecVerrou_(function () {
+    const ss = classeur_();
+    const sh = ss.getSheetByName('SpotReps') || ss.insertSheet('SpotReps');
+    if (!sh.getLastRow()) sh.appendRow(['ID', 'Etat']);
+    const lignes = sh.getDataRange().getValues();
+    const etat = id => { const l = lignes.find(x => x[0] === id); return l ? JSON.parse(l[1]) : { v: {}, visa: '', valide: null }; };
+    if (action === 'spotRegistre') {
+      if (portee !== 'ZONE' && portee !== 'DEPARTEMENT') fail_('Registre réservé à la zone et au département.');
+      const z = fsParId_(a.raw.FSId);
+      const ici = (dep, zs) => cleDep_(dep) === cleDep_(z.Departement) && (portee === 'DEPARTEMENT' || cleZone_(dep, zs) === cleZone_(z.Departement, z.ZoneSanitaire));
+      const reg = [];
+      lignes.slice(1).forEach(l => (JSON.parse(l[1]).envois || []).forEach(x => {
+        if (ici(x.dep, x.zs)) reg.push({ le: x.le, type: 'SPOTREP', fichier: x.titre, zone: x.zs, par: x.par, lien: '#/spotrep/' + l[0] });
+      }));
+      lire_(SH.INVESTIGATIONS).filter(r => r.DateTransmission && ici(r.Departement, r.ZoneSanitaire)).forEach(r => reg.push({
+        le: r.DateTransmission, type: 'Rapport d’investigation', fichier: r.Titre, zone: r.ZoneSanitaire, par: r.TransmisPar, lien: '#/investigation/' + r.ID }));
+      return { ok: true, registre: reg.sort((x, y) => String(y.le).localeCompare(String(x.le))) };
+    }
+    if (action === 'spotListe') return { ok: true, liste: fiches.filter(f => portee !== 'DEPARTEMENT' || etat(f.ID).valide).map(f => {
+      const e = etat(f.ID);
+      return { id: f.ID, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: (fsParId_(f.FSId) || {}).Nom || '',
+        statut: (e.corr ? 'Corrections demandées' : e.valide ? (e.modifie ? 'Modifié, à revalider' : 'Validé') : e.visa ? 'À valider par la zone' : 'En cours') + (e.maj && portee !== 'DEPARTEMENT' ? ' · ' + e.maj : '') };
+    }) };
+    const f = fiches.find(x => x.ID === p.id);
+    if (!f) fail_('Fiche non accessible.');
+    const e = etat(f.ID), centre = fsParId_(f.FSId) || {};
+    const hopital = /h[oô]pital|CHD|CHU|HZ/i.test(String(centre.Type || ''));
+    const roles = [];
+    if (labo) roles.push('L');
+    else if (portee === 'ZONE') roles.push('Z');
+    else if (portee === 'COMMUNE') roles.push('C');
+    else if (portee !== 'DEPARTEMENT') { roles.push('N'); if (hopital && !estAgent_(a)) roles.push('C'); }
+    const visa = roles.indexOf('C') !== -1;
+    if (action === 'spotSave') {
+      let change = false;
+      Object.keys(p.v || {}).forEach(k => {
+        // la clé commence par les rôles autorisés, ex. « Z_riposte » ou « NC_clinique »
+        const droit = k.split('_')[0];
+        // en périphérie, la commune peut corriger la saisie du centre
+        if (roles.indexOf('Z') === -1 && !roles.some(r => droit.indexOf(r) !== -1 || (r === 'C' && !hopital && droit === 'N'))) return;
+        const val = String(p.v[k]).slice(0, 4000);
+        if ((e.v[k] || '') !== val) { e.v[k] = val; change = true; }
+      });
+      if (change) { e.modifie = !!e.valide; if (!visa && portee !== 'ZONE' && !labo) e.visa = ''; }
+      const nom = a.raw.Prenom + ' ' + a.raw.Nom;
+      if (change) { e.maj = nom + ', ' + maintenant_(); if (portee !== 'ZONE') e.corr = false; }
+      const texte = String(p.commentaire || '').trim().slice(0, 1000);
+      if (p.corriger && (portee !== 'ZONE' || !texte)) fail_('La zone doit écrire la correction demandée.');
+      if (texte) e.com = (e.com || []).concat({ par: nom, le: maintenant_(), texte: texte }).slice(-30);
+      if (p.corriger) { e.corr = true; e.visa = ''; }
+      if (p.viser) { if (!visa) fail_('Visa réservé à la commune ou au chef de service.'); e.visa = nom; e.visaId = a.raw.ID; }
+      if (p.valider) {
+        if (portee !== 'ZONE') fail_('Seule la zone sanitaire valide.');
+        if (!e.visa) fail_('Le visa de la commune ou du chef de service manque.');
+        const vide = (p.requis || []).filter(k => !e.v[k]);
+        if (vide.length) fail_(vide.length + ' rubrique(s) vide(s) : saisir « Inconnu » ou « Non applicable ».');
+        e.valide = { id: a.raw.ID, visaId: e.visaId, par: nom, le: new Date().toISOString().slice(0, 10), visa: e.visa, v: Object.assign({}, e.v) };
+        e.modifie = false; e.corr = false;
+        e.envois = (e.envois || []).concat({ le: maintenant_(), par: nom, dep: centre.Departement, zs: centre.ZoneSanitaire,
+          titre: 'SpotRep ' + f.Type + ' – ' + (f.Patient || f.ID) + ' (version ' + ((e.envois || []).length + 1) + ')' });
+      }
+      const n = lignes.findIndex(x => x[0] === f.ID);
+      if (n < 0) sh.appendRow([f.ID, JSON.stringify(e)]); else sh.getRange(n + 1, 2).setValue(JSON.stringify(e));
+    }
+    const dep = portee === 'DEPARTEMENT';
+    if (dep && !e.valide) fail_('Document pas encore validé par la zone.');
+    const comptes = lire_(SH.USERS);
+    const marque = id => { const u = comptes.find(x => x.ID === id); return u ? { s: u.Signature || '', c: estAgentSimple_(u) ? '' : u.Cachet || (fsParId_(u.FSId) || {}).Cachet || '' } : {}; };
+    const marques = { auteur: marque(f.CreeParId), visa: e.visa || dep ? marque(dep ? e.valide.visaId : e.visaId) : {}, valide: e.valide && !e.modifie || dep ? marque(e.valide.id) : {} };
+    return { ok: true, marques: marques, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: centre.Nom || '', notif: f.DateNotification,
+      auteur: f.CreePar, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
+      peutViser: visa, peutValider: portee === 'ZONE', com: dep ? [] : e.com || [] };
   });
 }

@@ -156,7 +156,7 @@
     const u = session.user, admin = u.Role === 'ADMIN', collectif = admin || u.Role === 'SPSMEH' || labo();
     const agent = u.Role === 'ACTEUR' && u.Portee !== 'RESP';
     const manque = [];
-    if (u.Provisoire === 'Oui') manque.push('Compte non sécurisé : changez le mot de passe provisoire, d’autres peuvent le voir.');
+    if (u.Provisoire === 'Oui') manque.push('Votre compte n’est pas sécurisé : des informations peuvent fuiter et vous en serez seul responsable. Changez votre mot de passe.');
     const pieces = [!collectif && !u.Signature ? 'signature' : '', !collectif && !agent && !(u.Cachet || (session.fs && session.fs.Cachet)) ? 'cachet' : ''].filter(Boolean);
     if (pieces.length) manque.push('Ajoutez votre ' + pieces.join(' et votre ') + ', sinon vos notifications risquent d’être rejetées.');
     if (u.Email === '') manque.push('Ajoutez votre e-mail pour récupérer un mot de passe oublié.');
@@ -204,6 +204,8 @@
   function structure() {
     if (session.user.Role === 'ECRAN') return;
     let nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/archives', 'Archives'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR.concat([['#/agents', 'Comptes des agents']]) : NAV_FOCAL;
+    if (session.user.Role !== 'SPSMEH' && session.user.Role !== 'ECRAN') nav = nav.concat([['#/spotrep', 'SPOTREP']]);
+    if (session.user.Role === 'FOCAL' && ['ZONE', 'DEPARTEMENT'].indexOf(session.user.Portee) !== -1) nav = nav.concat([['#/transmissions', 'Transmissions']]);
     if (!labo() && !collecteur()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/analyse', 'Analyse des données']); }
     if (droitTranches()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/tranches', 'Tranches d’âge']); }
     const contenu = h('main.contenu', { id: 'contenu' });
@@ -440,7 +442,7 @@
     const p = (location.hash || '').replace(/^#\/?/, '').split('/');
     const defaut = estAdmin() ? 'suivi' : 'accueil';
     let page = p[0] || defaut;
-    if (labo()) { if (['labo', 'compte', 'fiche', 'guide'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
+    if (labo()) { if (['labo', 'compte', 'fiche', 'guide', 'spotrep'].indexOf(page) === -1 || (page === 'fiche' && p[1] === 'new')) page = 'labo'; }
     else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo', 'guide'].indexOf(page) === -1) page = 'notifier';
     if (session.user.Role === 'AGENT' && (page === 'boucle' || page === 'lien')) page = 'accueil';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -462,6 +464,8 @@
       if (page === 'guide') { montrer(); guide(zone); return; }
       if (page === 'analyse' && !labo() && !collecteur()) { montrer(); Analyse.ecran(zone); return; }
       if (page === 'audits' && !collecteur()) { montrer(); await Audit.page(zone); return; }
+      if (page === 'transmissions') { montrer(); await Spot.registre(zone); return; }
+      if (page === 'spotrep' && !(session.user.Role === 'SPSMEH')) { montrer(); await Spot.page(zone, p[1]); return; }
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
