@@ -3345,3 +3345,14 @@ function saveAnalyses_(a, p) {
     return { ok: true };
   });
 }
+
+// Diagnostic, à exécuter depuis l'éditeur : dans quel classeur se trouvent les fiches (lecture seule)
+function ouSontLesFiches() {
+  const fichiers = [''].concat(Object.values(listeFichiers_()));
+  fichiers.forEach(id => {
+    const classeur = id ? ouvrir_(id) : classeur_();
+    const fiches = lireDans_(SH.FICHES, id);
+    Logger.log(classeur.getName() + ' : ' + fiches.length + ' fiche(s) - ' + classeur.getUrl());
+    fiches.slice(-3).forEach(f => Logger.log('    ' + f.DateSaisie + ' | ' + f.Type + ' | ' + f.FSNom + ' | ' + f.CreePar));
+  });
+}

@@ -251,8 +251,17 @@
       h('div.voile-lat', { onclick: fermer }),
       h('div.principal',
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
-        choixDivision(), Offline.bandeau(), contenu)));
+        bandeauLieu(), choixDivision(), Offline.bandeau(), contenu)));
     return contenu;
+  }
+
+  // En haut de page : zone sanitaire (sigle), structure, service, division, secteur
+  function bandeauLieu() {
+    const f = session.fs;
+    if (!f || estAdmin() || coord()) return null;
+    const zone = f.ZoneSigle || f.ZoneSanitaire;
+    const parties = [zone ? 'ZS ' + zone : '', f.Nom].concat(String(session.user.ServiceNom || '').split(' › '), f.Secteur ? 'Secteur ' + String(f.Secteur).toLowerCase() : '');
+    return h('div.alerte', { role: 'note' }, h('b', parties.filter(Boolean).join(', ')));
   }
 
   // Tranches d'âge des divisions (administrateur, point focal, chef de service)
