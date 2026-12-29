@@ -62,6 +62,12 @@ const Offline = (function () {
   async function obtenir(cid) { return (await mesFiches()).find(x => x.cid === cid) || null; }
   async function ajouter(item) { await mettre(item); changement(); }
   async function supprimer(cid) { await retirer(cid); changement(); }
+  async function oublier(ids) {
+    const l = (await tous()).filter(x => ids.indexOf(x.cid) !== -1);
+    for (const x of l) await retirer(x.cid);
+    if (l.length) changement();
+    return l.length;
+  }
   async function nombre() { return (await mesFiches()).length; }
 
   // ---------------------------------------------------------------- Synchronisation
@@ -125,5 +131,5 @@ const Offline = (function () {
     synchroniser(false);
   }
 
-  return { nouvelId, maintenant, enLigne, utilisateur, ajouter, obtenir, supprimer, mesFiches, nombre, synchroniser, bandeau, carteAttente, demarrer };
+  return { nouvelId, maintenant, enLigne, utilisateur, ajouter, obtenir, supprimer, oublier, mesFiches, nombre, synchroniser, bandeau, carteAttente, demarrer };
 })();

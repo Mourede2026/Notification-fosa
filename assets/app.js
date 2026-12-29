@@ -186,7 +186,7 @@
       catch (x) { dire(x.message); }
     } }, h('h1', 'Changez votre mot de passe'), h('div.alerte', { role: 'status' }, 'Vous devez changer votre mot de passe provisoire avant de continuer.'), msg,
       champ('Adresse e-mail *', saisie('email', 'email')), champ('Nouveau mot de passe * (6 caractères minimum)', saisie('nouveau', 'password')), champ('Confirmer le mot de passe *', saisie('confirmation', 'password')),
-      champ('Ma signature (photo ou dessin)', fichier(async x => signer(await signaturePhoto(x)))), padSignature(signer), apSig,
+      champ('Ma signature (photo sur papier blanc)', fichier(async x => signer(await signaturePhoto(x)))), apSig,
       agent ? null : champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), agent ? null : apCachet,
       h('button.btn.bloc', { type: 'submit' }, 'Enregistrer'),
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
@@ -252,7 +252,7 @@
       h('div.voile-lat', { onclick: fermer }),
       h('div.principal',
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
-        bandeauLieu(), choixDivision(), Offline.bandeau(), contenu)));
+        choixDivision(), Offline.bandeau(), contenu)));
     return contenu;
   }
 
@@ -287,15 +287,6 @@
         h('button.btn.sec', { type: 'button', onclick: () => { visibles().slice(0, 50).forEach(x => cocher(x, true)); dessiner(); } }, 'Cocher les 50 premières'), bouton),
       corps);
     await charger();
-  }
-
-  // En haut de page : zone sanitaire (sigle), structure, service, division, secteur
-  function bandeauLieu() {
-    const f = session.fs;
-    if (!f || estAdmin() || coord()) return null;
-    const zone = f.ZoneSigle || f.ZoneSanitaire;
-    const parties = [zone ? 'ZS ' + zone : '', f.Nom].concat(String(session.user.ServiceNom || '').split(' › '), f.Secteur ? 'Secteur ' + String(f.Secteur).toLowerCase() : '');
-    return h('div.alerte', { role: 'note' }, h('b', parties.filter(Boolean).join(', ')));
   }
 
   // Tranches d'âge des divisions (administrateur, point focal, chef de service)
@@ -620,8 +611,8 @@
 
   // ---------------------------------------------------------------- Choix de la fiche
   async function choixFiche(zone) {
-    const sansSignature = !session.user.Signature, sansCachet = !(session.user.Cachet || (session.fs && session.fs.Cachet)), agent = session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? (agent ? 'le cachet de votre responsable (à déposer sur son compte)' : 'votre cachet') : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
+    const sansSignature = !session.user.Signature, agent = session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP', sansCachet = !agent && !(session.user.Cachet || (session.fs && session.fs.Cachet));
+    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? 'votre cachet' : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
@@ -1085,30 +1076,6 @@
     });
   }
 
-  // Signature : garde seulement l'encre (fond transparent) et recadre
-  function encreSeule(src) {
-    const c = document.createElement('canvas'), k = Math.min(1, 800 / src.width);
-    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
-    const x = c.getContext('2d'); x.drawImage(src, 0, 0, c.width, c.height);
-    const im = x.getImageData(0, 0, c.width, c.height), p = im.data, lum = i => .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2];
-    let total = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 20) { total += lum(i); n++; }
-    const clair = src.getContext ? 256 : (total / (n || 1)) * .75; // pad : déjà transparent
-    let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
-    for (let i = 0; i < p.length; i += 4) {
-      if (p[i + 3] <= 20 || lum(i) >= clair) { p[i + 3] = 0; continue; }
-      const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width);
-      x1 = Math.min(x1, px); x2 = Math.max(x2, px); y1 = Math.min(y1, py); y2 = Math.max(y2, py);
-    }
-    if (x2 < 0) throw new Error('Signature introuvable. Signez à l’encre foncée sur papier blanc.');
-    x.putImageData(im, 0, 0);
-    for (const l of [420, 320, 240, 160]) {
-      const w = x2 - x1 + 1, h2 = y2 - y1 + 1, r = Math.min(1, l / w), o = document.createElement('canvas');
-      o.width = Math.max(1, Math.round(w * r)); o.height = Math.max(1, Math.round(h2 * r));
-      o.getContext('2d').drawImage(c, x1, y1, w, h2, 0, 0, o.width, o.height);
-      const png = o.toDataURL('image/png'); if (png.length < 44000) return png;
-    }
-    throw new Error('Image trop complexe.');
-  }
   const signaturePhoto = fic => U.detourer(fic);
   // Image d'un formulaire : prise directement avec l'appareil photo, ou choisie dans l'album
   function champImage(surChoix) {
@@ -1117,17 +1084,6 @@
     return h('div.barre', photo, album, h('button.btn.sec.petit', { type: 'button', onclick: () => photo.click() }, 'Prendre une photo'),
       h('button.btn.sec.petit', { type: 'button', onclick: () => album.click() }, 'Choisir dans l’album'));
   }
-  function padSignature(surSignature) {
-    const c = h('canvas', { width: 600, height: 220, style: 'width:100%;max-width:420px;background:#fff;border:1px dashed #888;border-radius:6px;touch-action:none' });
-    const x = c.getContext('2d'); let trace = false;
-    const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-    c.onpointerdown = e => { trace = true; c.setPointerCapture(e.pointerId); x.lineWidth = 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#14286e'; x.beginPath(); x.moveTo(...pt(e)); };
-    c.onpointermove = e => { if (trace) { x.lineTo(...pt(e)); x.stroke(); } };
-    c.onpointerup = c.onpointercancel = () => { if (!trace) return; trace = false; try { surSignature(encreSeule(c)); } catch (e) {} };
-    return h('div', h('span.note', 'Ou signez ici avec le doigt ou la souris :'), c,
-      h('button.btn.sec.petit', { type: 'button', onclick: () => x.clearRect(0, 0, c.width, c.height) }, 'Effacer le dessin'));
-  }
-
   function compte(zone) {
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
     const profil = { telephone: u.Telephone || '', email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '',
@@ -1181,7 +1137,7 @@
         h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, texte('Nom *', 'nom'), texte('Prénom(s)', 'prenom'), texte('Numéro de téléphone (identifiant)', 'telephone', { w: 2 }), h('div.champ.w2', h('label', 'Profession ou qualification'), U.champProfession(profil.qualification, v => { profil.qualification = v; })), h('div.champ.w2', h('label', 'Spécialité'), U.champSpecialite(profil.specialite, v => { profil.specialite = v; })), texte('Adresse', 'adresse', { w: 2 }), texte('Adresse e-mail', 'email', { w: 2 })),
         h('p.note', 'Ces informations préremplissent la partie « Notificateur » et « Investigateur » de vos fiches.'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
-          h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
+          h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
           agent ? null : h('div.champ', h('label', 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? (u.Role === 'ACTEUR' ? 'Photo sur fond blanc. Cachet de responsable : il est repris d’office sur les fiches de vos agents.' : 'Photo sur fond blanc. Votre cachet personnel ; les chefs de service et de division ont le leur.') : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {

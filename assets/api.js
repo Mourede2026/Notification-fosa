@@ -45,12 +45,28 @@ const U = (function () {
   })();
 
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
-  const LISTES = ['equipeZone', 'labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getFiche', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
+  const LISTES = ['equipeZone', 'labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
   const LECTURES = LISTES.concat(['rapportConsolide', 'ecranConfig', 'getCibles', 'analyse', 'mesAnalyses', 'me', 'cibles', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'spsmehListe', 'spsmehArchives', 'listAgents', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
   const PREFIXE = 'notif_cache:';
   let generation = 0, direct = false; // direct : affichage sur écran, toujours les données du serveur
   const enDirect = () => { direct = true; };
   function vider() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
+  // Fiches supprimées sur le serveur : retirées des listes et des fiches gardées sur l'appareil
+  function oublierFiches(ids) {
+    if (!ids.length) return;
+    let change = false;
+    try {
+      Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0).forEach(k => {
+        if (k.indexOf(':getFiche:') !== -1) { if (ids.some(id => k.indexOf('"' + id + '"') !== -1)) { localStorage.removeItem(k); change = true; } return; }
+        if (k.indexOf(':listFiches:') === -1) return;
+        const v = JSON.parse(localStorage.getItem(k)), l = v.fiches.filter(f => ids.indexOf(f.ID) === -1);
+        if (l.length === v.fiches.length) return;
+        v.total -= v.fiches.length - l.length; v.fiches = l; localStorage.setItem(k, JSON.stringify(v)); change = true;
+      });
+    } catch (e) { /* stockage indisponible */ }
+    if (typeof Offline !== 'undefined') Offline.oublier(ids).then(n => { if (n || change) window.dispatchEvent(new Event('donnees-maj')); });
+    else if (change) window.dispatchEvent(new Event('donnees-maj'));
+  }
   // Après une écriture : les anciennes réponses en cours sont écartées et les fiches ouvertes en modification sont relues,
   // mais les listes restent affichables tout de suite (elles se mettent à jour en arrière-plan).
   function perimer() { generation++; try { Object.keys(localStorage).filter(k => k.indexOf(PREFIXE) === 0 && k.indexOf(':getFiche:') !== -1).forEach(k => localStorage.removeItem(k)); } catch (e) { /* stockage indisponible */ } }
@@ -90,7 +106,8 @@ const U = (function () {
       return data;
     });
     if (!connu) return frais;
-    frais.catch(() => {});
+    // Refus du serveur (fiche supprimée, accès retiré) : l'ancienne réponse gardée n'a plus lieu d'être
+    frais.catch(e => { if (e.reseau || e.session) return; try { localStorage.removeItem(cle); } catch (x) {} window.dispatchEvent(new Event('donnees-maj')); });
     return JSON.parse(connu);
   }
   const cleCache = (action, payload) => PREFIXE + String((Session.get() || {}).token || '').slice(-24) + division() + ':' + action + ':' + JSON.stringify(payload || {});
@@ -159,6 +176,7 @@ const U = (function () {
       if (/Compte désactivé/.test(msg) && action !== 'login' && !(opts && opts.garder)) { if (s && s.user) HorsLigne.oublier(s.user.ID); Session.clear(); location.hash = ''; location.reload(); }
       throw echec(msg);
     }
+    if (data.supprimees && data.fiches) oublierFiches(data.supprimees);
     return data;
   }
 
@@ -316,43 +334,6 @@ const U = (function () {
     }
     return null;
   };
-  // Redressement d'une photo de signature ou de cachet, choisi par la personne avant le détourage
-  function tourner(source, degres, fond) {
-    const a = degres * Math.PI / 180, cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a)), o = document.createElement('canvas');
-    o.width = Math.max(1, Math.round(source.width * cos + source.height * sin)); o.height = Math.max(1, Math.round(source.width * sin + source.height * cos));
-    const x = o.getContext('2d'); if (fond) { x.fillStyle = fond; x.fillRect(0, 0, o.width, o.height); }
-    x.translate(o.width / 2, o.height / 2); x.rotate(a); x.drawImage(source, -source.width / 2, -source.height / 2);
-    return o;
-  }
-  const redresser = photo => new Promise((res, rej) => {
-    let quart = 0, fin = 0;
-    const angle = () => (quart + fin + 360) % 360, cote = 320;
-    const vue = h('canvas', { width: cote, height: cote, role: 'img', 'aria-label': 'Aperçu de la photo', style: 'display:block;width:100%;max-width:' + cote + 'px;margin:0 auto 10px;background:#eee;border-radius:6px' });
-    const degres = h('b');
-    const dessiner = () => {
-      const x = vue.getContext('2d'), k = cote / Math.hypot(photo.width, photo.height);
-      x.clearRect(0, 0, cote, cote); x.save(); x.translate(cote / 2, cote / 2); x.rotate(angle() * Math.PI / 180);
-      x.drawImage(photo, -photo.width * k / 2, -photo.height * k / 2, photo.width * k, photo.height * k); x.restore();
-      // Repères horizontaux et verticaux pour aligner l'écriture
-      x.strokeStyle = 'rgba(0,120,80,.45)'; x.lineWidth = 1; x.beginPath();
-      for (let p = cote / 8; p < cote; p += cote / 8) { x.moveTo(0, p + .5); x.lineTo(cote, p + .5); x.moveTo(p + .5, 0); x.lineTo(p + .5, cote); }
-      x.stroke();
-      degres.textContent = (fin > 0 ? '+' : '') + fin + '°';
-    };
-    const curseur = h('input', { type: 'range', min: -45, max: 45, step: 1, value: 0, 'aria-label': 'Ajuster l’inclinaison', style: 'flex:1;min-width:0', oninput: e => { fin = Number(e.target.value); dessiner(); } });
-    const pencher = d => { fin = Math.max(-45, Math.min(45, fin + d)); curseur.value = fin; dessiner(); };
-    const bouton = (texte, action, titre) => h('button.btn.sec.petit', { type: 'button', title: titre, 'aria-label': titre, onclick: action }, texte);
-    const m = modale('Positionnez l’image', h('div', vue,
-      h('div', { style: 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px' },
-        bouton('↺ Quart de tour', () => { quart -= 90; dessiner(); }, 'Tourner d’un quart de tour vers la gauche'),
-        bouton('Quart de tour ↻', () => { quart += 90; dessiner(); }, 'Tourner d’un quart de tour vers la droite')),
-      h('div', { style: 'display:flex;gap:8px;align-items:center' }, bouton('−', () => pencher(-1), 'Pencher d’un degré vers la gauche'), curseur, bouton('+', () => pencher(1), 'Pencher d’un degré vers la droite')),
-      h('p.petit.muet', { style: 'text-align:center;margin:6px 0 0' }, 'Inclinaison : ', degres)),
-      () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler'),
-        h('button.btn', { type: 'button', onclick: () => { m.fermer(); res(angle()); } }, 'Valider')]);
-    const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
-    dessiner();
-  });
   const choisirRendu = (sansFond, origine) => new Promise((res, rej) => {
     const carte = (titre, src) => h('button.btn.sec', { type: 'button', style: 'flex:1 1 180px;display:flex;flex-direction:column;align-items:center;gap:8px', onclick: () => { m.fermer(); res(src); } },
       h('img', { src, alt: titre, style: 'max-width:100%;max-height:160px;object-fit:contain;background:repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px' }), h('span', titre));
@@ -361,72 +342,109 @@ const U = (function () {
       () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler')]);
     const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
   });
-  // ------------------------------------------------------------ Recadrage : la personne choisit la zone gardée
+  // ------------------------------------------------------------ Rogner et tourner sur le même écran
+  // La photo tourne sous le cadre ; on tire les coins ou les côtés du cadre. Le cadre est repéré depuis le centre.
   const recadrer = (fichier, opt = {}) => new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(fichier);
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Ce format d’image ne s’ouvre pas sur cet appareil. Utilisez une image PNG ou JPEG.')); };
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const W = img.width, H = img.height;
-      const k = Math.min(1, Math.min(320, window.innerWidth - 80) / W, window.innerHeight * .5 / H);
-      const c = h('canvas', { width: Math.round(W * k), height: Math.round(H * k), style: 'display:block;margin:0 auto 10px;touch-action:none;cursor:crosshair;max-width:100%' });
-      const x = c.getContext('2d'), min = Math.min(W, H, 40 / k);
-      const tout = () => { const m = Math.min(W, H); return opt.carre ? { x: (W - m) / 2, y: (H - m) / 2, w: m, h: m } : { x: 0, y: 0, w: W, h: H }; };
-      let z = tout(), geste = null;
+      const reduit = Math.min(1, 2400 / Math.max(img.width, img.height));
+      const src = document.createElement('canvas'); src.width = Math.max(1, Math.round(img.width * reduit)); src.height = Math.max(1, Math.round(img.height * reduit));
+      src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+      // Image déjà transparente (cachet retouché) : sa transparence est à conserver
+      const essai = document.createElement('canvas'); essai.width = essai.height = 64;
+      const ex = essai.getContext('2d'); ex.drawImage(src, 0, 0, 64, 64);
+      const opaque = !ex.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v < 250);
+      const W = src.width, H = src.height;
+      const cw = Math.max(240, Math.min(420, window.innerWidth - 76)), ch = Math.max(220, Math.round(Math.min(cw, window.innerHeight * .46)));
+      const c = h('canvas', { width: cw, height: ch, role: 'img', 'aria-label': 'Photo à rogner', style: 'display:block;width:' + cw + 'px;max-width:100%;margin:0 auto 10px;background:#222;border-radius:6px;touch-action:none;cursor:crosshair' });
+      const x = c.getContext('2d');
+      let quart = 0, fin = 0, z, geste = null, touche = false, RW = W, RH = H, k = 1;
+      const angle = () => (quart + fin + 360) % 360;
+      const tout = () => { if (!opt.carre) return { x: -RW / 2, y: -RH / 2, w: RW, h: RH }; const m = Math.min(W, H); return { x: -m / 2, y: -m / 2, w: m, h: m }; };
+      const mesurer = () => {
+        const a = angle() * Math.PI / 180, cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
+        RW = W * cos + H * sin; RH = W * sin + H * cos; k = Math.min((cw - 24) / RW, (ch - 24) / RH);
+        if (!touche) { z = tout(); return; }
+        z.w = Math.min(z.w, RW); z.h = Math.min(z.h, RH); if (opt.carre) z.w = z.h = Math.min(z.w, z.h);
+        z.x = Math.max(-RW / 2, Math.min(RW / 2 - z.w, z.x)); z.y = Math.max(-RH / 2, Math.min(RH / 2 - z.h, z.y));
+      };
+      const poser = g => { g.rotate(angle() * Math.PI / 180); g.drawImage(src, -W / 2, -H / 2); };
       const dessiner = () => {
-        x.drawImage(img, 0, 0, c.width, c.height);
-        const a = z.x * k, b = z.y * k, l = z.w * k, t = z.h * k;
-        x.fillStyle = 'rgba(0,0,0,.55)';
-        x.fillRect(0, 0, c.width, b); x.fillRect(0, b + t, c.width, c.height - b - t); x.fillRect(0, b, a, t); x.fillRect(a + l, b, c.width - a - l, t);
+        x.clearRect(0, 0, cw, ch); x.save(); x.translate(cw / 2, ch / 2); x.scale(k, k); poser(x); x.restore();
+        const a = cw / 2 + z.x * k, b = ch / 2 + z.y * k, l = z.w * k, t = z.h * k;
+        x.fillStyle = 'rgba(0,0,0,.6)';
+        x.fillRect(0, 0, cw, b); x.fillRect(0, b + t, cw, ch - b - t); x.fillRect(0, b, a, t); x.fillRect(a + l, b, cw - a - l, t);
+        // Quadrillage dans le cadre, pour mettre l'écriture bien droite
+        x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = 1; x.beginPath();
+        for (let i = 1; i < 3; i++) { x.moveTo(a + l * i / 3, b); x.lineTo(a + l * i / 3, b + t); x.moveTo(a, b + t * i / 3); x.lineTo(a + l, b + t * i / 3); }
+        x.stroke();
         x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(a, b, l, t);
         if (opt.carre) { x.beginPath(); x.arc(a + l / 2, b + t / 2, l / 2, 0, 2 * Math.PI); x.stroke(); }
-        x.fillStyle = '#fff'; [[a, b], [a + l, b], [a, b + t], [a + l, b + t]].concat(opt.carre ? [] : [[a + l / 2, b], [a + l / 2, b + t], [a, b + t / 2], [a + l, b + t / 2]]).forEach(p => x.fillRect(p[0] - 7, p[1] - 7, 14, 14));
+        // Poignées de rognage, comme dans Word : équerres aux coins, barres au milieu des côtés
+        x.lineWidth = 6; x.lineCap = 'butt'; x.beginPath();
+        const n = Math.min(18, l / 3, t / 3);
+        [[a, b, 1, 1], [a + l, b, -1, 1], [a, b + t, 1, -1], [a + l, b + t, -1, -1]].forEach(([u, v, sx, sy]) => { x.moveTo(u + sx * n, v); x.lineTo(u, v); x.lineTo(u, v + sy * n); });
+        if (!opt.carre) { [b, b + t].forEach(v => { x.moveTo(a + l / 2 - n / 2, v); x.lineTo(a + l / 2 + n / 2, v); }); [a, a + l].forEach(u => { x.moveTo(u, b + t / 2 - n / 2); x.lineTo(u, b + t / 2 + n / 2); }); }
+        x.stroke();
       };
-      const point = e => { const r = c.getBoundingClientRect(); return { x: Math.max(0, Math.min(W, (e.clientX - r.left) / r.width * W)), y: Math.max(0, Math.min(H, (e.clientY - r.top) / r.height * H)) }; };
+      const point = e => { const r = c.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width * cw - cw / 2) / k, y: ((e.clientY - r.top) / r.height * ch - ch / 2) / k }; };
+      const borner = p => ({ x: Math.max(-RW / 2, Math.min(RW / 2, p.x)), y: Math.max(-RH / 2, Math.min(RH / 2, p.y)) });
       c.onpointerdown = e => {
-        const p = point(e); c.setPointerCapture(e.pointerId);
-        const coin = [[z.x, z.y, z.x + z.w, z.y + z.h], [z.x + z.w, z.y, z.x, z.y + z.h], [z.x, z.y + z.h, z.x + z.w, z.y], [z.x + z.w, z.y + z.h, z.x, z.y]].find(q => Math.hypot(p.x - q[0], p.y - q[1]) * k < 24);
-        const bord = !coin && !opt.carre && [['g', z.x, z.y + z.h / 2], ['d', z.x + z.w, z.y + z.h / 2], ['h', z.x + z.w / 2, z.y], ['b', z.x + z.w / 2, z.y + z.h]].find(q => Math.hypot(p.x - q[1], p.y - q[2]) * k < 24);
+        const p = point(e), pres = (u, v) => Math.hypot(p.x - u, p.y - v) * k < 28; c.setPointerCapture(e.pointerId);
+        const coin = [[z.x, z.y, z.x + z.w, z.y + z.h], [z.x + z.w, z.y, z.x, z.y + z.h], [z.x, z.y + z.h, z.x + z.w, z.y], [z.x + z.w, z.y + z.h, z.x, z.y]].find(q => pres(q[0], q[1]));
+        const bord = !coin && !opt.carre && [['g', z.x, z.y + z.h / 2], ['d', z.x + z.w, z.y + z.h / 2], ['h', z.x + z.w / 2, z.y], ['b', z.x + z.w / 2, z.y + z.h]].find(q => pres(q[1], q[2]));
         if (coin) geste = { fixe: { x: coin[2], y: coin[3] } };
         else if (bord) geste = { bord: bord[0] };
-        else if (p.x > z.x && p.x < z.x + z.w && p.y > z.y && p.y < z.y + z.h && (z.w < W || z.h < H)) geste = { dx: p.x - z.x, dy: p.y - z.y };
-        else geste = { fixe: p };
+        else if (p.x > z.x && p.x < z.x + z.w && p.y > z.y && p.y < z.y + z.h) geste = { dx: p.x - z.x, dy: p.y - z.y };
+        else geste = null;
       };
       c.onpointermove = e => {
         if (!geste) return;
-        const p = point(e), f = geste.fixe;
+        const p = borner(point(e)), f = geste.fixe, min = 30 / k; touche = true;
         if (geste.bord) {
           const b = geste.bord, droite = z.x + z.w, bas = z.y + z.h;
           if (b === 'g') { z.x = Math.min(p.x, droite - min); z.w = droite - z.x; }
           else if (b === 'd') z.w = Math.max(min, p.x - z.x);
           else if (b === 'h') { z.y = Math.min(p.y, bas - min); z.h = bas - z.y; }
           else z.h = Math.max(min, p.y - z.y);
-        }
-        else if (!f) { z.x = Math.max(0, Math.min(W - z.w, p.x - geste.dx)); z.y = Math.max(0, Math.min(H - z.h, p.y - geste.dy)); }
-        else {
+        } else if (!f) {
+          z.x = Math.max(-RW / 2, Math.min(RW / 2 - z.w, point(e).x - geste.dx)); z.y = Math.max(-RH / 2, Math.min(RH / 2 - z.h, point(e).y - geste.dy));
+        } else {
           const sx = p.x < f.x ? -1 : 1, sy = p.y < f.y ? -1 : 1;
           let w = Math.abs(p.x - f.x), t = Math.abs(p.y - f.y);
-          if (opt.carre) w = t = Math.min(Math.max(w, t), sx < 0 ? f.x : W - f.x, sy < 0 ? f.y : H - f.y);
+          if (opt.carre) w = t = Math.min(Math.max(w, t), sx < 0 ? f.x + RW / 2 : RW / 2 - f.x, sy < 0 ? f.y + RH / 2 : RH / 2 - f.y);
           if (w < min || t < min) return;
           z = { x: sx < 0 ? f.x - w : f.x, y: sy < 0 ? f.y - t : f.y, w, h: t };
         }
         dessiner();
       };
       c.onpointerup = c.onpointercancel = () => { geste = null; };
-      const m = modale('Choisissez la zone à garder', h('div', h('p.petit.muet', opt.carre ? 'Tirez les coins pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.' : 'Tirez les coins ou les côtés pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.'), c),
+      const degres = h('b');
+      const refaire = () => { mesurer(); degres.textContent = (fin > 0 ? '+' : '') + fin + '°'; dessiner(); };
+      const curseur = h('input', { type: 'range', min: -45, max: 45, step: 1, value: 0, 'aria-label': 'Incliner la photo', style: 'flex:1;min-width:0', oninput: e => { fin = Number(e.target.value); refaire(); } });
+      const pencher = d => { fin = Math.max(-45, Math.min(45, fin + d)); curseur.value = fin; refaire(); };
+      const bouton = (texte, action, titre) => h('button.btn.sec.petit', { type: 'button', title: titre, 'aria-label': titre, onclick: action }, texte);
+      const m = modale('Rogner et tourner', h('div', c,
+        h('div', { style: 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px' },
+          bouton('↺ Quart de tour', () => { quart -= 90; refaire(); }, 'Tourner d’un quart de tour vers la gauche'),
+          bouton('Quart de tour ↻', () => { quart += 90; refaire(); }, 'Tourner d’un quart de tour vers la droite')),
+        h('div', { style: 'display:flex;gap:8px;align-items:center' }, bouton('−', () => pencher(-1), 'Pencher d’un degré vers la gauche'), curseur, bouton('+', () => pencher(1), 'Pencher d’un degré vers la droite')),
+        h('p.petit.muet', { style: 'text-align:center;margin:6px 0 0' }, 'Inclinaison : ', degres, '. Tirez les coins', opt.carre ? '' : ' ou les côtés', ' du cadre pour rogner.')),
         () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler'),
-          h('button.btn.sec', { type: 'button', onclick: () => { z = tout(); dessiner(); } }, 'Réinitialiser'),
+          h('button.btn.sec', { type: 'button', onclick: () => { quart = fin = 0; curseur.value = 0; touche = false; refaire(); } }, 'Réinitialiser'),
           h('button.btn', { type: 'button', onclick: () => {
             m.fermer();
             const r = Math.min(1, 1600 / Math.max(z.w, z.h)), o = document.createElement('canvas');
             o.width = Math.max(1, Math.round(z.w * r)); o.height = Math.max(1, Math.round(z.h * r));
             const g = o.getContext('2d');
             if (opt.jpeg) { g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height); }
-            g.drawImage(img, z.x, z.y, z.w, z.h, 0, 0, o.width, o.height);
-            o.toBlob(b => b ? res(b) : rej(new Error('Image illisible.')), opt.jpeg ? 'image/jpeg' : 'image/png', .88);
+            g.scale(r, r); g.translate(-z.x, -z.y); poser(g);
+            o.toBlob(b => { if (!b) return rej(new Error('Image illisible.')); b.coinsVides = opaque && angle() % 90 !== 0; res(b); }, opt.jpeg ? 'image/jpeg' : 'image/png', .88);
           } }, 'Valider')]);
       const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
-      dessiner();
+      refaire();
     };
     img.src = url;
   });
@@ -458,33 +476,35 @@ const U = (function () {
       const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(img.width, img.height));
       c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
       const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-      redresser(c).then(angle => {
-        const tailles = [500, 420, 360, 300, 240, 190, 150, 120, 80];
-        const entier = t => ({ x: 0, y: 0, w: t.width, h: t.height });
-        // PNG garde la transparence ; une photo trop lourde passe en JPEG sur fond blanc
-        const droit = angle ? tourner(c, angle) : c;
-        let origine = reduireImage(droit, entier(droit), 'image/png', tailles.slice(2, 5));
-        if (!origine) {
-          const blanc = tourner(c, angle, '#fff');
-          origine = reduireImage(blanc, entier(blanc), 'image/jpeg', tailles);
+      const tailles = [500, 420, 360, 300, 240, 190, 150, 120, 80];
+      const entier = { x: 0, y: 0, w: c.width, h: c.height };
+      // PNG garde la transparence ; une photo trop lourde passe en JPEG sur fond blanc
+      let origine = reduireImage(c, entier, 'image/png', tailles.slice(2, 5));
+      if (!origine) {
+        const blanc = document.createElement('canvas'); blanc.width = c.width; blanc.height = c.height;
+        const g = blanc.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0);
+        origine = reduireImage(blanc, entier, 'image/jpeg', tailles);
+      }
+      const im = x.getImageData(0, 0, c.width, c.height), p = im.data, vides = [];
+      if (fichier.coinsVides) {
+        // Les coins sont remplis de la couleur du papier le temps du détourage, puis effacés
+        const clairs = []; for (let i = 0; i < p.length; i += 4 * 7) if (p[i + 3] > 250) clairs.push([p[i], p[i + 1], p[i + 2]]);
+        clairs.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+        const papier = clairs[Math.floor(clairs.length * .7)] || [255, 255, 255];
+        for (let i = 0; i < p.length; i += 4) if (p[i + 3] < 250) { vides.push(i / 4); p[i] = papier[0]; p[i + 1] = papier[1]; p[i + 2] = papier[2]; p[i + 3] = 255; }
+      }
+      let b = isolerEncre(p, c.width, c.height), sansFond = null;
+      if (b) {
+        vides.forEach(i => { const u = i % c.width, v = (i - u) / c.width; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (u + dx >= 0 && u + dx < c.width && v + dy >= 0 && v + dy < c.height) p[4 * ((v + dy) * c.width + u + dx) + 3] = 0; });
+        if (vides.length) {
+          let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
+          for (let i = 3; i < p.length; i += 4) if (p[i] > 80) { const u = ((i - 3) / 4) % c.width, v = Math.floor((i - 3) / 4 / c.width); if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
+          b = x2 < 0 ? null : { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 };
         }
-        // L'encre est isolée sur la photo d'origine, puis tournée : les coins vides ne faussent pas le détourage
-        const im = x.getImageData(0, 0, c.width, c.height);
-        let b = isolerEncre(im.data, c.width, c.height), sansFond = null;
-        if (b) {
-          x.putImageData(im, 0, 0);
-          let encre = c;
-          if (angle) {
-            encre = tourner(c, angle);
-            const d = encre.getContext('2d').getImageData(0, 0, encre.width, encre.height).data;
-            let x1 = encre.width, y1 = encre.height, x2 = -1, y2 = -1;
-            for (let i = 3; i < d.length; i += 4) if (d[i] > 80) { const u = ((i - 3) / 4) % encre.width, v = Math.floor((i - 3) / 4 / encre.width); if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
-            b = x2 < 0 ? null : { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 };
-          }
-          if (b) sansFond = reduireImage(encre, b, 'image/png', tailles.slice(2));
-        }
-        return choisirRendu(sansFond, origine);
-      }).then(res, rej);
+        x.putImageData(im, 0, 0);
+        if (b) sansFond = reduireImage(c, b, 'image/png', tailles.slice(2));
+      }
+      choisirRendu(sansFond, origine).then(res, rej);
     };
     img.src = url;
   }));

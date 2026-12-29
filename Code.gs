@@ -24,8 +24,9 @@ const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se 
 const EMAIL_ADMIN = 'anssp.gouv.bj@gmail.com';   // tous les messages partent de ce compte
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000' };
 
-const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', RAPPORTS_ZONES: 'RapportsZones', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses' };
+const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', RAPPORTS_ZONES: 'RapportsZones', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses', SUPPRIMEES: 'Supprimees' };
 const COLS = {
+  Supprimees: ['ID', 'Le', 'Par'],
   RapportsZones: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'ValidePar', 'ValideParId', 'DateValidation'],
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse', 'Remplace'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
@@ -1634,6 +1635,21 @@ function supprimerFicheDetail_(type, id, fichier) {
   for (let i = ids.length - 1; i >= 0; i--) if (ids[i][0] === id) sh.deleteRow(i + 2);
 }
 
+// Une fiche supprimée disparaît partout. Son identifiant est retenu pour qu'un appareil qui la garde encore
+// (envoi en attente, liste en mémoire) ne la recrée pas et ne l'affiche plus.
+const idsSupprimes_ = () => lire_(SH.SUPPRIMEES).map(x => x.ID);
+function effacerFiche_(f, a) {
+  supprimerLigne_(SH.FICHES, f._row);
+  supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
+  ecrireLigne_(SH.SUPPRIMEES, { ID: f.ID, Le: maintenant_(), Par: a && a.user ? (a.user.Prenom + ' ' + a.user.Nom).trim() : '' }, 0);
+  lire_(SH.INVESTIGATIONS).forEach(r => {   // retirée aussi des cas cochés dans les investigations
+    const ids = jsonSur_(r.FicheIds, []);
+    if (ids.indexOf(f.ID) === -1) return;
+    r.FicheIds = JSON.stringify(ids.filter(x => x !== f.ID));
+    ecrireLigne_(SH.INVESTIGATIONS, r, r._row);
+  });
+}
+
 function resumeFiche_(f) {
   const o = {};
   COLS.Fiches.forEach(c => { if (c !== 'Donnees') o[c] = f[c]; });
@@ -1762,6 +1778,7 @@ function saveFiche_(a, p) {
   const deces = preparerFiche_(a, { type: d.type, data: d.data, meta: d.meta, clientId: idDeces, saisieLe: p.saisieLe, cible: p.cible, confirme: d.confirme },
     { ficheOrigineId: idCas, parentId: p.id || '' });
   return avecVerrou_(() => {
+    if (!p.id && idsSupprimes_().indexOf(idCas) !== -1) return cas(false);   // cas supprimé : son décès n'est pas recréé
     if (p.controleDoublon) {
       const x = cas(true); if (x) return x;
       const y = deces(true, [idCas]); if (y) return Object.assign(y, { surDeces: true });
@@ -1830,6 +1847,8 @@ function preparerFiche_(a, p, lien) {
       existante = lire_(SH.FICHES).find(f => f.ID === cid) || null;
       if (existante && !peutVoirFiche_(a, existante)) fail_('Identifiant de synchronisation déjà utilisé.');
     }
+    // Envoi tardif d'une fiche supprimée : accusé de réception, rien n'est écrit, l'appareil l'efface
+    if (!existante && !p.id && cid && idsSupprimes_().indexOf(cid) !== -1) return verification ? null : { ok: true, id: cid, supprimee: true, annee: sem.annee, semaine: sem.semaine };
     if (p.id) {
       existante = lire_(SH.FICHES).find(f => f.ID === p.id);
       if (!existante) fail_('Fiche introuvable.');
@@ -1970,12 +1989,11 @@ function remettreVivant_(cas) {
   rafraichirTout_(cas.FSId, Number(cas.Annee), Number(cas.Semaine), cas.ServiceId || '');
 }
 // Retire une notification de décès de la plateforme ; les cas qui y étaient liés redeviennent vivants
-function retirerDeces_(id) {
+function retirerDeces_(id, a) {
   lire_(SH.FICHES).filter(f => donneesDe_(f).ficheDecesId === id).forEach(remettreVivant_);
   const f = lire_(SH.FICHES).find(x => x.ID === id);
   if (!f) return;
-  supprimerLigne_(SH.FICHES, f._row);
-  supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
+  effacerFiche_(f, a);
   rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
 }
 function annulerDeces_(a, p) {
@@ -2013,13 +2031,17 @@ function purger_(a, p) {
     ['fiches', 'agregats', 'investigations', 'rapports'].forEach(famille => choix.filter(c => c.famille === famille).forEach(c => {
       const nom = PURGEABLES()[famille], r = lire_(nom).find(x => x.ID === c.id);   // relu à chaque fois : les lignes se décalent
       if (!r) return;
-      if (famille === 'fiches' && TYPES_NOTIF_DECES.indexOf(r.Type) !== -1) { retirerDeces_(r.ID); n++; return; }
-      supprimerLigne_(nom, r._row);
-      if (famille === 'fiches') { supprimerFicheDetail_(r.Type, r.ID, reperer_(r._row).fichier); aRecalculer[[r.FSId, r.Annee, r.Semaine, r.ServiceId || ''].join('|')] = r; }
+      if (famille === 'fiches' && TYPES_NOTIF_DECES.indexOf(r.Type) !== -1) { retirerDeces_(r.ID, a); n++; return; }
+      if (famille !== 'fiches') { supprimerLigne_(nom, r._row); n++; return; }
+      const idDeces = donneesDe_(r).ficheDecesId;
+      effacerFiche_(r, a);
+      aRecalculer[[r.FSId, r.Annee, r.Semaine, r.ServiceId || ''].join('|')] = r;
+      // La notification de décès de ce seul cas part avec lui : sinon le décès resterait compté
+      if (idDeces && !lire_(SH.FICHES).some(x => donneesDe_(x).ficheDecesId === idDeces)) retirerDeces_(idDeces, a);
       n++;
     }));
-    // Les rapports concernés sont recalculés, sauf ceux qu'on vient de supprimer
-    if (!choix.some(c => c.famille === 'rapports')) Object.values(aRecalculer).forEach(f => rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || ''));
+    // Les rapports concernés sont recalculés (un rapport supprimé n'est pas recréé)
+    Object.values(aRecalculer).forEach(f => rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || ''));
     return { ok: true, supprimees: n };
   });
 }
@@ -2030,8 +2052,7 @@ function deleteFiche_(a, p) {
     if (!f) fail_('Fiche introuvable.');
     if (!modifiable_(a, f.Annee, f.Semaine)) fail_(MSG_CLOS);
     if (TYPES_NOTIF_DECES.indexOf(f.Type) !== -1) { retirerDeces_(f.ID); return { ok: true }; }
-    supprimerLigne_(SH.FICHES, f._row);
-    supprimerFicheDetail_(f.Type, f.ID, reperer_(f._row).fichier);
+    effacerFiche_(f, a);
     rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || '');
     return { ok: true };
   });
@@ -2068,7 +2089,7 @@ function listFiches_(a, p) {
   const page = l.slice(0, Math.min(5000, Number(p.limite) || 600)), auteurs = {}, photos = {};
   page.forEach(f => { if (f.CreeParId) auteurs[f.CreeParId] = true; });
   lire_(SH.USERS).forEach(u => { if (auteurs[u.ID] && photoDe_(u)) photos[u.ID] = photoDe_(u); });
-  return { ok: true, total: total, photos: photos, fiches: page.map(f => {
+  return { ok: true, supprimees: idsSupprimes_().slice(-500), total: total, photos: photos, fiches: page.map(f => {
     const o = p.avecData ? Object.assign(resumeFiche_(f), { Data: donneesFicheInv_(f) }) : resumeFiche_(f);
     if (f.Deces === 'Oui' && a.raw.Role !== 'ADMIN') o.PeutRetirerDeces = peutRetirerDeces_(a, TYPES_NOTIF_DECES.indexOf(f.Type) !== -1 ? f : ficheDuDeces_(f, toutes));
     return o;
