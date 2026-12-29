@@ -1322,10 +1322,10 @@ function equipeZone_(a) {
   if (!estZone_(a)) fail_('Réservé à la zone sanitaire.');
   const sv = {}; lire_(SH.SERVICES).forEach(x => { sv[x.ID] = x.Nom; });
   const users = lire_(SH.USERS).filter(u => (roleDe_(u) === 'ACTEUR' || (roleDe_(u) === 'FOCAL' && !u.Portee)) && !estNomLabo_(sv[u.ServiceId] || ''));
-  const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune, lien: lienNiveau_('F', f.Departement, f.ID),
+  const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune, secteur: String(f.Secteur || 'Public'), lien: lienNiveau_('F', f.Departement, f.ID),
     comptes: users.filter(u => u.FSId === f.ID).map(u => ({ nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone),
       role: roleDe_(u) === 'FOCAL' ? 'Point focal' : u.Portee === 'RESP' ? 'Responsable' : 'Agent', service: sv[u.ServiceId] || '',
-      etat: u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' ? 'Pas encore connecté' : 'Connecté' })) }));
+      etat: u.Actif === 'Attente' ? 'En attente' : u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' ? 'Pas encore connecté' : 'Connecté' })) }));
   return { ok: true, centres: centres.sort((x, y) => String(x.commune).localeCompare(String(y.commune)) || String(x.nom).localeCompare(String(y.nom))) };
 }
 
