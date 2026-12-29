@@ -126,7 +126,10 @@
       const niveau = /^[ZDF]-/.test(invitation);
       if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^Ma fonction/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
-      lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : ['Service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
+      lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : [st.services[0].parent ? 'Division : ' : 'Service : ', h('b', st.services[0].nom), st.services[0].parent ? ' (service ' + st.services[0].parent + ')' : '', h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
+      // Lien d'une division : les libellés parlent de division
+      const radio = st.services[0].parent && racine.querySelector('input[name="fonction"]');
+      if (radio) { const choix = radio.parentNode; choix.querySelector('b').textContent = 'Chef de division'; choix.querySelector('div').textContent = 'Remplit le rapport hebdomadaire de la division et notifie les cas.'; choix.parentNode.querySelector('label').textContent = 'Ma fonction dans cette division *'; }
       btn.disabled = false;
     } catch (x) { lieu.remove(); dire(x.message); }
   }

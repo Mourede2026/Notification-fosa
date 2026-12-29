@@ -184,7 +184,7 @@ const Rapport = (function () {
     const b = U.bornes(annee, semaine);
     const etat = !rep.soumis ? h('span.badge.ocre', 'Pas encore validé') : valide ? h('span.badge.vert', 'Validé le ' + dateHeure(rep.soumis.dateValidation)) : h('span.badge.ocre', 'Brouillon');
     const choixService = services && services.length && onService ? h('select', { 'aria-label': 'Service', onchange: e => onService(e.target.value) },
-      U.Session.get().user.Role === 'ACTEUR' ? null : h('option', { value: '' }, 'Rapport du centre (tous les services)'), services.map(x => h('option', { value: x.ID, selected: x.ID === serviceId }, 'Service : ' + x.Nom))) : null;
+      U.Session.get().user.Role === 'ACTEUR' ? null : h('option', { value: '' }, 'Rapport du centre (tous les services)'), services.map(x => h('option', { value: x.ID, selected: x.ID === serviceId }, (x.ParentId ? '↳ Division : ' : 'Service : ') + x.Nom))) : null;
     zone.appendChild(h('div.semaine' + (valide ? '.ok' : ''),
       h('div.num', 'S' + semaine, h('small', String(annee))),
       h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', rep.fs.Nom + ' · ' + rep.fs.Commune + (rep.service ? ' · Service ' + rep.service.Nom : ' · tous services'))),

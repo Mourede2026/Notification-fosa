@@ -546,6 +546,8 @@ function famille_(id) {
   }
   return [id].concat(FAM[id] || []);
 }
+// Nom affiché : « Service › Division » pour une division
+function libelleService_(s) { const p = s && s.ParentId ? serviceParId_(s.ParentId) : null; return !s ? '' : p ? p.Nom + ' › ' + s.Nom : s.Nom; }
 // Services qu'un acteur voit : le sien ; le responsable voit aussi les sous-services
 const vus_ = a => a.raw.Portee === 'RESP' ? famille_(a.raw.ServiceId) : [a.raw.ServiceId];
 const photoDe_ = u => String(u.Photo || '').indexOf('data:image/') === 0 ? u.Photo : '';
@@ -1201,7 +1203,7 @@ function saveService_(a, p) {
     const parentId = txt_(p.parentId, 40);
     if (parentId) {
       const m = tous.find(y => y.ID === parentId && y.FSId === fsId && String(y.Actif) === 'Oui');
-      if (!estHopital_(fsParId_(fsId))) fail_('Les sous-services sont réservés aux hôpitaux.');
+      if (!estHopital_(fsParId_(fsId))) fail_('Les divisions sont réservées aux hôpitaux.');
       if (!m || m.ParentId || estNomLabo_(m.Nom)) fail_('Choisissez un service principal actif (hors laboratoire).');
     }
     const id = nouvelId_('SV');
@@ -1214,7 +1216,7 @@ function setServiceActif_(a, p) {
     const x = lire_(SH.SERVICES).find(y => y.ID === p.id);
     if (!x || (a.role !== 'ADMIN' && x.FSId !== a.raw.FSId)) fail_('Service introuvable.');
     if (!p.actif && estNomLabo_(x.Nom) && estHopital_(fsParId_(x.FSId))) fail_('Le laboratoire est un service standard : il ne peut pas être désactivé.');
-    if (!p.actif && lire_(SH.SERVICES).some(y => y.ParentId === x.ID && String(y.Actif) === 'Oui')) fail_('Désactivez d\u2019abord ses sous-services.');
+    if (!p.actif && lire_(SH.SERVICES).some(y => y.ParentId === x.ID && String(y.Actif) === 'Oui')) fail_('Désactivez d\u2019abord ses divisions.');
     x.Actif = p.actif ? 'Oui' : 'Non';
     ecrireLigne_(SH.SERVICES, x, x._row);
     return { ok: true };
@@ -1279,7 +1281,7 @@ function structures_(p) {
   const s = lire_(SH.SERVICES).find(x => x.ID === inv.slice(2) && String(x.Actif) === 'Oui');
   const f = s && fsParId_(s.FSId);
   if (!f || String(f.Actif) !== 'Oui') fail_('Ce lien d\u2019inscription n\u2019est plus valable.');
-  return { ok: true, structures: [{ id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: [{ id: s.ID, nom: s.Nom }] }] };
+  return { ok: true, structures: [{ id: f.ID, nom: f.Nom + ' (' + f.Commune + ')', services: [{ id: s.ID, nom: s.Nom, parent: s.ParentId ? (serviceParId_(s.ParentId) || {}).Nom || '' : '' }] }] };
 }
 // fonction : 'RESP' = surveillant de pavillon / chef de service (renseigne le rapport hebdomadaire du service)
 //            'AGENT' = collecte seulement les fiches de notification
@@ -1300,7 +1302,7 @@ function inscription_(p) {
     const tous = lire_(SH.USERS);
     if (tous.filter(u => String(u.Actif) === 'Attente').length >= 200) fail_('Trop d\u2019inscriptions en attente. Contactez l\u2019administrateur.');
     const neuf = (Object.assign({ Email: email, ID: nouvelId_('U'), Nom: nom, Prenom: prenom, Telephone: tel, Role: portee ? 'FOCAL' : 'ACTEUR', Portee: portee === 'CENTRE' ? '' : portee || (!labo && fonction === 'RESP' ? 'RESP' : ''), FSId: st.id, ServiceId: st.services[0].id,
-      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? 'Surveillant de pavillon / chef de service' : 'Agent'), Signature: signature, Cachet: cachet, Specialite: txt_(p.specialite, 80), Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
+      Qualification: txt_(p.qualification, 80) || (labo ? 'Laboratoire' : fonction === 'RESP' ? (lien.structures[0].services[0].parent ? 'Chef de division' : 'Surveillant de pavillon / chef de service') : 'Agent'), Signature: signature, Cachet: cachet, Specialite: txt_(p.specialite, 80), Actif: 'Attente', DateCreation: maintenant_(), Sel: '', Hash: '', MotDePasse: '', Provisoire: 'Oui' }));
     // Centre qui a déjà son responsable : le nouveau peut lui demander de passer agent
     const titulaire = portee === 'CENTRE' ? titulairePoste_(tous, neuf) : null;
     if (titulaire) {
@@ -1337,7 +1339,7 @@ function listUsers_(a) {
   lire_(SH.SERVICES).forEach(x => { svMap[x.ID] = x; });
   let l = lire_(SH.USERS);
   if (a.role === 'FOCAL') l = l.filter(u => peutGererUser_(a, u));
-  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: coord ? '' : u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: libelleNiveau_(u) || (u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : ''), Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
+  return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: coord ? '' : u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: libelleNiveau_(u) || (u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : ''), Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId ? libelleService_(svMap[u.ServiceId]) : '' })) };
 }
 
 // Mon équipe (zone sanitaire) : tous les comptes des formations sanitaires, centre par centre, sans mot de passe
@@ -1471,7 +1473,7 @@ function listAgents_(a) {
   const fsMap = {}, svMap = {};
   lire_(SH.FS).forEach(f => { fsMap[f.ID] = f.Nom; });
   lire_(SH.SERVICES).forEach(s => { svMap[s.ID] = s.Nom; });
-  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Photo: photoDe_(u), Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: svMap[u.ServiceId] || '' })) };
+  return { ok: true, agents: agentsGeres_(a).map(u => ({ ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Photo: photoDe_(u), Responsable: u.Portee === 'RESP', Actif: u.Actif, FSNom: fsMap[u.FSId] || '', ServiceNom: libelleService_(serviceParId_(u.ServiceId)) })) };
 }
 function setAgentActif_(a, p) {
   return avecVerrou_(() => {

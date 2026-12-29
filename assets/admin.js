@@ -328,7 +328,7 @@ const Admin = (function () {
       return U.modale('Accès du laboratoire', h('div', h('p', 'Partagez ce message aux seuls acteurs du laboratoire.'), h('textarea', { readonly: true, rows: 6, style: 'width:100%' }, message)),
         fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { if (navigator.share) await navigator.share({ text: message }); else { await navigator.clipboard.writeText(message); U.toast('Message copié.'); } } catch (e) { if (e.name !== 'AbortError') U.toast('Sélectionnez le texte puis copiez-le.', true); } } }, 'Partager')]);
     }
-    U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ce service uniquement. Il ouvre la page de connexion de ce service (celles qui ont déjà un compte se connectent, et n’entrent que dans ce service). Les autres cliquent sur « m’inscrire » : le centre et le service sont déjà fixés, elles choisissent leur fonction : ', h('b', 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
+    U.modale('Lien d’inscription — ' + sv.Nom, h('div', h('p', 'Envoyez ce lien aux personnes de ' + (sv.ParentId ? 'cette division' : 'ce service') + ' uniquement. Il ouvre sa page de connexion (celles qui ont déjà un compte se connectent). Les autres cliquent sur « m’inscrire » : le centre et ' + (sv.ParentId ? 'la division' : 'le service') + ' sont déjà fixés, elles choisissent leur fonction : ', h('b', sv.ParentId ? 'chef de division' : 'surveillant de pavillon / chef de service'), ' (rapport hebdomadaire) ou ', h('b', 'agent'), ' (fiches de notification), puis créent leur compte. Vous acceptez ensuite leur demande dans la liste des comptes.'),
       h('input', { type: 'text', readonly: true, value: lien, style: 'width:100%', onfocus: e => e.target.select() })),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer'), h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(lien); U.toast('Lien copié.'); } catch (e) { U.toast('Sélectionnez le lien puis copiez-le.', true); } } }, 'Copier le lien')]);
   }
@@ -337,16 +337,29 @@ const Admin = (function () {
     const cont = h('div.carte');
     async function dessiner() {
       const { services, hopital } = await U.appel('listServices', { fsId });
-      let nom = '', parentId = '';
-      const champ = h('input', { type: 'text', placeholder: 'Nouveau service (ex. Maternité, Dispensaire, Pédiatrie)', oninput: e => { nom = e.target.value; } });
-      const ajouter = async () => { try { await U.appel('saveService', { fsId, nom, parentId }); dessiner(); } catch (e) { U.toast(e.message, true); } };
+      let nom = '', parentId = '', division = false;
+      const principaux = services.filter(x => !x.ParentId && x.Actif === 'Oui' && !/labo/i.test(x.Nom));
+      const champ = h('input', { type: 'text', 'aria-label': 'Nom', placeholder: 'Nom du nouveau service (ex. Pédiatrie)', style: 'flex:1;min-width:200px', oninput: e => { nom = e.target.value; } });
+      const choixParent = h('select', { 'aria-label': 'Service existant', onchange: e => { parentId = e.target.value; } }, h('option', { value: '' }, '— Choisir le service —'), principaux.map(x => h('option', { value: x.ID }, x.Nom)));
+      const blocParent = h('div', { style: 'margin-top:10px' }, choixParent);
+      blocParent.hidden = true;
+      const mode = (val, texte) => h('label', { style: 'margin-right:18px;cursor:pointer' }, h('input', { type: 'radio', name: 'ajout-' + fsId, checked: division === val, onchange: () => basculer(val) }), ' ' + texte);
+      const radioService = mode(false, 'Créer un nouveau service'), radioDivision = mode(true, 'Ajouter une division à un service existant');
+      const basculer = val => { division = val; blocParent.hidden = !val; champ.placeholder = val ? 'Nom de la division (ex. Néonatologie)' : 'Nom du nouveau service (ex. Pédiatrie)'; };
+      // Raccourci depuis la ligne d’un service : le formulaire est prêt pour sa division
+      const preparerDivision = id => { radioDivision.querySelector('input').checked = true; basculer(true); parentId = choixParent.value = id; champ.focus(); champ.scrollIntoView({ block: 'center' }); };
+      const ajouter = async () => {
+        if (division && !parentId) return U.toast('Choisissez le service auquel rattacher la division.', true);
+        try { await U.appel('saveService', { fsId, nom, parentId: division ? parentId : '' }); U.toast(division ? 'Division ajoutée. Envoyez son lien d’inscription à son chef et à ses agents.' : 'Service créé.'); dessiner(); } catch (e) { U.toast(e.message, true); }
+      };
       cont.innerHTML = '';
       cont.append(h('h2', 'Services' + (nomFs ? ' — ' + nomFs : '')),
-        h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le responsable d’un service voit aussi ses sous-services, qui ont chacun leur lien, leurs responsables et leurs agents. Le point focal voit tout et valide le rapport du centre.'),
-        h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, hopital ? h('select', { 'aria-label': 'Rattacher à', onchange: e => { parentId = e.target.value; } }, h('option', { value: '' }, 'Service principal'),
-          services.filter(x => !x.ParentId && x.Actif === 'Oui' && !/labo/i.test(x.Nom)).map(x => h('option', { value: x.ID }, 'Sous-service de ' + x.Nom))) : null, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
+        h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le chef d’un service voit aussi ses divisions, qui ont chacune leur lien, leur chef et leurs agents. Le point focal voit tout et valide le rapport du centre.'),
+        h('div', { style: 'margin:10px 0' },
+          hopital ? h('div', { style: 'margin-bottom:4px' }, radioService, radioDivision) : null, blocParent,
+          h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter'))),
         services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', sv.ParentId ? h('span', { style: 'padding-left:22px' }, '↳ ' + sv.Nom) : h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
-          h('td.droite', sv.Actif === 'Oui' ? [/labo/i.test(sv.Nom) ? h('span.badge.bleu', 'Service standard') : null, ' ', h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, /labo/i.test(sv.Nom) ? 'Lien et identifiants' : 'Lien d’inscription'), ' '] : null, /labo/i.test(sv.Nom) && sv.Actif === 'Oui' ? null : [h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
+          h('td.droite', sv.Actif === 'Oui' ? [/labo/i.test(sv.Nom) ? h('span.badge.bleu', 'Service standard') : null, ' ', h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, /labo/i.test(sv.Nom) ? 'Lien et identifiants' : 'Lien d’inscription'), ' '] : null, hopital && !sv.ParentId && sv.Actif === 'Oui' && !/labo/i.test(sv.Nom) ? [h('button.btn.sec.petit', { type: 'button', onclick: () => preparerDivision(sv.ID) }, '+ Division'), ' '] : null, /labo/i.test(sv.Nom) && sv.Actif === 'Oui' ? null : [h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale(sv.ParentId ? 'Renommer la division' : 'Renommer le service', h('div.champ', h('label', sv.ParentId ? 'Nom de la division' : 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
               fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => { try { await U.appel('saveService', { id: sv.ID, fsId, nom: n }); fermer(); dessiner(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')]); } }, 'Renommer'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setServiceActif', { id: sv.ID, actif: sv.Actif !== 'Oui' }); dessiner(); } catch (e) { U.toast(e.message, true); } } }, sv.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')]))))))
           : h('p.muet', 'Aucun service : les acteurs voient alors les données du centre entier.'));
@@ -425,11 +438,11 @@ const Admin = (function () {
       let mdp = '';
       const champ = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: e[k], oninput: ev => { e[k] = ev.target.value; } }));
       const svSel = h('select', { onchange: ev => { e.ServiceId = ev.target.value; } });
-      const blocSv = h('div.champ.w2', h('label', 'Service (l’acteur ne verra que les données de ce service)'), svSel);
+      const blocSv = h('div.champ.w2', h('label', 'Service ou division (l’acteur ne verra que ses données)'), svSel);
       async function chargerServices() {
         svSel.innerHTML = ''; svSel.appendChild(h('option', { value: '' }, '— Aucun : tout le centre —'));
         if (!e.FSId) return;
-        try { const r = await U.appel('listServices', { fsId: e.FSId }); r.services.filter(x => x.Actif === 'Oui' || x.ID === e.ServiceId).forEach(x => svSel.appendChild(h('option', { value: x.ID, selected: x.ID === e.ServiceId }, x.Nom))); } catch (x) { U.toast(x.message, true); }
+        try { const r = await U.appel('listServices', { fsId: e.FSId }); const noms = {}; r.services.forEach(x => { noms[x.ID] = x.Nom; }); r.services.filter(x => x.Actif === 'Oui' || x.ID === e.ServiceId).forEach(x => svSel.appendChild(h('option', { value: x.ID, selected: x.ID === e.ServiceId }, x.ParentId && noms[x.ParentId] ? noms[x.ParentId] + ' › ' + x.Nom : x.Nom))); } catch (x) { U.toast(x.message, true); }
       }
       const fsSel = h('select', { onchange: ev => { e.FSId = ev.target.value; e.ServiceId = ''; chargerServices(); } }, h('option', { value: '' }, '— Choisir —'),
         fsListe.filter(f => f.Actif === 'Oui' || f.ID === e.FSId).sort((a, b) => a.Commune.localeCompare(b.Commune) || a.Nom.localeCompare(b.Nom)).map(f => h('option', { value: f.ID, selected: f.ID === e.FSId }, f.Commune + ' — ' + f.Nom)));
@@ -440,7 +453,7 @@ const Admin = (function () {
       afficher(); chargerServices();
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Laisser vide : créé automatiquement', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
-      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), champ('Adresse e-mail *', 'Email'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
+      U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), champ('Adresse e-mail *', 'Email'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service ou de division (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
         focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'RCSE (toute sa zone sanitaire)'], ['DEPARTEMENT', 'Département (lecture seule)']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Nouveau mot de passe provisoire' : 'Mot de passe provisoire'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
           h('span.note', 'Envoyé par e-mail ; la personne devra le changer à la première connexion.'))),
@@ -452,7 +465,7 @@ const Admin = (function () {
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', focal ? h('h2', 'Acteurs de mon centre') : h('h1', 'Comptes'), h('p', 'Identifiants et mots de passe de tous les comptes. Les modifications faites ici ou directement dans l’onglet « Utilisateurs » du Google Sheet s’appliquent dans les deux sens.')), h('button.btn', { onclick: () => modifier(null) }, 'Nouveau compte')),
       users.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Identifiant (téléphone)', 'Mot de passe', 'Rôle', focal ? 'Service' : 'Formation sanitaire / service', 'État', ''].map(t => h('th', t)))),
-        h('tbody', users.map(u => h('tr', h('td.auteur', U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo)), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), u.Role === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Surveillant / chef de service' : 'Agent') : (NOM_ROLE[u.Role] || u.Role))),
+        h('tbody', users.map(u => h('tr', h('td.auteur', U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo)), h('td', u.Telephone), h('td', motDePasse(u)), h('td', h('span.badge' + (u.Role === 'ADMIN' ? '.bleu' : ''), u.Role === 'ACTEUR' ? (u.Portee === 'RESP' ? (/ › /.test(u.ServiceNom || '') ? 'Chef de division' : 'Surveillant / chef de service') : 'Agent') : (NOM_ROLE[u.Role] || u.Role))),
           h('td', focal ? (u.ServiceNom || 'Tout le centre') : (u.FSNom ? u.FSNom + ' (' + u.Commune + ')' + (u.ServiceNom ? ' — ' + u.ServiceNom : '') : '—')),
           h('td', u.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge.rouge', u.Actif === 'Attente' ? 'En attente' : 'Désactivé')),
           h('td.droite', h('button.btn.sec.petit', { onclick: () => modifier(u) }, 'Modifier'), ' ',
