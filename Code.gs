@@ -1322,7 +1322,7 @@ function equipeZone_(a) {
   if (!estZone_(a)) fail_('Réservé à la zone sanitaire.');
   const sv = {}; lire_(SH.SERVICES).forEach(x => { sv[x.ID] = x.Nom; });
   const users = lire_(SH.USERS).filter(u => (roleDe_(u) === 'ACTEUR' || (roleDe_(u) === 'FOCAL' && !u.Portee)) && !estNomLabo_(sv[u.ServiceId] || ''));
-  const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune,
+  const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune, lien: lienNiveau_('F', f.Departement, f.ID),
     comptes: users.filter(u => u.FSId === f.ID).map(u => ({ nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone),
       role: roleDe_(u) === 'FOCAL' ? 'Point focal' : u.Portee === 'RESP' ? 'Responsable' : 'Agent', service: sv[u.ServiceId] || '',
       etat: u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' ? 'Pas encore connecté' : 'Connecté' })) }));
@@ -2790,13 +2790,13 @@ const ficheLabo_ = f => f.Type === 'fhv' || (f.Type === 'maladie' && estMeningit
 // Un échantillon de sang ou de LCR prélevé (toute fiche), ou déjà analysé : son envoi au laboratoire national peut être coché
 function echantillon_(f) {
   const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {};
-  return /sang|lcr/i.test([].concat(d.prelevements || [], d.prelType || []).join(' ')) || !!(l.par || l.convoye);
+  return /sang|lcr|selle/i.test([].concat(d.prelevements || [], d.prelType || []).join(' ')) || !!(l.par || l.convoye);
 }
 function estLabo_(a) { return !!(a.service && /labo/i.test(a.service.Nom)); }
 function fichesLabo_(a) {
   if (a.raw.Role !== 'ADMIN' && !estLabo_(a) && a.role !== 'FOCAL') fail_('Page réservée au laboratoire, au point focal et à l\u2019administrateur.');
-  // Laboratoire : méningite et FHV seulement ; point focal et administrateur : en plus, les fiches avec échantillon
-  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || (estZone_(a) ? couvertes_(a.raw).some(x => x.ID === f.FSId) : f.FSId === a.raw.FSId)) && (ficheLabo_(f) || (!estLabo_(a) && echantillon_(f))));
+  // Laboratoire : méningite et FHV (résultats), plus les autres fiches avec échantillon (envoi au national seulement), jamais l'hépatite
+  return lire_(SH.FICHES).filter(f => f.Statut !== 'Exclu' && (a.raw.Role === 'ADMIN' || (estZone_(a) ? couvertes_(a.raw).some(x => x.ID === f.FSId) : f.FSId === a.raw.FSId)) && (ficheLabo_(f) || (echantillon_(f) && !(estLabo_(a) && /h[ée]patite/i.test(String(f.Maladie))))));
 }
 function labListe_(a, p) {
   const annee = Number(aujourdhui_().slice(0, 4)), syn = {};
@@ -2811,6 +2811,8 @@ function labListe_(a, p) {
     const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
     return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid, codeEpid_(f)), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
+  // Fiche sans résultat à saisir : le laboratoire ne reçoit que l'identité du patient et de quoi repérer l'échantillon
+  if (estLabo_(a)) fiches.forEach(f => { if (!f.pourLabo) Object.assign(f, { age: '', prel: '', valeurs: {}, critere: '' }); });
   fiches.sort((x, y) => (x.saisi - y.saisi) || String(y.date).localeCompare(String(x.date)));
   return { ok: true, fiches: fiches, synthese: Object.keys(syn).map(k => syn[k]), saisie: estLabo_(a), convoyage: estLabo_(a) || a.role === 'FOCAL' };
 }

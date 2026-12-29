@@ -365,3 +365,7 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - **v201** : changement de responsable d'un centre avec l'accord du titulaire. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
 
 - **v202** : demandes d'admission et de changement de responsable en fenêtre bloquante sur toutes les pages. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v203** : le laboratoire voit aussi les patients prélevés (rougeole, etc.) pour l'envoi au laboratoire national, sans la fiche ; hépatite exclue. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v204** : « Mon équipe » avec filtres (commune, situation), partage de la liste et du lien d'inscription. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**

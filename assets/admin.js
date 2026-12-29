@@ -358,13 +358,38 @@ const Admin = (function () {
   async function equipeZone(zone) {
     const { centres } = await U.appel('equipeZone', {});
     const avec = centres.filter(c => c.comptes.length), total = centres.reduce((s, c) => s + c.comptes.length, 0);
+    const etat = { commune: '', situation: '' }, corps = h('div');
+    const partager = async message => {
+      try {
+        if (navigator.share) await navigator.share({ text: message });
+        else { await navigator.clipboard.writeText(message); U.toast('Message copié : collez-le dans WhatsApp ou un e-mail.'); }
+      } catch (e) {
+        if (e.name !== 'AbortError') U.modale('Message à partager', h('textarea', { readonly: true, rows: 10, style: 'width:100%' }, message), f => [h('button.btn', { onclick: f }, 'Fermer')]);
+      }
+    };
+    const inviter = c => partager('Bonjour. Le centre ' + c.nom + ' (' + c.commune + ') n’a pas encore de compte sur la plateforme de notification. Le responsable du centre crée son compte avec ce lien :\n' + location.href.split('#')[0] + '#/inscription/' + c.lien);
+    const filtres = () => centres.filter(c => (!etat.commune || c.commune === etat.commune) &&
+      (!etat.situation || (etat.situation === 'sans' ? !c.comptes.length : c.comptes.some(u => u.etat === 'Pas encore connecté'))));
+    function dessiner() {
+      const l = filtres();
+      corps.innerHTML = '';
+      const titre = etat.situation === 'sans' ? 'Centres sans compte' : etat.situation === 'attente' ? 'Centres avec des comptes pas encore connectés' : 'Comptes des centres';
+      corps.append(h('div.barre', { style: 'margin-bottom:12px' }, h('span', l.length + ' centre(s)'),
+        h('button.btn.petit', { type: 'button', disabled: !l.length, onclick: () => partager(titre + (etat.commune ? ' — commune de ' + etat.commune : '') + ' (' + l.length + ') :\n' +
+          l.map(c => '- ' + c.nom + ' (' + c.commune + ')' + (etat.situation === 'sans' ? '' : etat.situation === 'attente' ? ' : ' + c.comptes.filter(u => u.etat === 'Pas encore connecté').map(u => u.nom).join(', ') : ' : ' + c.comptes.length + ' compte(s)')).join('\n')) }, 'Partager la liste')),
+        ...l.map(c => h('div.carte', h('h3', c.nom + ' (' + c.commune + ') : ' + c.comptes.length + ' compte(s)'),
+          c.comptes.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Compte', 'Service', 'État'].map(t => h('th', t)))),
+            h('tbody', ['Point focal', 'Responsable', 'Agent'].flatMap(r => c.comptes.filter(u => u.role === r)).map(u => h('tr', h('td', u.nom), h('td', u.tel), h('td', u.role), h('td', u.service || 'Tout le centre'), h('td', u.etat))))))
+            : h('div', h('p.muet', 'Aucun compte pour ce centre.'), h('button.btn.sec.petit', { type: 'button', onclick: () => inviter(c) }, 'Partager le lien d’inscription')))));
+    }
+    const choix = (lib, cle, options) => h('select', { 'aria-label': lib, onchange: e => { etat[cle] = e.target.value; dessiner(); } }, options.map(o => h('option', { value: o[0] }, o[1])));
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', 'Mon équipe'), h('p', 'Les comptes de vos formations sanitaires, centre par centre.'))),
       h('div.compteurs', h('div.compteur', h('b', avec.length + '/' + centres.length), h('span', 'centres avec au moins un compte')), h('div.compteur', h('b', String(total)), h('span', 'comptes'))),
-      ...centres.map(c => h('div.carte', h('h3', c.nom + ' (' + c.commune + ') : ' + c.comptes.length + ' compte(s)'),
-        c.comptes.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Compte', 'Service', 'État'].map(t => h('th', t)))),
-          h('tbody', ['Point focal', 'Responsable', 'Agent'].flatMap(r => c.comptes.filter(u => u.role === r)).map(u => h('tr', h('td', u.nom), h('td', u.tel), h('td', u.role), h('td', u.service || 'Tout le centre'), h('td', u.etat))))))
-          : h('p.muet', 'Aucun compte pour ce centre.'))));
+      h('div.barre', { style: 'margin-bottom:10px' },
+        choix('Commune', 'commune', [['', 'Toutes les communes']].concat(Array.from(new Set(centres.map(c => c.commune))).sort().map(c => [c, c]))),
+        choix('Situation', 'situation', [['', 'Tous les centres'], ['sans', 'Sans compte'], ['attente', 'Comptes pas encore connectés']])), corps);
+    dessiner();
   }
 
   async function equipe(zone) {

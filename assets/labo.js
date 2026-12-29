@@ -128,7 +128,7 @@ const Labo = (function () {
     };
     const point = (nom, l) => h('tr', h('td', h('b', nom)), [l.length, l.filter(f => f.probable).length, l.filter(f => f.convoye).length, l.filter(f => f.probable && f.convoye).length].map(n => h('td', String(n))));
     function dessiner() {
-      const sem = r.fiches.filter(f => cle(f) === choisie), prets = sem.filter(f => f.epid);
+      const sem = r.fiches.filter(f => cle(f) === choisie), prets = sem.filter(f => f.epid && (f.pourLabo || !r.saisie));
       const vues = sem.filter(f => U.norm([f.patient, titre(f), f.service, f.epid].join(' ')).includes(U.norm(q)));
       const [an, s] = choisie.split('-');
       corps.innerHTML = '';
@@ -136,7 +136,7 @@ const Labo = (function () {
         h('div.barre', { style: 'margin-bottom:12px' }, h('button.btn', { type: 'button', disabled: !prets.length, onclick: () => pdf(prets, 'Fiches_S' + +s + '_' + an) }, 'PDF de toute la semaine (' + prets.length + ')'),
           sem.length > prets.length ? h('span.petit.muet', (sem.length - prets.length) + ' cas sans n° EPID, absent(s) du PDF') : ''),
         h('div.carte', h('div.defil', h('table.liste', h('thead', h('tr', ['PDF', 'Patient', 'Maladie', 'Service', 'N° EPID', 'Résultats', 'Probable', 'Envoyé au labo national'].map(t => h('th', t)))),
-          h('tbody', vues.map(f => h('tr', h('td', h('button.btn.sec.petit', { type: 'button', disabled: !f.epid, onclick: () => pdf([f], 'Fiche_' + f.epid + '_' + f.patient) }, 'PDF')), h('td', h('b', f.patient)), h('td', titre(f)), h('td', f.service || '—'), h('td', f.epid || h('span.muet', 'En attente')),
+          h('tbody', vues.map(f => h('tr', h('td', h('button.btn.sec.petit', { type: 'button', disabled: !f.epid || (r.saisie && !f.pourLabo), onclick: () => pdf([f], 'Fiche_' + f.epid + '_' + f.patient) }, 'PDF')), h('td', h('b', f.patient)), h('td', titre(f)), h('td', f.service || '—'), h('td', f.epid || h('span.muet', 'En attente')),
             h('td', f.pourLabo ? h('a.btn.petit' + (f.saisi ? '.sec' : ''), { href: '#/fiche/' + f.id }, f.saisi ? 'Voir / modifier' : r.saisie ? 'Renseigner' : 'Voir') : '—'),
             h('td', !f.men ? '—' : f.probable === null ? 'En attente' : f.probable ? h('span.badge.rouge', 'Oui') : 'Non'),
             h('td', bascule(f)))))))),
