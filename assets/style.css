@@ -757,3 +757,13 @@ input[type="file"], select { max-width: 100%; }
 .champ-mdp > input { flex: 1; min-width: 0; }
 .champ-mdp > .oeil { flex: none; display: inline-flex; padding: 8px; background: none; border: 1px solid var(--trait-2); border-radius: 8px; color: inherit; cursor: pointer; }
 input::-ms-reveal { display: none; }
+
+.lateral nav a svg { color: var(--ic, #fff); opacity: 1; }
+.lateral nav a[aria-current="page"] svg { filter: brightness(.55) saturate(1.6); }
+.lat-cat { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 40px; padding: 8px 12px; background: rgba(255,255,255,.08); border: 0; border-radius: 8px; color: #fff; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.lat-cat::after { content: "▸"; }
+.lat-cat[aria-expanded="true"]::after { content: "▾"; }
+.lat-corps { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; }
+.lat-corps.ferme { display: none; }
+@media (min-width: 901px) { body.lat-reduit .lat-cat { display: none; } body.lat-reduit .lat-corps { display: flex; padding-left: 0; } }
+.lateral .marque { min-width: 0; } .lateral .marque small { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }

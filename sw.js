@@ -1,12 +1,12 @@
 /* Service worker minimal : permet l'installation et charge l'interface hors connexion.
    Les appels à l'API (Google Apps Script) ne sont jamais mis en cache. */
-const VERSION = 'notif-v231';
+const VERSION = 'notif-v234';
 const COQUILLE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './assets/icons/apple-touch-icon.png',
-  './assets/style.css?v=227',
+  './assets/style.css?v=233',
   './assets/installer.js?v=130',
   './assets/config.js?v=185',
   './assets/geo.js?v=130',
@@ -35,7 +35,7 @@ const COQUILLE = [
   './assets/spotrep.js?v=231',
   './assets/analyse.js?v=200',
   './assets/cibles.js?v=200',
-  './assets/app.js?v=231',
+  './assets/app.js?v=234',
   './assets/adapter.js?v=179',
   './assets/icons/icon-192.png',
   './assets/icons/logo.png',

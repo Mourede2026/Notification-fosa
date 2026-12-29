@@ -75,6 +75,28 @@
     agents: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M17 8h5"/>',
     comptes: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'
   };
+  // Icônes ajoutées (seulement si l'entrée n'en a pas déjà une)
+  Object.entries({"spotrep": "<path d=\"M6 3h8l4 4v14H6zM14 3v4h4M12 10v5M12 18h.01\"/>", "transmissions": "<path d=\"M22 2L11 13M22 2l-7 20-4-9-9-4z\"/>", "cibles": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>", "synthese": "<path d=\"M5 3h14v18H5zM9 8h6M9 12h6M9 16h4\"/>", "rapport": "<path d=\"M5 3h14v18H5zM9 8h6M9 12h6M9 16h4\"/>", "bord": "<path d=\"M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z\"/>", "courbes": "<path d=\"M3 3v18h18M6 15l4-5 4 3 6-7\"/>", "archives": "<path d=\"M3 4h18v4H3zM5 8v12h14V8M10 12h4\"/>", "suivi": "<path d=\"M4 6h16v15H4zM8 3v6M16 3v6M8 15l3 3 5-6\"/>", "agents": "<circle cx=\"9\" cy=\"8\" r=\"3\"/><path d=\"M3 20c0-4 3-6 6-6s6 2 6 6M18 8v6M15 11h6\"/>", "equipe": "<circle cx=\"8\" cy=\"9\" r=\"3\"/><circle cx=\"17\" cy=\"10\" r=\"2.5\"/><path d=\"M2 20c0-4 3-6 6-6s6 2 6 6M15 15c4 0 7 2 7 5\"/>", "comptes": "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c0-5 4-7 8-7s8 2 8 7\"/>", "compte": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/><path d=\"M6 18c2-4 10-4 12 0\"/>", "fs": "<path d=\"M4 21V5h16v16M2 21h20M12 8v6M9 11h6M10 21v-4h4v4\"/>", "zones": "<path d=\"M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15\"/>", "investigations": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"M15 15l6 6\"/>"}).forEach(([k, v]) => { if (!ICONES[k]) ICONES[k] = v; });
+  // Menu rangé par catégories repliables, une couleur par catégorie
+  const CATEGORIES = [['Cas et investigations', '#ffd166', 'fiches spotrep audits investigations labo spsmeh'],
+    ['Rapports et transmissions', '#ffb088', 'synthese rapport transmissions archives export'],
+    ['Épidémies et alertes', '#ff9d9d', 'epidemies agregat/flambees cibles'],
+    ['Analyses et cartes', '#7ee0ff', 'bord courbes carte analyse suivi'],
+    ['Équipes et structures', '#c9b6ff', 'equipe agents comptes fs zones liens tranches supprimer'],
+    ['Affichage et mon compte', '#a8f0a0', 'affichage boucle lien guide compte']];
+  function menu(nav, lien) {
+    const h = U.h, liens = nav.filter(n => typeof n !== 'string'), cle = n => n[0].replace('#/', '');
+    const tete = liens.filter(n => ['accueil', 'notifier'].indexOf(cle(n)) !== -1).map(n => lien(n, '#ffffff'));
+    const classes = CATEGORIES.map(c => c[2].split(' ')), reste = liens.filter(n => ['accueil', 'notifier'].indexOf(cle(n)) === -1);
+    const groupes = CATEGORIES.map(([titre, couleur], i) => {
+      const dedans = reste.filter(n => classes[i].indexOf(cle(n)) !== -1 || (i === 0 && !classes.some(c => c.indexOf(cle(n)) !== -1)));
+      if (!dedans.length) return null;
+      const corps = h('div.lat-corps.ferme', dedans.map(n => lien(n, couleur)));
+      const b = h('button.lat-cat.lat-txt', { type: 'button', 'aria-expanded': 'false', onclick: () => b.setAttribute('aria-expanded', String(!corps.classList.toggle('ferme'))) }, titre);
+      return [b, corps];
+    }).filter(Boolean);
+    return tete.concat(...groupes);
+  }
   const icone = href => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[href.replace('#/', '')] || '') + '</svg>';
   window.iconeOnglet = icone;
   const AVATAR_MINI = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#9aa9a3"/><circle cx="32" cy="24" r="11" fill="#fff"/><path d="M10 54c2-12 11-18 22-18s20 6 22 18a32 32 0 0 1-44 0z" fill="#fff"/></svg>';
@@ -209,7 +231,7 @@
     if (!labo() && !collecteur()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/analyse', 'Analyse des données']); }
     if (droitTranches()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/tranches', 'Tranches d’âge']); }
     const contenu = h('main.contenu', { id: 'contenu' });
-    const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle() : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
+    const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle().replace(/^Zone sanitaire /, '') : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
     try { document.body.classList.toggle('lat-reduit', localStorage.getItem('notif_lat_reduit') === '1'); } catch (e) { /* stockage indisponible */ }
     const basculer = () => { const r = document.body.classList.toggle('lat-reduit'); try { localStorage.setItem('notif_lat_reduit', r ? '1' : '0'); } catch (e) { /* ignoré */ } };
@@ -219,7 +241,7 @@
     racine.append(h('div.appli',
       h('aside.lateral', { id: 'lateral', 'aria-label': 'Menu principal' },
         h('div.lat-marque', h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 36, height: 36 }), h('div.marque.lat-txt', 'Notification des cas', h('small', sousTitre))),
-        h('nav', { 'aria-label': 'Navigation' }, nav.map(n => typeof n === 'string' ? h('div.lat-groupe.lat-txt', n) : h('a', { href: n[0], 'data-r': n[0], title: n[1], onclick: fermer, html: icone(n[0]) }, h('span.lat-txt', n[1])))),
+        h('nav', { 'aria-label': 'Navigation' }, menu(nav, (n, couleur) => h('a', { href: n[0], 'data-r': n[0], title: n[1], style: '--ic:' + couleur, onclick: fermer, html: icone(n[0]) }, h('span.lat-txt', n[1])))),
         h('div.lat-pied', h('a.moi-lat', { href: '#/compte', title: 'Mon compte', onclick: fermer }, h('span.avatar-mini', session.user.Photo ? h('img', { src: session.user.Photo, alt: '' }) : h('span', { html: AVATAR_MINI })), h('span.lat-txt', h('b', nom || 'Mon compte'), h('small', estAdmin() ? 'Administrateur' : session.user.Role === 'ACTEUR' ? 'Acteur' : session.user.Role === 'SPSMEH' ? 'SPSMEH' : 'Point focal'))),
           h('button.lat-quitter', { type: 'button', onclick: quitter, title: 'Quitter' }, h('span.lat-txt', 'Quitter')),
           h('button.lat-bascule', { type: 'button', onclick: basculer, title: 'Réduire / agrandir le panneau', 'aria-label': 'Réduire ou agrandir le panneau', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>' }))),
@@ -446,6 +468,8 @@
     else if (collecteur() && ['notifier', 'fiche', 'fiches', 'compte', 'labo', 'guide'].indexOf(page) === -1) page = 'notifier';
     if (session.user.Role === 'AGENT' && (page === 'boucle' || page === 'lien')) page = 'accueil';
     document.querySelectorAll('.lateral nav a').forEach(a => { const ok = a.dataset.r === '#/' + page || (page === 'fiche' && a.dataset.r === '#/fiches') || (page === 'notifier' && a.dataset.r === '#/notifier') || (page === 'agregat' && a.dataset.r === '#/notifier') || (page === 'investigation' && a.dataset.r === '#/investigations'); if (ok) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const actif = document.querySelector('.lateral nav a[aria-current="page"]'), corps = actif && actif.closest('.lat-corps');
+    if (corps) { corps.classList.remove('ferme'); corps.previousElementSibling.setAttribute('aria-expanded', 'true'); }
     const moi = ++numRoute;
     if (!doux) { contenu.innerHTML = ''; contenu.appendChild(squelette()); window.scrollTo(0, 0); }
     document.body.classList.remove('lat-ouvert');
