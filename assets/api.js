@@ -78,6 +78,8 @@ const U = (function () {
       try {
         const r = await reseau(action, payload); File.oublier(action, payload);
         if (action === 'changePassword' || action === 'premiereConnexion') await HorsLigne.changerMdp(payload.nouveau);
+        const s = (action === 'changePassword' || (action === 'spsmehCompte' && payload.nouveau)) && Session.get();
+        if (s && s.user) { s.user.Provisoire = ''; Session.set(s.token, s.user, s.fs); window.dispatchEvent(new Event('compte-maj')); }
         return r;
       }
       catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, avecDivision(action, payload)); throw e; }

@@ -373,7 +373,7 @@ const Admin = (function () {
   async function equipeZone(zone) {
     const { centres } = await U.appel('equipeZone', {});
     const etat = { commune: '', secteur: '', situation: '' }, corps = h('div');
-    const SITUATIONS = [['Connecté', 'Vraiment connectés'], ['Pas encore connecté', 'Compte créé, paramétrage non terminé'],
+    const SITUATIONS = [['Connecté', 'Vraiment connectés'], ['Pas encore connecté', 'Compte créé, jamais connecté'],
       ['En attente', 'Inscrits, en attente de validation'], ['Désactivé', 'Comptes désactivés'], ['sans', 'Centres sans compte']];
     const lignes = (cle, l) => cle === 'sans' ? l.filter(c => !c.comptes.length).map(c => c.nom + ' (' + c.commune + ')')
       : l.flatMap(c => c.comptes.filter(u => u.etat === cle).map(u => u.nom + ' – ' + c.nom));

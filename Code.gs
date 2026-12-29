@@ -28,7 +28,7 @@ const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires'
 const COLS = {
   Supprimees: ['ID', 'Le', 'Par'],
   RapportsZones: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'ValidePar', 'ValideParId', 'DateValidation'],
-  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse', 'Remplace'],
+  Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'ConnecteLe', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse', 'Remplace'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
     'Patient', 'Sexe', 'AgeAns', 'Statut', 'Deces', 'DecesType', 'CreePar', 'DateSaisie', 'ModifiePar', 'DateModification', 'Donnees', 'ServiceId', 'ServiceNom', 'NumEpid', 'CreeParId'],
@@ -117,10 +117,10 @@ function route_(action, payload, token) {
     if (action === 'analyse') return analyseEcran_(ac, payload || {});
     return ACTIONS_CONNECTE[action](ac, payload || {});
   }
-  const user = dansDivision_(verifierToken_(token), String(payload._div || ''));
+  const compte = verifierToken_(token);
+  marquerUtilise_(compte);
+  const user = dansDivision_(compte, String(payload._div || ''));
   definirPortee_(user, action, payload);
-  // Mot de passe provisoire : rien n'est accessible avant de l'avoir remplacé
-  if (user.Provisoire === 'Oui' && ['me', 'premiereConnexion', 'getDecoupage'].indexOf(action) === -1) fail_('Changez d\u2019abord votre mot de passe provisoire.');
   const actor = { user: publicUser_(user), raw: user, role: roleDe_(user), fs: user.FSId ? fsParId_(user.FSId) : null, service: user.ServiceId ? serviceParId_(user.ServiceId) : null };
   if (['tableauBord', 'courbe', 'carte', 'synthese', 'exportRapports', 'archivesZones', 'analyse'].indexOf(action) !== -1) actor.terr = perimetre_(user);
   if (action === 'lienEcran') {
@@ -683,6 +683,7 @@ function login_(p) {
   if (String(u.Actif) === 'Attente') fail_('Votre inscription attend la validation du point focal ou de l\u2019administrateur.');
   if (String(u.Actif) !== 'Oui') fail_('Ce compte est désactivé. Contactez l\u2019administrateur.');
   cache.remove(cle);
+  marquerUtilise_(u);
   if (roleDe_(u) === 'FOCAL') assurerCompteLabo_(u.FSId);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
   if (roleDe_(u) !== 'ADMIN' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
@@ -727,10 +728,10 @@ function courriel_(email, sujet, lignes, pieces) {
   } catch (e) { console.error(e); return false; }
 }
 const mdpProvisoire_ = () => 'Nc-' + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
-function champsProvisoires_(mdp) { const sel = Utilities.getUuid(); return { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', Secours: '', SecoursFin: '' }; }
-const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Vous devrez le changer à la première connexion.']);
+function champsProvisoires_(mdp) { const sel = Utilities.getUuid(); return { Sel: sel, Hash: hash_(sel, mdp), MotDePasse: mdp, Provisoire: 'Oui', ConnecteLe: '', Secours: '', SecoursFin: '' }; }
+const envoyerAcces_ = (u, mdp) => courriel_(u.Email, 'votre accès', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Nom d\u2019utilisateur : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Changez-le dès votre première connexion, dans « Mon compte » : sans cela votre compte n\u2019est pas sécurisé.']);
 const envoyerAdmission_ = (u, mdp) => courriel_(u.Email, 'votre compte est accepté', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Votre inscription est validée : vous êtes admis sur la plateforme.', '',
-  'Numéro de téléphone : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Connectez-vous avec ces deux informations ; la plateforme vous demandera de choisir votre mot de passe.']);
+  'Numéro de téléphone : ' + u.Telephone, 'Mot de passe provisoire : ' + mdp, '', 'Connectez-vous avec ces deux informations, puis choisissez votre mot de passe dans « Mon compte ».']);
 const confirmerChangement_ = u => courriel_(u.Email, 'mot de passe modifié', ['Bonjour ' + u.Prenom + ' ' + u.Nom + ',', '', 'Le mot de passe du compte ' + u.Telephone + ' vient d\u2019être modifié.', 'Si ce n\u2019est pas vous, prévenez votre responsable.']);
 
 // Première connexion : nouveau mot de passe, e-mail, signature et cachet
@@ -1343,8 +1344,17 @@ function posteDe_(u) {
   if (!f || n === 'CENTRE') return 'CENTRE|' + u.FSId;
   return n + '|' + (n === 'DEPARTEMENT' ? cleDep_(f.Departement) : n === 'ZONE' ? cleZS_(f.Departement, f.ZoneSanitaire) : cleDep_(f.Departement) + '|' + f.Commune);
 }
-// Compte « libre » : créé d'office, jamais personnalisé (ni e-mail, ni mot de passe choisi)
-const libre_ = u => !String(u.Email || '').trim() && String(u.Provisoire) === 'Oui';
+// Un compte utilisé avec son mot de passe provisoire n'est plus « libre » : on retient sa première utilisation
+function marquerUtilise_(u) {
+  if (String(u.Provisoire) !== 'Oui' || u.ConnecteLe) return;
+  u.ConnecteLe = maintenant_();
+  avecVerrou_(() => {
+    const frais = lire_(SH.USERS).find(x => x.ID === u.ID);
+    if (frais && !frais.ConnecteLe) ecrireLigne_(SH.USERS, Object.assign({}, frais, { ConnecteLe: u.ConnecteLe }), frais._row);
+  });
+}
+// Compte « libre » : créé d'office, jamais utilisé ni personnalisé (ni e-mail, ni mot de passe choisi, ni connexion)
+const libre_ = u => !String(u.Email || '').trim() && String(u.Provisoire) === 'Oui' && !u.ConnecteLe;
 // Renvoie la ligne libre à réutiliser pour ce poste ; refuse si le poste a déjà son titulaire
 function lignePoste_(tous, neuf) {
   const memes = tous.filter(u => roleDe_(u) === 'FOCAL' && String(u.Actif) !== 'Non' && !u.Remplace && posteDe_(u) === posteDe_(neuf));
@@ -1444,7 +1454,7 @@ function equipeZone_(a) {
   const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune, secteur: String(f.Secteur || 'Public'), lien: lienNiveau_('F', f.Departement, f.ID),
     comptes: users.filter(u => u.FSId === f.ID).map(u => ({ nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone),
       role: roleDe_(u) === 'FOCAL' ? 'Point focal' : u.Portee === 'RESP' ? 'Responsable' : 'Agent', service: sv[u.ServiceId] || '',
-      etat: u.Actif === 'Attente' ? 'En attente' : u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' ? 'Pas encore connecté' : 'Connecté' })) }));
+      etat: u.Actif === 'Attente' ? 'En attente' : u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' && !u.ConnecteLe ? 'Pas encore connecté' : 'Connecté' })) }));
   return { ok: true, centres: centres.sort((x, y) => String(x.commune).localeCompare(String(y.commune)) || String(x.nom).localeCompare(String(y.nom))) };
 }
 
@@ -3191,7 +3201,7 @@ function spsmehCompte_(a, p) {
   return avecVerrou_(() => {
     if (lire_(SH.USERS).some(x => x.ID !== a.raw.ID && normTel_(x.Telephone) === ident)) fail_('Cet identifiant est déjà utilisé.');
     const u = Object.assign({}, a.raw, { Telephone: ident });
-    if (p.nouveau) { u.Sel = Utilities.getUuid(); u.Hash = hash_(u.Sel, String(p.nouveau)); u.MotDePasse = ''; }
+    if (p.nouveau) { u.Sel = Utilities.getUuid(); u.Hash = hash_(u.Sel, String(p.nouveau)); u.MotDePasse = ''; u.Provisoire = ''; }
     ecrireLigne_(SH.USERS, u, a.raw._row);
     if (p.nouveau) confirmerChangement_(u);
     return { ok: true, identifiant: ident };

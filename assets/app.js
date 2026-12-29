@@ -150,47 +150,19 @@
         } catch (x) { b.disabled = false; U.toast(x.message, true); }
       } }, 'Envoyer')]);
   }
-  const aCompleter = () => session.user.Role !== 'ECRAN' && (session.user.Provisoire === 'Oui' || session.user.Email === '');
-  // Ancien compte sans e-mail : on l'associe, le mot de passe reste le même
-  function ecranAssocier() {
-    const h = U.h, u = session.user, f = { telephone: '', email: '', motDePasse: '' };
-    const msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
-    const champ = (lib, k, type, auto) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), h('input', { type, required: true, autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
-    const btn = h('button.btn.bloc', { type: 'submit' }, 'Associer mon e-mail');
-    racine.innerHTML = '';
-    racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
-      e.preventDefault(); msg.hidden = true; btn.disabled = true;
-      try { const r = await U.appel('associerEmail', f); r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); U.toast('Adresse e-mail enregistrée.'); demarrer(); }
-      catch (x) { msg.textContent = x.message; msg.hidden = false; btn.disabled = false; }
-    } }, h('h1', 'Associez un e-mail à votre compte'),
-      h('p', 'Elle vous permettra de recevoir votre mot de passe si vous l’oubliez. Votre mot de passe ne change pas.'), msg,
-      champ('Numéro de téléphone ou identifiant *', 'telephone', 'tel', 'username'), champ('Adresse e-mail *', 'email', 'email', 'email'), champ('Mot de passe actuel *', 'motDePasse', 'password', 'current-password'), btn,
-      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
+  // Compte à compléter : un rappel en rouge, qui n'empêche jamais de travailler
+  function majRappel() {
+    const zone = document.getElementById('rappel-compte'); if (!zone || !session) return;
+    const u = session.user, admin = u.Role === 'ADMIN', collectif = admin || u.Role === 'SPSMEH' || labo();
+    const agent = u.Role === 'ACTEUR' && u.Portee !== 'RESP';
+    const manque = [];
+    if (u.Provisoire === 'Oui') manque.push('Compte non sécurisé : changez le mot de passe provisoire, d’autres peuvent le voir.');
+    const pieces = [!collectif && !u.Signature ? 'signature' : '', !collectif && !agent && !(u.Cachet || (session.fs && session.fs.Cachet)) ? 'cachet' : ''].filter(Boolean);
+    if (pieces.length) manque.push('Ajoutez votre ' + pieces.join(' et votre ') + ', sinon vos notifications risquent d’être rejetées.');
+    if (u.Email === '') manque.push('Ajoutez votre e-mail pour récupérer un mot de passe oublié.');
+    zone.replaceChildren(...(manque.length ? [U.h('div.alerte.rouge.rappel-compte', { role: 'alert' }, manque.join(' '), ' ', U.h('a', { href: '#/compte' }, U.h('b', 'Compléter mon compte')))] : []));
   }
-  // Première connexion : mot de passe personnel, e-mail, signature et cachet
-  function ecranPremiere() {
-    const h = U.h, u = session.user, f = { email: u.Email || '', nouveau: '', confirmation: '', signature: '', cachet: '' };
-    const msg = h('div.alerte.rouge', { hidden: true, role: 'alert' });
-    const dire = t => { msg.textContent = t; msg.hidden = false; msg.scrollIntoView(); };
-    const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
-    const saisie = (k, type) => h('input', { type, required: true, value: f[k], autocomplete: type === 'password' ? 'new-password' : 'email', oninput: e => { f[k] = e.target.value; } });
-    const apSig = h('div.apercu-image'), apCachet = h('div.apercu-image');
-    const agent = u.Role === 'ACTEUR' && u.Portee !== 'RESP';   // l'agent signe seulement
-    const signer = img => { f.signature = img; apSig.replaceChildren(h('img', { src: img, alt: 'Votre signature' })); };
-    const fichier = fn => champImage(async e => { const fic = e.target.files[0]; e.target.value = ''; if (fic) try { await fn(fic); } catch (x) { dire(x.message); } });
-    racine.innerHTML = '';
-    racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
-      e.preventDefault(); msg.hidden = true;
-      if (f.nouveau !== f.confirmation) return dire('La confirmation ne correspond pas au nouveau mot de passe.');
-      try { const r = await U.appel('premiereConnexion', f); r.user.ServiceNom = u.ServiceNom; U.Session.set(session.token, r.user, session.fs); session = U.Session.get(); U.toast('Mot de passe modifié. Un e-mail de confirmation vous est envoyé.'); demarrer(); }
-      catch (x) { dire(x.message); }
-    } }, h('h1', 'Changez votre mot de passe'), h('div.alerte', { role: 'status' }, 'Vous devez changer votre mot de passe provisoire avant de continuer.'), msg,
-      champ('Adresse e-mail *', saisie('email', 'email')), champ('Nouveau mot de passe * (6 caractères minimum)', saisie('nouveau', 'password')), champ('Confirmer le mot de passe *', saisie('confirmation', 'password')),
-      champ('Ma signature (photo sur papier blanc)', fichier(async x => signer(await signaturePhoto(x)))), apSig,
-      agent ? null : champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), agent ? null : apCachet,
-      h('button.btn.bloc', { type: 'submit' }, 'Enregistrer'),
-      h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
-  }
+  window.addEventListener('compte-maj', () => { if (session) { session = U.Session.get(); majRappel(); } });
   function ecranConnexion() {
     const invitation = lienService();
     window.onbeforeunload = null;
@@ -252,7 +224,8 @@
       h('div.voile-lat', { onclick: fermer }),
       h('div.principal',
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
-        choixDivision(), Offline.bandeau(), contenu)));
+        choixDivision(), h('div', { id: 'rappel-compte' }), Offline.bandeau(), contenu)));
+    majRappel();
     return contenu;
   }
 
@@ -458,7 +431,7 @@
   }
 
   async function route(doux) {
-    if (!session || (aCompleter() && session.user.Role !== 'ECRAN')) return;
+    if (!session) return;
     if (session.user.Role === 'ECRAN') return Ecran.demarrer();
     if (!session.decoupage) { session.decoupage = true; U.appel('getDecoupage', {}).then(r => { Object.assign(DECOUPAGE, r.communes); try { localStorage.setItem('notif_sigles', JSON.stringify(r.sigles || {})); localStorage.setItem('notif_fs', JSON.stringify(r.fsPubliques || [])); } catch (e) { /* stockage indisponible */ } }).catch(() => { /* valeurs de départ */ }); } // sans bloquer l'affichage
     saisie = false;
@@ -546,7 +519,7 @@
   // Demandes à valider (remplacement du responsable, admissions) : fenêtre bloquante sur toutes les pages
   let verifEnCours = false;
   async function verifierDemandes() {
-    if (verifEnCours || !session || session.user.Role === 'ECRAN' || aCompleter() || !navigator.onLine || document.getElementById('blocage')) return;
+    if (verifEnCours || !session || session.user.Role === 'ECRAN' || !navigator.onLine || document.getElementById('blocage')) return;
     verifEnCours = true;
     let r; try { r = await U.appel('remplacement', {}); } catch (e) { return; } finally { verifEnCours = false; }
     if (!session || document.getElementById('blocage')) return;
@@ -611,15 +584,12 @@
 
   // ---------------------------------------------------------------- Choix de la fiche
   async function choixFiche(zone) {
-    const sansSignature = !session.user.Signature, agent = session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP', sansCachet = !agent && !(session.user.Cachet || (session.fs && session.fs.Cachet));
-    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? 'votre cachet' : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
         h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA et near miss'))));
     if (collecteur() || coord() || session.user.AvecDivisions) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
-    if (rappel) zone.firstChild.after(rappel);
     const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);   // fiches saisies hors connexion, pas encore envoyées
     if (att) zone.append(att);
   }
@@ -1171,13 +1141,12 @@
     // Demande au navigateur de ne pas effacer la session ni les fiches en attente
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (!session || autreLien()) return ecranConnexion();   // le lien d'un service passe avant toute session ouverte
-    if (aCompleter()) return session.user.Provisoire === 'Oui' ? ecranPremiere() : ecranAssocier();
     structure(); route();
     if (session.user.Role !== 'ADMIN' && session.user.Role !== 'ECRAN') { Offline.demarrer(); preparerHorsLigne(); }
     if (!dep()) prechauffer();
     try {
       const r = await U.appel('me'), photo = session.user.Photo || ''; if (r.service) r.user.ServiceNom = r.service.Nom;
-      U.Session.set(session.token, r.user, r.fs); session = U.Session.get();
+      U.Session.set(session.token, r.user, r.fs); session = U.Session.get(); majRappel();
       const mini = (r.user.Photo || '') !== photo && document.querySelector('.avatar-mini');
       if (mini) mini.replaceChildren(r.user.Photo ? h('img', { src: r.user.Photo, alt: '' }) : h('span', { html: AVATAR_MINI }));
     } catch (e) { /* géré dans appel */ }

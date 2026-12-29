@@ -154,6 +154,8 @@ table.rapport .sep { border-left: 2px solid var(--trait); }
 .toast.erreur { background: var(--rouge); }
 .chargement { padding: 40px; text-align: center; color: var(--encre-2); }
 .alerte { background: var(--ocre-pale); border: 1px solid #ecc88b; color: #6e3d00; border-radius: var(--rayon); padding: 10px 14px; margin-bottom: 14px; }
+.alerte.rappel-compte { font-size: .82rem; line-height: 1.35; padding: 6px 10px; margin: 8px 8px 0; } .alerte.rappel-compte a { color: inherit; text-decoration: underline; }
+@media print { #rappel-compte { display: none !important; } }
 .alerte.rouge { background: var(--rouge-pale); border-color: #efb4ae; color: #7a1a12; }
 
 @media (max-width: 860px) {
