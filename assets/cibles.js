@@ -154,7 +154,7 @@ const Cibles = (function () {
     const f = { m: liste(FicheSchemas.MALADIES_EPI.map(m => [m, m])), niv: liste([['arrondissement', 'Par arrondissement'], ['commune', 'Par commune'], ['zone', 'Toute la zone']]), mode: liste([['cas', 'Nombre de cas'], ['100k', 'Pour 100 000 habitants']]), sem: nombre(1), baseA: liste([['suspects', 'Cas suspects'], ['confirmes', 'Cas confirmés']]), alerte: nombre(''), baseE: liste([['confirmes', 'Cas confirmés'], ['suspects', 'Cas suspects']]), epidemie: nombre('') };
     const libelles = { m: 'Maladie', niv: 'Unité', mode: 'Mesure', sem: 'Sur combien de semaines', baseA: 'Alerte basée sur les', alerte: 'Seuil d’alerte', baseE: 'Épidémie basée sur les', epidemie: 'Seuil d’épidémie' };
     const ajouter = () => {
-      const c = { m: f.m.value, niv: f.niv.value, mode: f.mode.value, baseA: f.baseA.value, baseE: f.baseE.value, sem: Math.min(52, Math.max(1, Math.round(+f.sem.value) || 1)), alerte: +f.alerte.value, epidemie: +f.epidemie.value };
+      const c = { m: f.m.value, niv: f.niv.value, mode: f.mode.value, baseA: f.baseA.value, baseE: f.baseE.value, sem: Math.min(53, Math.max(1, Math.round(+f.sem.value) || 1)), alerte: +f.alerte.value, epidemie: +f.epidemie.value };
       if (!c.alerte && !c.epidemie) return U.toast('Indiquez au moins un seuil.', true);
       d.criteres = d.criteres.filter(x => x.m !== c.m || x.niv !== c.niv).concat(c); enregistrer();
     };

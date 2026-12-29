@@ -58,7 +58,7 @@ const Analyse = (function () {
   // ---------------------------------------------------------------- requête
   function nouvelle(source) {
     const an = U.semaineEpi(U.today()).annee;
-    const q = { type: 'tableau', source: source || 'fiches', periode: { mode: 'annee', a1: an, s1: 1, a2: an, s2: 52 }, lignes: ['Maladie / événement'], colonnes: ['Sexe'], sel: {}, org: [], pct: '' };
+    const q = { type: 'tableau', source: source || 'fiches', periode: { mode: 'annee', a1: an, s1: 1, a2: an, s2: 53 }, lignes: ['Maladie / événement'], colonnes: ['Sexe'], sel: {}, org: [], pct: '' };
     if (q.source === 'rapports') Object.assign(q, { lignes: ['Rubrique'], colonnes: ['Tranche d’âge'], sel: { 'Section': ['Maladies'], 'Indicateur': ['Suspects'] } });
     if (q.source === 'taux') Object.assign(q, { lignes: ['Zone sanitaire'], colonnes: ['Indicateur'], sel: { 'Indicateur': ['Complétude (%)', 'Promptitude (%)'] } });
     return q;
@@ -393,7 +393,7 @@ const Analyse = (function () {
       if (n !== numero) return;
       // Semaines terminées de la période, dans l’ordre du temps
       const semainesP = [], debut = b.a1 * 100 + b.s1;
-      let w = b.s2 >= 53 ? U.semainePrec(b.a2 + 1, 1) : { annee: b.a2, semaine: b.s2 };
+      let w = b.s2 >= U.nbSemaines(b.a2) ? U.semainePrec(b.a2 + 1, 1) : { annee: b.a2, semaine: b.s2 };
       if (w.annee * 100 + w.semaine >= cur.annee * 100 + cur.semaine) w = U.semainePrec(cur.annee, cur.semaine);
       for (; w.annee * 100 + w.semaine >= debut; w = U.semainePrec(w.annee, w.semaine)) semainesP.unshift(w.annee * 100 + w.semaine);
       const nomType = t => (FS.SCHEMAS[t] || {}).court || t;
@@ -407,11 +407,11 @@ const Analyse = (function () {
       if (zones.indexOf(silence.zone) === -1) silence.zone = '';
       const an = cur.annee, p = silence.periode;
       const liste = (val, opts, fn, lib) => h('select', { 'aria-label': lib, onchange: e => { fn(+e.target.value); actualiser(); } }, opts.map(o => h('option', { value: o, selected: o === val }, lib.indexOf('emaine') === -1 ? o : sem(o))));
-      const semaines = Array.from({ length: 52 }, (x, i) => i + 1), annees = [0, 1, 2, 3].map(i => an - i);
+      const semaines = Array.from({ length: 53 }, (x, i) => i + 1), annees = [0, 1, 2, 3].map(i => an - i);
       barre.replaceChildren(choix,
         h('select', { 'aria-label': 'Période', onchange: e => { silence.periode = Object.assign({}, bornesPeriode(silence.periode), { mode: e.target.value }); actualiser(); } }, PERIODES.map(([v, l]) => h('option', { value: v, selected: p.mode === v }, l))),
         ...(p.mode !== 'perso' ? [] : [h('span', 'de'), liste(p.s1, semaines, v => { p.s1 = v; }, 'Semaine de début'), liste(p.a1, annees, v => { p.a1 = v; if (p.a2 < v) p.a2 = v; }, 'Année de début'),
-          h('span', 'à'), liste(Math.min(52, p.s2), semaines, v => { p.s2 = v; }, 'Semaine de fin'), liste(p.a2, annees, v => { p.a2 = v; if (p.a1 > v) p.a1 = v; }, 'Année de fin')]),
+          h('span', 'à'), liste(Math.min(53, p.s2), semaines, v => { p.s2 = v; }, 'Semaine de fin'), liste(p.a2, annees, v => { p.a2 = v; if (p.a1 > v) p.a1 = v; }, 'Année de fin')]),
         zones.length > 1 ? h('select', { 'aria-label': 'Zone sanitaire', onchange: e => { silence.zone = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Toutes les zones'), zones.map(z => h('option', { value: z, selected: silence.zone === z }, z))) : null);
       let tout = false;
       function dessiner() {

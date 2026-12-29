@@ -29,7 +29,7 @@ const Exporter = (function () {
   async function page(zone) {
     const h = U.h, cur = U.semaineEpi(U.today()), an = (cur && cur.annee) || new Date().getFullYear();
     const num = (v, max) => h('input', { type: 'number', value: v, min: 1, max, style: 'max-width:110px' });
-    const a1 = num(an, 2100), s1 = num(1, 52), a2 = num(an, 2100), s2 = num((cur && cur.semaine) || 52, 52);
+    const a1 = num(an, 2100), s1 = num(1, 53), a2 = num(an, 2100), s2 = num((cur && cur.semaine) || 53, 53);
     const champ = (l, c) => h('div.champ', h('label', l), c);
     const btn = h('button.btn', { type: 'button', onclick: async () => {
       btn.disabled = true; btn.textContent = 'Préparation…';

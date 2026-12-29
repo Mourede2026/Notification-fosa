@@ -24,8 +24,9 @@ const SESSION_MS = 100 * 365 * 24 * 60 * 60 * 1000; // connecté jusqu'à « Se 
 const EMAIL_ADMIN = 'anssp.gouv.bj@gmail.com';   // tous les messages partent de ce compte
 const ADMIN_INITIAL = { nom: 'Administrateur', prenom: '', telephone: '0100000000' };
 
-const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses' };
+const SH = { CIBLES: 'Cibles', USERS: 'Utilisateurs', FS: 'FormationsSanitaires', FICHES: 'Fiches', RAPPORTS: 'Rapports', SERVICES: 'Services', AGREGATS: 'Agregats', INVESTIGATIONS: 'Investigations', TRANSMISSIONS: 'Transmissions', RAPPORTS_ZONES: 'RapportsZones', ZONES: 'ZonesSanitaires', AUDITS: 'Audits', REFERENCES: 'References', ANALYSES: 'Analyses' };
 const COLS = {
+  RapportsZones: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'ValidePar', 'ValideParId', 'DateValidation'],
   Utilisateurs: ['ID', 'Nom', 'Prenom', 'Telephone', 'Role', 'FSId', 'Qualification', 'Actif', 'Sel', 'Hash', 'DateCreation', 'MotDePasse', 'Signature', 'ServiceId', 'Portee', 'Cachet', 'Email', 'Provisoire', 'Secours', 'SecoursFin', 'Coffre', 'Photo', 'Profession', 'ProfessionAutre', 'Specialite', 'Titre', 'Adresse'],
   FormationsSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Commune', 'Nom', 'Type', 'Secteur', 'Actif', 'DateCreation', 'Cachet', 'Arrondissement'],
   Fiches: ['ID', 'Type', 'Maladie', 'Annee', 'Semaine', 'DateNotification', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune',
@@ -96,7 +97,7 @@ const ACTIONS_ADMIN = {
 
 // Pendant une simple lecture, chaque feuille n'est lue qu'une fois
 let MEMO = null;
-const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents', 'rapportConsolide'];
+const SANS_ECRITURE = ['analyse', 'me', 'listFiches', 'labListe', 'getFiche', 'listReports', 'listUsers', 'listFS', 'cibles', 'listAgents', 'rapportConsolide', 'equipeZone'];
 function route_(action, payload, token) {
   MEMO = null;
   migrer_();
@@ -151,6 +152,8 @@ function route_(action, payload, token) {
   // Comptes de coordination (département, zone, commune) : lecture seule, liste fermée d'actions
   const portee = actor.role === 'FOCAL' ? user.Portee : '';
   if (action === 'ecranConfig') return ecranConfig_(actor);
+  if (action === 'validerZone') return validerZone_(actor, payload);
+  if (action === 'equipeZone') return equipeZone_(actor);
   if (action === 'setStyle') return setStyle_(actor, payload);
   if (action === 'rapportConsolide') {
     if (!portee) fail_('Rapport consolidé réservé aux comptes commune, zone sanitaire et département.');
@@ -264,7 +267,21 @@ function entetes_(sh, attendu) {
 }
 
 // Ajoute aux feuilles existantes les colonnes introduites par les nouvelles versions (une seule fois, mémorisé en cache).
+// Une fois : les cas du 28/12/2026 au 03/01/2027 sont replacés en S53 2026
+function recaler2027_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('recalage53')) return;
+  avecVerrou_(() => {
+    if (props.getProperty('recalage53')) return;
+    DEP_VU = ''; ANNEES_VUES = null; MEMO = null;
+    lire_(SH.FICHES).filter(f => { const d = String(f.DateNotification).slice(0, 10); return d >= '2026-12-28' && d <= '2027-01-03' && (Number(f.Annee) !== 2026 || Number(f.Semaine) !== 53); })
+      .reverse()   // de bas en haut : une ligne déplacée ne décale pas les suivantes
+      .forEach(f => { const w = semaineEpi_(String(f.DateNotification).slice(0, 10)); f.Annee = w.annee; f.Semaine = w.semaine; ecrireLigne_(SH.FICHES, f, f._row); });
+    props.setProperty('recalage53', '1');
+  });
+}
 function migrer_() {
+  recaler2027_();
   const cache = CacheService.getScriptCache();
   if (cache.get('migre_v15')) return;
   const ss = classeur_();
@@ -413,25 +430,25 @@ function dateDepuisStr_(s) {
   return (d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]) ? d : null;
 }
 function strDepuisDate_(d) { return d.toISOString().slice(0, 10); }
-// 52 semaines par an ; début de la semaine 1 défini par l'administrateur (à défaut : 52 semaines après le précédent)
+// Semaines ISO (52 ou 53 selon l'année) ; l'administrateur peut fixer le début de la semaine 1 d'une année
 let REGL_SEM = null;
 function reglSemaines_() { return REGL_SEM || (REGL_SEM = JSON.parse(PropertiesService.getScriptProperties().getProperty('SEMAINES') || '{}')); }
 function debutAnnee_(a) {
   if (reglSemaines_()[a]) return dateDepuisStr_(reglSemaines_()[a]).getTime();
-  // Toujours 52 semaines, jamais 53. Repère : S1 2027 = 28/12/2026, ou la dernière date fixée ensuite par l'administrateur
-  const fixe = Object.keys(reglSemaines_()).map(Number).filter(x => x < a && reglSemaines_()[x]).sort((x, y) => y - x)[0];
-  return (fixe ? dateDepuisStr_(reglSemaines_()[fixe]).getTime() : Date.UTC(2026, 11, 28)) + (a - (fixe || 2027)) * 364 * 86400000;
+  const j4 = Date.UTC(a, 0, 4);   // la semaine 1 est celle qui contient le 4 janvier (lundi à dimanche)
+  return j4 - ((new Date(j4).getUTCDay() + 6) % 7) * 86400000;
 }
+function nbSemaines_(a) { return Math.round((debutAnnee_(a + 1) - debutAnnee_(a)) / 604800000); }
 function semaineEpi_(s) {
   const d = dateDepuisStr_(s);
   if (!d) return null;
   let annee = d.getUTCFullYear() + 1;
   while (d.getTime() < debutAnnee_(annee)) annee--;
-  return { annee: annee, semaine: Math.min(52, 1 + Math.floor((d.getTime() - debutAnnee_(annee)) / 604800000)) };
+  return { annee: annee, semaine: 1 + Math.floor((d.getTime() - debutAnnee_(annee)) / 604800000) };
 }
 function bornesSemaine_(annee, semaine) {
   const d = debutAnnee_(annee) + (semaine - 1) * 604800000;
-  const fin = semaine < 52 ? d + 6 * 86400000 : debutAnnee_(annee + 1) - 86400000;
+  const fin = semaine < nbSemaines_(annee) ? d + 6 * 86400000 : debutAnnee_(annee + 1) - 86400000;
   return { debut: strDepuisDate_(new Date(d)), fin: strDepuisDate_(new Date(fin)) };
 }
 function setSemaines_(a, p) {
@@ -1286,6 +1303,18 @@ function listUsers_(a) {
   return { ok: true, users: l.map(u => Object.assign(publicUser_(u), { Cachet: '', MotDePasse: coord ? '' : u.MotDePasse || '', Actif: u.Actif, DateCreation: u.DateCreation, FSNom: libelleNiveau_(u) || (u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Nom : ''), Commune: u.FSId && fsMap[u.FSId] ? fsMap[u.FSId].Commune : '', ServiceNom: u.ServiceId && svMap[u.ServiceId] ? svMap[u.ServiceId].Nom : '' })) };
 }
 
+// Mon équipe (zone sanitaire) : tous les comptes des formations sanitaires, centre par centre, sans mot de passe
+function equipeZone_(a) {
+  if (!estZone_(a)) fail_('Réservé à la zone sanitaire.');
+  const sv = {}; lire_(SH.SERVICES).forEach(x => { sv[x.ID] = x.Nom; });
+  const users = lire_(SH.USERS).filter(u => (roleDe_(u) === 'ACTEUR' || (roleDe_(u) === 'FOCAL' && !u.Portee)) && !estNomLabo_(sv[u.ServiceId] || ''));
+  const centres = couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ nom: f.Nom, commune: f.Commune,
+    comptes: users.filter(u => u.FSId === f.ID).map(u => ({ nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone),
+      role: roleDe_(u) === 'FOCAL' ? 'Point focal' : u.Portee === 'RESP' ? 'Responsable' : 'Agent', service: sv[u.ServiceId] || '',
+      etat: u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' ? 'Pas encore connecté' : 'Connecté' })) }));
+  return { ok: true, centres: centres.sort((x, y) => String(x.commune).localeCompare(String(y.commune)) || String(x.nom).localeCompare(String(y.nom))) };
+}
+
 function saveUser_(a, p) {
   const nom = txt_(p.nom, 60), prenom = txt_(p.prenom, 60), tel = normTel_(p.telephone);
   let role = p.role === 'ADMIN' ? 'ADMIN' : p.role === 'ACTEUR' ? 'ACTEUR' : 'FOCAL';
@@ -2015,7 +2044,7 @@ function fsCible_(a, p) {
 
 function semaineValide_(p) {
   const annee = Number(p.annee), semaine = Number(p.semaine);
-  if (!annee || !semaine || semaine < 1 || semaine > 52) fail_('Semaine épidémiologique invalide.');
+  if (!annee || !semaine || semaine < 1 || semaine > nbSemaines_(annee)) fail_('Semaine épidémiologique invalide.');
   const cur = semaineEpi_(aujourdhui_());
   if (cleSemaine_(annee, semaine) > cleSemaine_(cur.annee, cur.semaine)) fail_('Impossible de saisir le rapport d\u2019une semaine qui n\u2019a pas encore commencé.');
   return { annee: annee, semaine: semaine };
@@ -2231,12 +2260,12 @@ function tableauZones_(a, annee, semaines, index, maint) {
     });
     return { nom: zone, nbFS: fs.length, cells: cells };
   });
-  return { ok: true, parZone: true, departement: dep, annee: annee, semaines: semaines, lignes: lignes, nbSemainesAnnee: 52 };
+  return { ok: true, parZone: true, departement: dep, annee: annee, semaines: semaines, lignes: lignes, nbSemainesAnnee: nbSemaines_(annee) };
 }
 function tableauBord_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
   const annee = Number(p.annee) || cur.annee;
-  const maxS = annee === cur.annee ? cur.semaine - 1 : (annee < cur.annee ? 52 : 0);
+  const maxS = annee === cur.annee ? cur.semaine - 1 : (annee < cur.annee ? nbSemaines_(annee) : 0);
   const depuis = 1;
   const semaines = []; for (let i = depuis; i <= maxS; i++) semaines.push(i);
   const maint = maintenant_();
@@ -2266,7 +2295,7 @@ function tableauBord_(a, p) {
     const f = lieux[en.fsId] || a.fs || {};
     return { fsId: en.fsId, serviceId: en.serviceId, nom: en.nom, detail: en.detail, cells: cells, dep: f.Departement || '', zs: f.ZoneSanitaire || '', commune: f.Commune || '', fsNom: f.Nom || '' };
   });
-  return { transmissions: a.role === 'FOCAL' && a.raw.Portee === 'ZONE' ? mesTransmissions_(a) : null, territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: 52 };
+  return { transmissions: a.role === 'FOCAL' && a.raw.Portee === 'ZONE' ? mesTransmissions_(a) : null, territoire: !!a.terr,  ok: true, annee: annee, depuis: depuis, semaines: semaines, lignes: lignes, resume: resume, total: total, nbSemainesAnnee: nbSemaines_(annee) };
 }
 
 // ============================================================
@@ -2282,7 +2311,7 @@ function lignesDeces_(f) {
 }
 function courbe_(a, p) {
   const cur = semaineEpi_(aujourdhui_());
-  const annee = Number(p.annee) || cur.annee, nb = 52;
+  const annee = Number(p.annee) || cur.annee, nb = nbSemaines_(annee);
   const series = {}, deces = {};
   const vide = k => ({ maladie: k, total: 0, deces: 0, cas: new Array(nb).fill(0), decesSem: new Array(nb).fill(0), confSem: new Array(nb).fill(0), decConf: new Array(nb).fill(0) });
   ['maternel', 'nearMiss', 'neonatal', 'infantile', 'infantoJuvenile', 'plus5'].forEach(k => { deces[k] = new Array(nb).fill(0); });
@@ -2291,7 +2320,7 @@ function courbe_(a, p) {
   lire_(SH.FICHES).filter(f => Number(f.Annee) === annee && f.Statut !== 'Exclu' && filtrerFS_(a, p, f)).forEach(f => {
     const r = jsonSur_(f.Donnees, {}) || {};
     if (!dansAire_(aire, r.comResidence, r.arrondissement)) { ailleurs++; return; }
-    const i = Math.min(52, Number(f.Semaine)) - 1; if (i < 0 || i >= nb) return;
+    const i = Math.min(nb, Number(f.Semaine)) - 1; if (i < 0 || i >= nb) return;
     lignesDeces_(f).forEach(k => { deces[k][i]++; });
     const k = f.Maladie; if (!k) return;
     const sr = series[k] || (series[k] = vide(k));
@@ -2540,12 +2569,73 @@ function rapportConsolide_(a, p) {
     centres: liste.map(f => ({ nom: f.Nom, zone: f.ZoneSanitaire, cas: fiches.filter(x => x.FSId === f.ID && x.Statut !== 'Exclu').length, valide: valides.has(f.ID) })) };
 }
 
+// Règles du rapport hebdomadaire :
+//  - centre, service, commune, zone : en direct, dès la notification (validé ou non) ;
+//  - département et administrateur : seulement les semaines validées par la zone sanitaire.
+// Les cas de méningite non probables sont retirés par agreger_ ; en attente de résultat, ils restent comptés.
+function voitToutDirect_(a) { return a.raw.Role !== 'ADMIN' && a.raw.Portee !== 'DEPARTEMENT'; }
+function idZone_(annee, semaine, dep, zs) { return annee + '-S' + semaine + '-' + cleZS_(dep, zs); }
+function fsPerimetre_(a, p) {
+  return lire_(SH.FS).filter(f => filtrerFS_(a, p, { FSId: f.ID, ServiceId: a.raw.ServiceId, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }));
+}
+function lignesRapport_(a, p) {
+  const annee = Number(p.annee), s1 = Number(p.semaine), s2 = Number(p.semaineFin || p.semaine);
+  if (!annee || !s1 || s2 < s1) fail_('Période invalide.');
+  const fsDe = {}; fsPerimetre_(a, p).forEach(f => { fsDe[f.ID] = f; });
+  const direct = voitToutDirect_(a), valZ = new Set(lire_(SH.RAPPORTS_ZONES).map(r => r.ID));
+  const service = a.role === 'ACTEUR' && a.raw.ServiceId ? a.raw.ServiceId : '';
+  const groupes = {};
+  const retenir = r => {
+    const f = fsDe[r.FSId], w = Number(r.Semaine);
+    if (!f || Number(r.Annee) !== annee || w < s1 || w > s2 || (service && r.ServiceId !== service)) return null;
+    if (!direct && !valZ.has(idZone_(annee, w, f.Departement, f.ZoneSanitaire))) return null;
+    const k = f.ID + '|' + w;
+    return groupes[k] || (groupes[k] = { fs: f, semaine: w, fiches: [], agregats: false });
+  };
+  lire_(SH.FICHES).forEach(x => { const g = retenir(x); if (g) g.fiches.push(x); });
+  lire_(SH.AGREGATS).forEach(x => { if (direct || x.Statut === 'Validé') { const g = retenir(x); if (g) g.agregats = true; } });
+  return Object.keys(groupes).map(k => {
+    const g = groupes[k], saisie = g.agregats ? saisieAgregats_(g.fs.ID, annee, g.semaine, service, direct) : {};
+    return { Annee: annee, Semaine: g.semaine, FS: g.fs, data: composerRapport_(agreger_(g.fiches), saisie) };
+  });
+}
+
+// Méningites dont le laboratoire n'a pas encore donné le résultat (année en cours d'examen, jusqu'à la semaine choisie)
+function meningiteEnAttente_(a, p) {
+  const annee = Number(p.annee), s2 = Number(p.semaineFin || p.semaine), ids = new Set(fsPerimetre_(a, p).map(f => f.ID));
+  return lire_(SH.FICHES).filter(f => ids.has(f.FSId) && Number(f.Annee) === annee && Number(f.Semaine) <= s2 && f.Statut !== 'Exclu' && estMeningite_(f) && probable_(f) === null)
+    .map(f => ({ semaine: Number(f.Semaine), fs: f.FSNom, patient: f.Patient, date: f.DateNotif }));
+}
+
+// Semaines (une par zone) non encore validées par la zone, pour la période et le périmètre demandés
+function zonesPeriode_(a, p) {
+  const annee = Number(p.annee), s1 = Number(p.semaine), s2 = Number(p.semaineFin || p.semaine);
+  const val = new Set(lire_(SH.RAPPORTS_ZONES).map(r => r.ID)), zones = {};
+  fsPerimetre_(a, p).forEach(f => { if (f.ZoneSanitaire) zones[cleZS_(f.Departement, f.ZoneSanitaire)] = f; });
+  return Object.keys(zones).map(k => {
+    const f = zones[k], manque = [];
+    for (let s = s1; s <= s2; s++) if (!val.has(idZone_(annee, s, f.Departement, f.ZoneSanitaire))) manque.push(s);
+    return { zone: f.ZoneSanitaire, manque: manque };
+  });
+}
+
+function validerZone_(a, p) {
+  if (!estZone_(a)) fail_('Seule la zone sanitaire valide le rapport de la zone.');
+  const w = semaineValide_(p), f = a.fs, id = idZone_(w.annee, w.semaine, f.Departement, f.ZoneSanitaire);
+  return avecVerrou_(() => {
+    const ex = lire_(SH.RAPPORTS_ZONES).find(r => r.ID === id);
+    ecrireLigne_(SH.RAPPORTS_ZONES, { ID: id, Annee: w.annee, Semaine: w.semaine, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire,
+      ValidePar: (a.user.Prenom + ' ' + a.user.Nom).trim(), ValideParId: a.raw.ID, DateValidation: maintenant_() }, ex ? ex._row : 0);
+    return { ok: true };
+  });
+}
+
 function synthese_(a, p) {
-  if (estAgent_(a)) fail_('La synthèse n\u2019est pas ouverte au compte agent.');
-  const rapports = rapportsPeriode_(a, p);
+  if (estAgent_(a)) fail_('Le rapport de période n\u2019est pas ouvert au compte agent.');
+  const rapports = lignesRapport_(a, p);
   const total = { mal: {}, dec: {}, fl: {}, pal: {} };
   rapports.forEach(r => {
-    let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
+    const d = r.data;
     Object.keys(d.mal || {}).forEach(k => {
       const t = total.mal[k] || (total.mal[k] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] });
       ['S', 'D', 'C'].forEach(c => { t[c] = somme4_(t[c], d.mal[k][c]); });
@@ -2558,7 +2648,15 @@ function synthese_(a, p) {
     });
   });
   const nbFS = lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, ServiceId: a.raw.ServiceId, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune })).length;
-  return { ok: true, data: total, rapports: rapports.length, fsActives: nbFS };
+  const zones = zonesPeriode_(a, p), direct = voitToutDirect_(a);
+  const zone = a.raw.Portee === 'ZONE', centre = direct && !a.terr;
+  const valides = rapportsPeriode_(a, p);
+  const nbSem = Number(p.semaineFin || p.semaine) - Number(p.semaine) + 1;
+  return { ok: true, data: total, rapports: valides.length, fsActives: nbFS, direct: direct,
+    zones: a.raw.Role === 'ADMIN' || a.raw.Portee === 'DEPARTEMENT' ? zones : null,
+    zoneValidee: zone ? zones.every(z => !z.manque.length) : null,
+    valide: zone ? zones.every(z => !z.manque.length) : centre ? valides.length >= nbSem : a.raw.Portee !== 'COMMUNE',
+    attente: direct ? meningiteEnAttente_(a, p) : [] };
 }
 
 // Lignes à plat (un rapport × une maladie), uniquement les maladies avec au moins un cas : prêtes pour Excel / tableau croisé.
@@ -2568,7 +2666,8 @@ function archivesZones_(a, p) {
   fs.forEach(x => { zoneDe[x.ID] = x.ZoneSanitaire; });
   if (p.zone && p.semaine) return synthese_(Object.assign({}, a, { terr: fs.filter(x => x.ZoneSanitaire === p.zone).map(x => x.ID) }), { annee: p.annee, semaine: p.semaine });
   const zones = {};
-  rapportsPeriode_(a, { annee: p.annee, semaine: 1, semaineFin: 53 }).forEach(r => {
+  const valZ = new Set(lire_(SH.RAPPORTS_ZONES).map(r => r.ID));
+  rapportsPeriode_(a, { annee: p.annee, semaine: 1, semaineFin: 53 }).filter(r => voitToutDirect_(a) || valZ.has(idZone_(Number(r.Annee), Number(r.Semaine), r.Departement, r.ZoneSanitaire))).forEach(r => {
     const z = zones[zoneDe[r.FSId]] || (zones[zoneDe[r.FSId]] = {});
     z[r.Semaine] = (z[r.Semaine] || 0) + 1;
   });
@@ -2578,13 +2677,13 @@ function archivesZones_(a, p) {
 function exportRapports_(a, p) {
   if (estAgent_(a)) fail_('La synthèse n\u2019est pas ouverte au compte agent.');
   const lignes = [];
-  rapportsPeriode_(a, p).forEach(r => {
-    let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
+  lignesRapport_(a, p).forEach(r => {
+    const d = r.data;
     Object.keys(d.mal || {}).forEach(k => {
       const m = d.mal[k];
       const tot = m.S.concat(m.D, m.C).reduce((s, x) => s + x, 0);
       if (!tot) return;
-      lignes.push({ Annee: r.Annee, Semaine: r.Semaine, Departement: r.Departement, ZoneSanitaire: r.ZoneSanitaire, Commune: r.Commune, FS: r.FSNom, Maladie: k, S: m.S, D: m.D, C: m.C });
+      lignes.push({ Annee: r.Annee, Semaine: r.Semaine, Departement: r.FS.Departement, ZoneSanitaire: r.FS.ZoneSanitaire, Commune: r.FS.Commune, FS: r.FS.Nom, Maladie: k, S: m.S, D: m.D, C: m.C });
     });
   });
   return { ok: true, lignes: lignes };

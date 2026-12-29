@@ -253,7 +253,7 @@ const Bord = (function () {
       const creer = (nom, att, texte, p) => { const e = document.createElementNS(NS, nom); Object.keys(att).forEach(c => e.setAttribute(c, att[c])); if (texte !== undefined) e.textContent = texte; (p || svg).appendChild(e); return e; };
       svg.setAttribute('viewBox', '0 0 ' + LARG + ' ' + HAUT); svg.setAttribute('style', format ? 'display:block;width:100%;height:100%;background:#fff' : 'width:100%;height:auto;background:#fff'); svg.setAttribute('font-family', POLICE);
       creer('rect', { width: '100%', height: '100%', fill: '#fff' });
-      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
+      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : U.nbSemaines(etat.annee);
       const territoire = niveau === 'a' ? 'dans l’arrondissement de ' + arr : niveau === 'c' ? 'dans la commune de ' + com : etat.structure || 'dans la zone sanitaire ' + etat.zone;
       const ligneD = FicheSchemas.REPORT.deces.find(d => d.l === evt), quoi = ligneD ? PHRASE_DECES[ligneD.k] : 'des cas ' + de(evt);
       const taille = format ? 26 : 19, titres = couper('Répartition ' + quoi + ' enregistrés ' + territoire + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, LARG - 63, taille, POLICE);
@@ -476,7 +476,7 @@ const Bord = (function () {
       (mortel ? [['ds', 'Décès']] : evt === NEAR ? [['suspect', 'Near miss']] : [['suspect', 'Cas suspect'], ['confirme', 'Cas confirmé'], ['ds', 'Suspect décédé'], ['dc', 'Confirmé décédé']]).forEach(([t, lib]) => { y += 20; leg += '<circle cx="928" cy="' + (y - 4) + '" r="5" fill="' + (mortel ? st.deces : centre(st, t)) + '" stroke="' + (mort(t) ? st.deces : '#000') + '" stroke-width="' + (mort(t) ? 3 : 1) + '"/>' + txt(948, y, lib); }); }
       else if (sansArr) leg += txt(920, y, sansArr + ' cas sans arrondissement', 'font-size="11"');
       const connues = tout.map(x => x.k), perdus = cas.filter(c => connues.indexOf(cleNom(c.commune)) === -1).length;
-      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : 52;
+      const cur = U.semaineEpi(U.today()), fin = etat.annee === cur.annee ? cur.semaine : U.nbSemaines(etat.annee);
       const titres = couper('Répartition ' + quoiDe(evt) + ' enregistrés ' + (etat.dep ? 'dans ' + nomDep(etat.dep) : etat.structure || 'dans la zone sanitaire ' + etat.zone) + ', de la semaine 1 à la semaine ' + fin + ' de l’année ' + etat.annee, 1060, 18);
       const bloc = U.h('div');
       bloc.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1123 794" style="width:100%;height:auto;background:#fff" font-family="Arial, sans-serif"><svg x="0" y="0" width="900" height="715" viewBox="0 0 900 715">' + fond + contours + reseauxSVG(xy, utiles.map(x => x.r.map(r => 'M' + r.map(p => xy(p).join(' ')).join('L') + 'Z').join('')).join(''), lieux, siegeEcran(arrs, xy)) + noms + titresCom + paysSVG(xy, 0, 0, 900, 715) + '</svg>' + nordSVG(875, 30) + echelleSVG(920, 690, k / (111.32 * Math.cos(y1 * Math.PI / 180)), 160) + leg + legendeReseaux(920, y + 30)
@@ -862,10 +862,6 @@ const Bord = (function () {
       if (L.aire) corps.appendChild(h('p.petit.muet', 'Courbe : seuls les cas résidant dans ' + L.aire + ' sont comptés' + (L.ailleurs ? ' (' + L.ailleurs + ' cas d’ailleurs ou sans résidence reconnue, hors courbe)' : '') + '.'));
       if (L.choix) { const s = h('select', { 'aria-label': 'Aire de santé', onchange: e => { etat.aire = e.target.value; charger(); } }, h('option', { value: 'arrondissement' }, 'Aire de santé : arrondissement'), h('option', { value: 'commune' }, 'Aire de santé : commune')); s.value = L.choix; corps.appendChild(h('div.barre', s)); }
       else if (!L.structure && !L.departement) corps.appendChild(h('div.alerte', 'Mettez à jour Code.gs sur le serveur pour les nouveaux titres et l’aire de santé.'));
-      // Jamais de semaine 53, même si le serveur en renvoie une : ses cas sont comptés en semaine 52
-      const a52 = t => { if (t && t.length > 52) t.splice(51, t.length - 51, t.slice(51).reduce((s, v) => s + v, 0)); };
-      r.series.forEach(x => [x.cas, x.decesSem, x.confSem].forEach(a52)); Object.values(r.deces || {}).forEach(a52);
-      r.nbSemaines = Math.min(52, r.nbSemaines); r.semaineCourante = Math.min(52, r.semaineCourante);
       // Toutes les lignes du rapport hebdomadaire, même à 0 cas ; une seule courbe par page
       const zeros = () => new Array(r.nbSemaines).fill(0);
       const series = FicheSchemas.REPORT.maladies.map(m => r.series.find(x => x.maladie === m.k) || { maladie: m.k, total: 0, deces: 0, cas: zeros(), decesSem: zeros(), confSem: zeros() });
@@ -888,7 +884,7 @@ const Bord = (function () {
     const jour = t => t.split('-').reverse().join('/');
     const voir = a => {
       calendrier.innerHTML = '';
-      calendrier.append(h('h3', 'Calendrier ' + a), h('div.defil', h('table.liste', h('tbody', Array.from({ length: 52 }, (x, i) => { const w = U.bornes(a, i + 1); return h('tr', h('td', h('b', 'S' + (i + 1))), h('td', 'du ' + jour(w.debut) + ' au ' + jour(w.fin))); })))));
+      calendrier.append(h('h3', 'Calendrier ' + a), h('div.defil', h('table.liste', h('tbody', Array.from({ length: U.nbSemaines(a) }, (x, i) => { const w = U.bornes(a, i + 1); return h('tr', h('td', h('b', 'S' + (i + 1))), h('td', 'du ' + jour(w.debut) + ' au ' + jour(w.fin))); })))));
     };
     function dessinerSemaines() {
       const an = +U.today().slice(0, 4), dernier = Math.max(2029, an + 3);
@@ -899,11 +895,11 @@ const Bord = (function () {
         return h('div', h('div.barre', h('b', String(a)), champ,
           h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('setSemaines', { annee: a, debut: champ.value }); U.toast('Calendrier ' + a + ' enregistré.'); dessinerSemaines(); voir(a); charger(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer'),
           h('button.btn.sec.petit', { type: 'button', onclick: () => voir(a) }, 'Voir le calendrier')),
-          nb === 52 ? null : h('div.alerte', 'Entre le début de ' + a + ' et celui de ' + (a + 1) + ', il y a ' + String(nb).replace('.', ',') + ' semaines au lieu de 52. Vérifiez les deux dates.'));
+          nb === 52 || nb === 53 ? null : h('div.alerte', 'Entre le début de ' + a + ' et celui de ' + (a + 1) + ', il y a ' + String(nb).replace('.', ',') + ' semaines au lieu de 52 ou 53. Vérifiez les deux dates.'));
       }));
     }
     if (r0 === 'ADMIN') dessinerSemaines();
-    const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Calendrier épidémiologique'), h('p', 'Pour chaque année, saisissez la date de début de la semaine 1 puis enregistrez. Une année non saisie commence 52 semaines après la précédente.'), corpsSem, calendrier);
+    const reglageSem = r0 !== 'ADMIN' ? '' : h('details.carte', h('summary', 'Calendrier épidémiologique'), h('p', 'Pour chaque année, saisissez la date de début de la semaine 1 puis enregistrez. Une année non saisie suit le calendrier normal (52 ou 53 semaines).'), corpsSem, calendrier);
     zone.append(h('p', h('a', { href: '#/carte' }, 'Régler les couleurs et les échelles de cas (page Carte)')), h('div.titre-page', h('div', h('h1', 'Courbes épidémiques'), h('p', 'Histogramme du nombre de cas notifiés par semaine, pour chaque affection, sur les semaines de l’année.')), filtres), reglageSem, corps);
     await charger();
   }

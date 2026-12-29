@@ -25,13 +25,13 @@
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
   const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/rapport', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport du service'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/synthese', 'Synthèse'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/synthese', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Rapport hebdomadaire'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Synthèse'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Rapport hebdomadaire'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const ICONES = {
     guide: '<path d="M12 6c-2-1.500-5-2-9-1.500v14c4-.5 7 0 9 1.500 2-1.500 5-2 9-1.500v-14c-4-.5-7 0-9 1.500zM12 6v14"/>',
     'audits': '<path d="M9 4H6v17h6M15 4h3v6M9 3h6v3H9z"/><circle cx="16" cy="16" r="3.5"/><path d="M19 19l2.500 2.500"/>',
@@ -275,7 +275,7 @@
   const coord = () => session.user.Role === 'FOCAL' && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(session.user.Portee) !== -1;
   const zs = () => coord() && session.user.Portee === 'ZONE';
   const libelle = () => !session.fs ? '' : dep() ? 'Département ' + session.fs.Departement : zs() ? 'Zone sanitaire ' + session.fs.ZoneSanitaire : 'Commune ' + session.fs.Commune;
-  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/cibles', 'Cibles et alertes'], ['#/fs', 'Formations sanitaires'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/consolide', 'Rapport hebdomadaire'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
+  const navCoord = () => [['#/notifier', 'Notifier un cas'], ['#/agents', 'Comptes des agents']].concat(dep() ? [['#/fiches', 'Mes notifications']].concat(NAV_DEP) : [zs() ? 'Zone sanitaire' : 'Commune'].concat(zs() ? [['#/equipe', 'Mon équipe'], ['#/cibles', 'Cibles et alertes'], ['#/fs', 'Formations sanitaires'], ['#/fiches', 'Notifications'], ['#/liens', 'Formations sanitaires et liens'], ['#/epidemies', 'Statut épidémiologique'], ['#/audits', 'Audits de décès']] : [], [['#/synthese', 'Rapport hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives']],
     zs() ? [['#/investigations', 'Investigations'], ['#/agregat/flambees', 'Flambées'], ['#/labo', 'Laboratoire'], ['#/affichage', 'Photos à afficher']] : [], [['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']], zs() ? [] : [['#/fiches', 'Mes notifications']]));
   // Département : avis à l'écran pour chaque investigation enregistrée par une zone (vérifié chaque minute)
   async function alerteInvestigations() {
@@ -293,7 +293,7 @@
       h('a.btn.petit', { href: '#/investigations' }, 'Voir les rapports'), ' ', h('button.btn.sec.petit', { type: 'button', onclick: marquer }, 'Marquer comme vu')));
   }
   setInterval(() => { if (!document.hidden) alerteInvestigations(); }, 60000);
-  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/cibles', 'Populations cibles'], ['#/consolide', 'Rapport hebdomadaire'], ['#/synthese', 'Synthèse'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_DEP = ['Département', ['#/liens', 'Zones sanitaires et liens'], ['#/cibles', 'Populations cibles'], ['#/synthese', 'Rapport hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/archives', 'Archives'], ['#/investigations', 'Investigations'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   function copierAccesZone(c) {
     const lien = location.href.split('#')[0];
     const message = 'Zone sanitaire ' + c.zone + ' (' + c.departement + ')' + (lien ? '\nLien : ' + lien : '') + '\nIdentifiant : ' + c.identifiant + (c.motDePasse ? '\nMot de passe provisoire : ' + c.motDePasse : '');
@@ -397,8 +397,9 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
-      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'consolide', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
+      else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'consolide', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['equipe', 'fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
+      else if (zs() && page === 'equipe') { pret(); await Admin.equipeZone(zone); }
       else if (zs() && page === 'fs') { pret(); await Admin.formationsSanitaires(zone); }
       else if ((zs() || dep()) && page === 'cibles') { pret(); await Cibles.page(zone); }
     else if (zs() && page === 'epidemies') { pret(); await Bord.epidemies(zone); }
@@ -435,7 +436,7 @@
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2], p[3], p[4]); }
       else if (page === 'fiches') { pret(); await listeFiches(zone); }
-      else if (page === 'consolide') { pret(); await consolideEcran(zone, p); }
+      else if (page === 'consolide') location.hash = '#/synthese';
       else if (page === 'rapport') { pret(); await rapportEcran(zone, p); }
       else if (page === 'compte') { pret(); compte(zone); }
       else { redirige = true; location.hash = '#/' + defaut; }
@@ -845,7 +846,7 @@
       } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); }
     }
     const an = h('select', { 'aria-label': 'Année', onchange: e => { etat.annee = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les années'), [0, 1, 2].map(i => cur.annee - i).map(a => h('option', { value: a, selected: String(etat.annee) === String(a) }, a)));
-    const sem = h('select', { 'aria-label': 'Semaine', onchange: e => { etat.semaine = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les semaines'), Array.from({ length: 52 }, (_, i) => i + 1).map(s => h('option', { value: s, selected: String(etat.semaine) === String(s) }, 'S' + s)));
+    const sem = h('select', { 'aria-label': 'Semaine', onchange: e => { etat.semaine = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les semaines'), Array.from({ length: 53 }, (_, i) => i + 1).map(s => h('option', { value: s, selected: String(etat.semaine) === String(s) }, 'S' + s)));
     const typ = h('select', { 'aria-label': 'Type de fiche', onchange: e => { etat.type = e.target.value; charger(); } }, h('option', { value: '' }, 'Toutes les fiches'), FS.types().map(s => h('option', { value: s.id, selected: etat.type === s.id }, s.court)));
     const q = h('input', { type: 'search', placeholder: 'Patient, maladie, n° de fiche…', value: etat.q, style: 'max-width:240px', oninput: e => { clearTimeout(q._t); q._t = setTimeout(() => { etat.q = e.target.value; charger(); }, 350); } });
     const exp = h('button.btn.sec', { onclick: () => U.telecharger('notifications.csv', U.csv([['Fiche', 'Type', 'Maladie', 'Année', 'Semaine', 'Date notification', 'Formation sanitaire', 'Commune', 'Zone sanitaire', 'Département', 'Patient', 'Sexe', 'Âge (ans)', 'Statut', 'Décès']].concat(derniere.map(f => [f.ID, f.Type, f.Maladie, f.Annee, f.Semaine, f.DateNotification, f.FSNom, f.Commune, f.ZoneSanitaire, f.Departement, f.Patient, f.Sexe, f.AgeAns, f.Statut, f.Deces])))) }, 'Exporter (CSV)');
@@ -856,22 +857,6 @@
   }
 
   // ---------------------------------------------------------------- Rapport hebdomadaire
-  async function consolideEcran(zone, p) {
-    const h = U.h, cur = U.semaineEpi(U.today()), annee = +p[0] || cur.annee, semaine = +p[1] || cur.semaine;
-    const r = await U.appel('rapportConsolide', { annee, semaine });
-    const jour = t => String(t).split('-').reverse().join('/');
-    const choix = h('select', { 'aria-label': 'Semaine', onchange: e => { location.hash = '#/consolide/' + annee + '/' + e.target.value; } },
-      Array.from({ length: annee === cur.annee ? cur.semaine : 52 }, (x, i) => h('option', { value: i + 1 }, 'S' + (i + 1) + ' ' + annee)).reverse());
-    choix.value = semaine;
-    const zones = Array.from(new Set(r.centres.map(c => c.zone))).sort();
-    zone.innerHTML = '';
-    zone.append(h('h1', 'Rapport hebdomadaire consolidé'), h('p', 'S' + semaine + ' ' + annee + ', du ' + jour(r.debut) + ' au ' + jour(r.fin) + '. Données en cours : elles peuvent changer à la validation.'),
-      h('div.barre', choix, h('button.btn.sec.petit', { type: 'button', onclick: () => window.print() }, 'Imprimer')), Rapport.vue(r.data).el,
-      ...zones.map(z => { const l = r.centres.filter(c => c.zone === z);
-        return h('div.carte', h('h3', 'Zone ' + z + ' : ' + l.reduce((s, c) => s + c.cas, 0) + ' notification(s), ' + l.filter(c => c.valide).length + '/' + l.length + ' rapports validés'),
-          h('ul', l.map(c => h('li', c.nom + ' : ' + c.cas + ' notification(s), ' + (c.valide ? 'rapport validé' : 'non validé'))))); }));
-  }
-
   async function rapportEcran(zone, p) {
     const cur = U.semaineEpi(U.today());
     const annee = +p[1] || cur.annee, semaine = +p[2] || cur.semaine, fsId = p[3] && p[3] !== '_' ? p[3] : undefined, serviceId = p[4] || undefined;

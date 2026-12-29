@@ -353,3 +353,11 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - Courbes, cartes et graphiques sur téléphone : toucher pour agrandir.
 - Mise à jour : redéposer le site dans GitHub (`Code.gs` : celui de la version 178).
 
+
+- **Rapport hebdomadaire (v197)** : la page « Synthèse » devient « Rapport hebdomadaire » à tous les niveaux ; l'ancien rapport consolidé est retiré. Aux centres et services, le bouton « Vérifier et valider la semaine » ouvre la saisie. `Code.gs` est inchangé.
+
+- **Visibilité du rapport (v198)** : centre, commune et zone voient les cas dès la notification ; le département et l'administrateur ne voient que les semaines validées par la zone. Méningites sans résultat signalées. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v199** : S1 2027 commence le lundi 4 janvier 2027 ; page « Mon équipe » pour la zone. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v200** : années à 52 ou 53 semaines (calendrier ISO) dans les rapports, filtres et courbes. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**

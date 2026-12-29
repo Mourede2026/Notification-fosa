@@ -355,6 +355,18 @@ const Admin = (function () {
   }
 
   // Page du point focal : services et acteurs de son centre
+  async function equipeZone(zone) {
+    const { centres } = await U.appel('equipeZone', {});
+    const avec = centres.filter(c => c.comptes.length), total = centres.reduce((s, c) => s + c.comptes.length, 0);
+    zone.innerHTML = '';
+    zone.append(h('div.titre-page', h('div', h('h1', 'Mon équipe'), h('p', 'Les comptes de vos formations sanitaires, centre par centre.'))),
+      h('div.compteurs', h('div.compteur', h('b', avec.length + '/' + centres.length), h('span', 'centres avec au moins un compte')), h('div.compteur', h('b', String(total)), h('span', 'comptes'))),
+      ...centres.map(c => h('div.carte', h('h3', c.nom + ' (' + c.commune + ') : ' + c.comptes.length + ' compte(s)'),
+        c.comptes.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Nom', 'Téléphone', 'Compte', 'Service', 'État'].map(t => h('th', t)))),
+          h('tbody', ['Point focal', 'Responsable', 'Agent'].flatMap(r => c.comptes.filter(u => u.role === r)).map(u => h('tr', h('td', u.nom), h('td', u.tel), h('td', u.role), h('td', u.service || 'Tout le centre'), h('td', u.etat))))))
+          : h('p.muet', 'Aucun compte pour ce centre.'))));
+  }
+
   async function equipe(zone) {
     const fs = U.Session.get().fs || {};
     zone.innerHTML = '';
@@ -459,16 +471,35 @@ const Admin = (function () {
         lieu = { Departement: etat.departement || un('Departement', 'Tous'), ZoneSanitaire: etat.zoneSanitaire || un('ZoneSanitaire', 'Toutes'), ZoneSigle: un('ZoneSigle', ''), Commune: etat.commune || un('Commune', 'Toutes'), Nom: 'Toutes' };
       } else if (u.Portee === 'DEPARTEMENT') lieu = { Departement: fs.Departement, ZoneSanitaire: 'Toutes', Commune: 'Toutes', Nom: 'Toutes' };
       else if (u.Portee === 'ZONE') lieu = { Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, ZoneSigle: fs.ZoneSigle, Commune: 'Toutes', Nom: 'Toutes' };
-      Rapport.imprimer(d, { annee: etat.annee, semaine: etat.semaine, semaineFin: etat.semaineFin, fs: Object.assign({}, lieu, { Cachet: cachet }), soumis: { statut: 'Validé', validateur: u } });
+      Rapport.imprimer(d.data, { annee: etat.annee, semaine: etat.semaine, semaineFin: etat.semaineFin, fs: Object.assign({}, lieu, { Cachet: cachet }), soumis: d.valide ? { statut: 'Validé', validateur: u } : { statut: 'Brouillon' } });
+    }
+    // Zone : validation de la semaine ; département : zones qui n'ont pas encore validé
+    function etatZone(r) {
+      if (r.zones) {
+        const m = r.zones.filter(z => z.manque.length);
+        return h('div.alerte', 'Seules les semaines validées par les zones sanitaires sont comptées. ' + (m.length ? 'Non validé : ' + m.map(z => z.zone + ' (' + z.manque.map(s => 'S' + s).join(', ') + ')').join(' ; ') : 'Toutes les zones ont validé.'));
+      }
+      if (ses.user.Portee !== 'ZONE') return null;
+      if (etat.semaine !== etat.semaineFin) return h('div.alerte', r.zoneValidee ? 'Toutes les semaines de la période sont validées.' : 'Pour valider, choisissez une seule semaine.');
+      return h('div.alerte', r.zoneValidee ? 'Rapport de la zone validé : le département le voit. ' : 'Pas encore validé : le département ne le voit pas. ',
+        r.zoneValidee ? null : h('button.btn.petit', { type: 'button', onclick: async () => {
+          if (!await U.confirmer('Valider le rapport de la zone pour la semaine ' + etat.semaine + ' ?')) return;
+          try { await U.appel('validerZone', { annee: etat.annee, semaine: etat.semaine }); U.toast('Rapport de la zone validé.'); charger(); } catch (e) { U.toast(e.message, true); }
+        } }, 'Valider le rapport de la zone'));
+    }
+    function attente(l) {
+      return l.length ? h('div.alerte.rouge', h('b', 'Méningite : ' + l.length + ' résultat(s) de laboratoire en attente'),
+        l.slice(0, 30).map(x => h('p', 'S' + x.semaine + ' · ' + x.fs + ' · ' + x.patient))) : null;
     }
     async function charger() {
       corps.innerHTML = ''; corps.appendChild(h('p.chargement', 'Calcul…'));
       let r; try { r = await U.appel('synthese', etat); } catch (e) { corps.innerHTML = ''; corps.appendChild(h('div.alerte.rouge', e.message)); return; }
       const d = Rapport.normaliser(r.data);
       corps.innerHTML = '';
-      corps.append(h('div.compteurs', h('div.compteur', h('b', String(r.rapports)), h('span', 'rapports pris en compte')), h('div.compteur', h('b', String(r.fsActives)), h('span', 'formations sanitaires actives'))),
+      corps.append(h('div.compteurs', h('div.compteur', h('b', String(r.rapports)), h('span', 'rapports de centres validés')), h('div.compteur', h('b', String(r.fsActives)), h('span', 'formations sanitaires actives'))),
+        etatZone(r), attente(r.attente || []),
         h('div.syn-large', Rapport.vue(d, false).el), Rapport.resume(d),
-        h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf(d) }, 'Télécharger le rapport (PDF)'),
+        h('div.barre', { style: 'margin-top:14px' }, h('button.btn', { type: 'button', onclick: () => rapportPdf({ data: d, valide: r.valide }) }, 'Télécharger le rapport (PDF)'),
           admin && !(ses.user.Signature && ses.user.Cachet) ? h('a.petit', { href: '#/compte' }, 'Ajoutez votre signature et votre cachet dans « Mon compte »') : null,
           h('button.btn.sec', { onclick: async () => {
           try { const x = await U.appel('exportRapports', etat); const G = FicheSchemas.REPORT.groupes;
@@ -478,10 +509,11 @@ const Admin = (function () {
           } catch (e) { U.toast(e.message, true); } } }, 'Exporter les lignes (CSV pour Excel)')));
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Synthèse des rapports'), h('p', 'Total des rapports hebdomadaires sur une période et un territoire.'))),
-      h('div.barre', { style: 'margin-bottom:14px' }, an, h('span.muet', 'de'), debut, h('span.muet', 'à'), fin, admin ? filtres(fsListe, etat, charger) : null), corps);
+    zone.append(h('div.titre-page', h('div', h('h1', 'Rapport hebdomadaire'), h('p', 'Total des rapports hebdomadaires sur une période et un territoire.'))),
+      h('div.barre', { style: 'margin-bottom:14px' }, an, h('span.muet', 'de'), debut, h('span.muet', 'à'), fin, admin ? filtres(fsListe, etat, charger) : null,
+        !admin && ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(ses.user.Portee) === -1 ? h('a.btn', { href: '#/rapport' }, 'Vérifier et valider la semaine') : null), corps);
     charger();
   }
 
-  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, agents, synthese, selecteurSemaine, filtres };
+  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, equipeZone, agents, synthese, selecteurSemaine, filtres };
 })();

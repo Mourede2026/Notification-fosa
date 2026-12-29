@@ -24,7 +24,7 @@ const Spsmeh = (function () {
     const h = U.h, r = await U.appel('spsmehListe', sem || {});
     const cur = r.courante, s = sem || cur;
     const aller = w => { sem = w; ouvert = []; dessiner().catch(e => U.toast(e.message, true)); };
-    const decale = n => { let a = s.annee, w = s.semaine + n; if (w < 1) { a--; w = 52; } if (w > 52) { a++; w = 1; } aller({ annee: a, semaine: w }); };
+    const decale = n => { let a = s.annee, w = s.semaine + n; if (w < 1) { a--; w = U.nbSemaines(a); } if (w > U.nbSemaines(a)) { a++; w = 1; } aller({ annee: a, semaine: w }); };
     const dossier = (cle, titre, nb, contenu) => h('details', { open: ouvert.indexOf(cle) !== -1, style: 'margin:6px 0 6px 8px', ontoggle: ev => { ouvert = ouvert.filter(x => x !== cle); if (ev.target.open) ouvert.push(cle); } },
       h('summary', { style: 'cursor:pointer;padding:8px 0' }, '📁 ', h('b', titre), ' ', h('span.badge' + (nb ? '.rouge' : ''), String(nb))), contenu);
     const fiche = f => h('p', { style: 'margin-left:16px' }, TYPES[f.type] + ' · ' + (f.patient || '—') + ' · ' + U.fmtDate(f.date) + ' ', h('button.btn.sec.petit', { type: 'button', onclick: () => window.ouvrirPapier(f.id) }, 'Voir la fiche'));
