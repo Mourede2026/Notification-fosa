@@ -18,11 +18,6 @@ const Labo = (function () {
   }
   // Rubrique « Laboratoire » du canevas des maladies sous surveillance
   // Envoi au laboratoire national : qui a reçu l'échantillon, quand, et sa signature
-  const reduire = fichier => new Promise((ok, ko) => {
-    const img = new Image();
-    img.onload = () => { const k = Math.min(1, 280 / img.width), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', .7)); };
-    img.onerror = () => ko(new Error('Image non valide.')); img.src = URL.createObjectURL(fichier);
-  });
   async function envoyerNational(id, envoye) {
     if (!envoye) return U.appel('labEnvoi', { id, envoye });
     let noms = [];
@@ -30,7 +25,7 @@ const Labo = (function () {
     const h = U.h, d = new Date(), deux = n => String(n).padStart(2, '0');
     const recu = await new Promise(fin => {
       let signature = '';
-      const nom = h('input', { type: 'text' }), fichier = h('input', { type: 'file', accept: 'image/*', onchange: async e => { try { signature = await reduire(e.target.files[0]); } catch (x) { U.toast(x.message, true); } } });
+      const nom = h('input', { type: 'text' }), fichier = h('input', { type: 'file', accept: 'image/*', onchange: async e => { try { signature = await U.detourer(e.target.files[0]); } catch (x) { U.toast(x.message, true); } } });
       const nouveau = h('div', h('div.champ', h('label', 'Nom et prénom'), nom), h('div.champ', h('label', 'Signature (photo)'), fichier));
       const choix = h('select', { onchange: () => { nouveau.hidden = !!choix.value; } }, noms.map(n => h('option', { value: n }, n)), h('option', { value: '' }, 'Autre…'));
       nouveau.hidden = !!choix.value;
