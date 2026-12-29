@@ -98,7 +98,7 @@ const Rapport = (function () {
     const nom = v ? ((v.Prenom || '') + ' ' + (v.Nom || '')).trim() : '';
     return h('div.pied-rapport',
       valide ? null : h('p.brouillon', 'BROUILLON — rapport non validé'),
-      h('div.signatures', h('div', h('p', h('b', 'Nom et signature du rapporteur')), U.visa(v && v.Signature, fs.Cachet, nom), h('p', (v && v.Qualification) || ''))));
+      h('div.signatures', h('div', h('p', h('b', 'Nom et signature du rapporteur')), U.visa(v && v.Signature, valide && v && v.Cachet !== undefined ? v.Cachet : fs.Cachet, nom), h('p', (v && v.Qualification) || ''))));
   }
 
   // Document complet en lecture seule (écran de lecture / impression)
@@ -194,6 +194,7 @@ const Rapport = (function () {
     if (brouillons.length) zone.appendChild(h('div.alerte', brouillons.length + ' donnée(s) agrégée(s) en brouillon ne sont pas encore comptées dans ce rapport (' + brouillons.map(x => (x.Type === 'palu' ? 'paludisme' : x.Type === 'flambees' ? 'flambées' : 'autres maladies') + (x.ServiceNom ? ' — ' + x.ServiceNom : '')).join(', ') + ') : validez-les dans « Notifier un cas ».'));
     const divs = rep.divisions || [], attendues = divs.filter(d => !d.valide).map(d => d.nom);
     if (divs.length) zone.appendChild(h('div.alerte', 'Compilation automatique des divisions, sans validation du chef de service. ' + (attendues.length ? 'En attente de : ' + attendues.join(', ') + '.' : 'Toutes les divisions ont validé.')));
+    else if (!rep.peutValider && ['COMMUNE', 'DEPARTEMENT'].indexOf(U.Session.get().user.Portee) !== -1) zone.appendChild(h('div.alerte', 'Rapport pour exploitation : vous pouvez le consulter et l\u2019imprimer, il n\u2019est pas à soumettre.'));
     else if (!rep.peutValider) zone.appendChild(h('div.alerte', 'Ce rapport est validé par son responsable ou par le point focal. Vous pouvez le consulter et l’imprimer.'));
     zone.appendChild(h('div.legende', h('span', 'Rapport calculé à partir des fiches notifiées et des données agrégées validées.')));
     zone.appendChild(h('div.feuille-rapport', entete(meta), tableau(data, false), pied(meta)));

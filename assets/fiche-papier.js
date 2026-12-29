@@ -26,7 +26,7 @@ const FichePapier = (function () {
       case '@epid': return info.NumEpid || d.numEpid || '';
       case '@epidPfa': return info.NumEpid || d.numEpid || '';
       case '@enqStructure': return d.enqStructure || fs.Nom;
-      case '@recu': return dateIso(info.DateReception) || '';
+      case '@recu': return dateIso(info.DateEpid) || '';
       case '@tdrPalu.fait': return d.tdrPalu ? 'Oui' : ''; case '@gePalu.fait': return d.gePalu ? 'Oui' : '';
       case '@gps': return (d.gpsLon || d.gpsLat) ? (d.gpsLon || '') + ' ; ' + (d.gpsLat || '') : '';
       case '@rage.autres': return (d.symptomes || []).indexOf('Autres') !== -1 ? (d.symptomesAutres || '') : '';

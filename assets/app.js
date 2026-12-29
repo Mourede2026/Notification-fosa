@@ -55,6 +55,7 @@
     'inv-fichiers': '<path d="M20 11l-8.500 8.500a5 5 0 0 1-7-7L13 4a3.500 3.500 0 0 1 5 5l-8.500 8.500a2 2 0 0 1-3-3L14 7"/>',
     'inv-apercu': '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>',
     analyse: '<path d="M3 3v18h18M7 17v-5M12 17V7M17 17v-9"/>',
+    tranches: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 7h5M16 12h5M16 17h5"/>',
     accueil: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     notifier: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     fiches: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
@@ -81,7 +82,7 @@
   // ---------------------------------------------------------------- Connexion
   // Lien d'un service : #/inscription/S-<id> (un lien par service). Il ouvre TOUJOURS la page de connexion de ce service,
   // même si quelqu'un est déjà connecté dans ce navigateur ; de là, on se connecte ou on crée son compte.
-  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+|[ZDF]-[\w.=-]+)/) || [])[1] || '';
+  const lienService = () => (location.hash.match(/^#\/inscription\/(S-[\w-]+|[ZDFC]-[\w.=-]+)/) || [])[1] || '';
   const autreLien = () => !!lienService() && !(session && session.user.ServiceId === lienService());
   async function ecranInscription() {
     const invitation = lienService();
@@ -107,7 +108,7 @@
           r = await U.appel('inscription', Object.assign({}, f, { demanderRemplacement: true }));
         }
         if (r.demande) { U.toast('Demande envoyée à ' + r.demande + '. Vous recevrez votre mot de passe par e-mail s’il accepte.'); retour(); return; }
-        U.toast((r.envoye ? 'Inscription enregistrée. Après validation, votre mot de passe provisoire arrivera par e-mail. ' : 'Inscription enregistrée, mais l’e-mail n’a pas pu partir : vérifiez votre adresse avec votre responsable. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
+        U.toast((r.envoye ? 'Inscription enregistrée. Après validation, votre mot de passe provisoire arrivera par e-mail. ' : 'Inscription enregistrée, mais l’e-mail n’a pas pu partir : vérifiez votre adresse avec votre responsable. ') + ({ D: 'L’administrateur', Z: 'Le département', F: 'La zone sanitaire', C: 'La zone sanitaire' }[invitation[0]] || 'L’administrateur ou le point focal') + ' doit l’accepter avant votre première connexion.'); retour(); }
       catch (x) { dire(x.message); btn.disabled = false; }
     } }, h('h1', 'Créer mon compte'), msg, lieu,
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
@@ -123,7 +124,7 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
-      const niveau = /^[ZDF]-/.test(invitation);
+      const niveau = /^[ZDFC]-/.test(invitation);
       if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^Ma fonction/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
       lieu.className = 'alerte'; lieu.textContent = ''; lieu.append(...(niveau ? ['Inscription : ', h('b', st.nom)] : [st.services[0].parent ? 'Division : ' : 'Service : ', h('b', st.services[0].nom), st.services[0].parent ? ' (service ' + st.services[0].parent + ')' : '', h('br'), 'Formation sanitaire : ', h('b', st.nom)]));
@@ -173,6 +174,7 @@
     const champ = (lib, ctrl) => h('div.champ', { style: 'margin-bottom:10px' }, h('label', lib), ctrl);
     const saisie = (k, type) => h('input', { type, required: true, value: f[k], autocomplete: type === 'password' ? 'new-password' : 'email', oninput: e => { f[k] = e.target.value; } });
     const apSig = h('div.apercu-image'), apCachet = h('div.apercu-image');
+    const agent = u.Role === 'ACTEUR' && u.Portee !== 'RESP';   // l'agent signe seulement
     const signer = img => { f.signature = img; apSig.replaceChildren(h('img', { src: img, alt: 'Votre signature' })); };
     const fichier = fn => champImage(async e => { const fic = e.target.files[0]; e.target.value = ''; if (fic) try { await fn(fic); } catch (x) { dire(x.message); } });
     racine.innerHTML = '';
@@ -184,7 +186,7 @@
     } }, h('h1', 'Changez votre mot de passe'), h('div.alerte', { role: 'status' }, 'Vous devez changer votre mot de passe provisoire avant de continuer.'), msg,
       champ('Adresse e-mail *', saisie('email', 'email')), champ('Nouveau mot de passe * (6 caractères minimum)', saisie('nouveau', 'password')), champ('Confirmer le mot de passe *', saisie('confirmation', 'password')),
       champ('Ma signature (photo ou dessin)', fichier(async x => signer(await signaturePhoto(x)))), padSignature(signer), apSig,
-      champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), apCachet,
+      agent ? null : champ('Cachet (photo sur papier blanc)', fichier(async x => { f.cachet = await U.detourer(x); apCachet.replaceChildren(h('img', { src: f.cachet, alt: 'Cachet' })); })), agent ? null : apCachet,
       h('button.btn.bloc', { type: 'submit' }, 'Enregistrer'),
       h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => { U.Session.clear(); session = null; location.hash = ''; ecranConnexion(); } }, 'Quitter'))));
   }
@@ -221,7 +223,7 @@
       h('p.petit.muet.centre', { style: 'margin-top:14px' }, invitation ? '' : 'Pas encore de compte ? Utilisez le lien envoyé par votre responsable.'))));
     tel.focus();
     if (invitation) U.appel('structures', { invitation }).then(r => { const st = r.structures[0];
-      lieu.textContent = ''; lieu.append(...(/^[ZDF]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
+      lieu.textContent = ''; lieu.append(...(/^[ZDFC]-/.test(invitation) ? ['Connexion : ', h('b', st.nom)] : ['Connexion au service : ', h('b', st.services[0].nom), h('br'), 'Formation sanitaire : ', h('b', st.nom)])); })
       .catch(x => { lieu.className = 'alerte rouge'; lieu.textContent = x.message; });
   }
 
@@ -230,6 +232,7 @@
     if (session.user.Role === 'ECRAN') return;
     let nav = session.user.Role === 'SPSMEH' ? [['#/spsmeh', 'Notifications de décès'], ['#/archives', 'Archives'], ['#/audits', 'Audits de décès'], ['#/export', 'Exporter la base'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']] : coord() ? navCoord() : estAdmin() ? NAV_ADMIN : labo() ? NAV_LABO : collecteur() ? NAV_COLLECTE.concat([['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']]) : session.user.Role === 'ACTEUR' ? NAV_ACTEUR.concat([['#/agents', 'Comptes des agents']]) : NAV_FOCAL;
     if (!labo() && !collecteur()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/analyse', 'Analyse des données']); }
+    if (droitTranches()) { const i = nav.findIndex(n => n[0] === '#/guide'); nav = nav.slice(); nav.splice(i < 0 ? nav.length : i, 0, ['#/tranches', 'Tranches d’âge']); }
     const contenu = h('main.contenu', { id: 'contenu' });
     const sousTitre = estAdmin() ? 'Administration' : coord() ? libelle() : (session.fs ? session.fs.Nom : '') + (session.user.ServiceNom ? ' · ' + session.user.ServiceNom : '');
     const fermer = () => document.body.classList.remove('lat-ouvert');
@@ -253,7 +256,7 @@
   }
 
   // Tranches d'âge des divisions (administrateur, point focal, chef de service)
-  window.Tranches = async fsId => {
+  window.Tranches = async (fsId, cible) => {
     let l; try { l = (await U.appel('listServices', { fsId })).services.filter(x => x.ParentId && x.Actif === 'Oui'); } catch (e) { return U.toast(e.message, true); }
     const borne = v => {
       const [n, u] = String(v || '').split(' ');
@@ -261,12 +264,29 @@
       const un = h('select', null, [['j', 'jours'], ['m', 'mois'], ['a', 'ans']].map(([k, t]) => h('option', { value: k, selected: k === (u || 'j') }, t)));
       return { el: h('span', { style: 'display:inline-flex;gap:4px' }, nb, un), val: () => nb.value === '' ? '' : Math.round(Number(nb.value)) + ' ' + un.value };
     };
-    U.modale('Tranches d’âge des divisions', h('div', h('p', 'La borne « à partir de » est comprise, la borne « moins de » ne l’est pas. Vide : pas de limite.'), l.map(d => {
+    const bloc = h('div', h('p', 'La borne « à partir de » est comprise, la borne « moins de » ne l’est pas. Vide : pas de limite.'), l.map(d => {
       const a = borne(d.AgeMin), b = borne(d.AgeMax);
       return h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, h('b', d.Nom), 'à partir de', a.el, 'moins de', b.el,
         h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('saveTranche', { id: d.ID, min: a.val(), max: b.val() }); U.toast('Tranche enregistrée : ' + d.Nom); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer'));
-    }), l.length ? null : h('p', 'Aucune division.')), fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer')]);
+    }), l.length ? null : h('p', 'Aucune division pour le moment : créez d’abord les divisions du service, puis fixez leurs tranches d’âge ici.'));
+    if (cible) { cible.innerHTML = ''; cible.appendChild(bloc); }
+    else U.modale('Tranches d’âge des divisions', bloc, fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer')]);
   };
+
+  // Onglet « Tranches d'âge » : chef d'un service à divisions, point focal d'un hôpital, zone sanitaire, administrateur
+  const droitTranches = () => { const u = session.user;
+    if (u.Role === 'ADMIN') return true;
+    if (u.Role === 'ACTEUR') return u.Portee === 'RESP' && !!u.AvecDivisions;
+    return u.Role === 'FOCAL' && (u.Portee === 'ZONE' || (!u.Portee && !!session.fs && FS.estHopital(session.fs.Type))); };
+  async function ecranTranches(zone) {
+    const h = U.h, u = session.user, large = u.Role === 'ADMIN' || u.Portee === 'ZONE', corps = h('div.carte');
+    zone.append(h('div.titre-page', h('div', h('h1', 'Tranches d’âge des divisions'), h('p', 'Fixez l’âge des patients que chaque division reçoit.'))));
+    if (!large) { zone.append(corps); return window.Tranches(session.fs.ID, corps); }
+    const liste = (await U.appel('listFS', { zone: true })).fs.filter(f => FS.estHopital(f.Type));
+    zone.append(h('div.champ', { style: 'max-width:420px;margin-bottom:12px' }, h('label', 'Hôpital'),
+      h('select', { onchange: e => { corps.innerHTML = ''; if (e.target.value) window.Tranches(e.target.value, corps); } },
+        h('option', { value: '' }, liste.length ? '— Choisir l’hôpital —' : 'Aucun hôpital enregistré'), liste.map(f => h('option', { value: f.ID }, f.Nom + ' (' + f.Commune + ')')))), corps);
+  }
 
   // Bandeau de l'agent d'un service à divisions : division en cours et passage dans une autre
   function choixDivision() {
@@ -438,6 +458,7 @@
       if (session.user.Role === 'SPSMEH') { montrer(); await Spsmeh.page(zone, page); return; }
       if (page === 'boucle') return Ecran.demarrer();
       if (page === 'lien') { pret(); await lienEcran(zone); }
+      else if (page === 'tranches' && droitTranches()) { pret(); await ecranTranches(zone); }
       else if (coord() && !['bord', 'archives', 'courbes', 'carte', 'compte', 'synthese', 'consolide', 'liens'].concat(['notifier', 'fiches', 'fiche', 'agents'], dep() ? ['investigations', 'cibles'] : zs() ? ['equipe', 'fs', 'cibles', 'investigations', 'investigation', 'agregat', 'epidemies', 'labo', 'affichage'] : []).includes(page)) location.hash = '#/synthese';
       else if (coord() && page === 'liens') { pret(); await mesLiens(zone); }
       else if (zs() && page === 'equipe') { pret(); await Admin.equipeZone(zone); }
@@ -555,8 +576,8 @@
 
   // ---------------------------------------------------------------- Choix de la fiche
   async function choixFiche(zone) {
-    const sansSignature = !session.user.Signature, sansCachet = !(session.user.Cachet || (session.fs && session.fs.Cachet));
-    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? 'le cachet du centre' : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
+    const sansSignature = !session.user.Signature, sansCachet = !(session.user.Cachet || (session.fs && session.fs.Cachet)), agent = session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
+    const rappel = sansSignature || sansCachet ? h('div.alerte', 'Il manque ' + [sansSignature ? 'votre signature' : '', sansCachet ? (agent ? 'le cachet de votre responsable (à déposer sur son compte)' : 'votre cachet') : ''].filter(Boolean).join(' et ') + ' : vos fiches sortiront sans. ', h('a', { href: '#/compte' }, 'Ajouter dans « Mon compte »')) : null;
     zone.append(h('div.titre-page', h('div', h('h1', 'Notifier un cas'), h('p', 'Choisissez la fiche qui correspond au cas. La semaine épidémiologique est calculée à partir de la date de notification.'))),
       h('div.actions-rapides', FS.types().map(s => h('a.action', { href: '#/fiche/new/' + s.id }, h('b', s.court), h('span', s.aide), h('span.petit.muet', { style: 'display:block;margin-top:6px' }, 'Fiche ' + s.code)))),
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
@@ -597,11 +618,32 @@
   // Nouvelle fiche : envoyée tout de suite si le réseau répond, sinon gardée sur l'appareil puis envoyée automatiquement.
   // Un refus du serveur (champ invalide…) est affiché normalement : seule une absence de réseau ou une session expirée met en attente.
   // deces : notification de décès envoyée dans la même demande que la fiche du cas
+  // Division dans laquelle le serveur classera le cas selon son âge (même règle que divisionSelonAge_ dans Code.gs)
+  function divisionPrevue(d, id, liste) {
+    const jours = (v, def) => { const m = String(v || '').match(/^(\d+) ([jma])$/); return m ? Math.round(m[1] * { j: 1, m: 30.4375, a: 365.25 }[m[2]]) : def; };
+    const v = k => d[k] === '' || d[k] === undefined || d[k] === null ? null : Number(d[k]);
+    const n = Date.parse(String(d.dateNaissance || '').slice(0, 10)), t = Date.parse(d.dateNotification || U.today());
+    const ans = v('ageAns'), mois = v('ageMois'), j = v('ageJours') !== null ? v('ageJours') : v('ageDecesJours') !== null ? v('ageDecesJours') : v('ageDebutJours');
+    const age = n && t >= n ? Math.floor((t - n) / 864e5) : ans >= 1 ? Math.round(ans * 365.25 + (mois || 0) * 30.4375) : mois >= 1 ? Math.round(mois * 30.4375 + (j || 0)) : j;
+    const ici = (liste || []).find(x => x.ID === id);
+    if (!ici || age === null) return null;
+    const borne = x => x.AgeMin || x.AgeMax, dedans = x => age >= jours(x.AgeMin, 0) && age < jours(x.AgeMax, 1e9);
+    const autre = liste.find(x => borne(x) && dedans(x)), libres = liste.filter(x => x.ID !== id && !borne(x) && !/labo/i.test(x.Nom));
+    const hors = borne(ici) && !dedans(ici);
+    const vers = autre || (hors && libres.length === 1 ? libres[0] : ici);
+    return vers.ID !== id || hors ? { ici, vers } : null;
+  }
   async function enregistrerFiche(schema, donnees, meta, info, itemLocal, cible, deces, decesExistant) {
     const envoi = { type: schema.id, data: donnees, meta, controleDoublon: true, deces: deces || undefined, decesExistant: decesExistant || undefined };
     const cid = info ? null : itemLocal ? itemLocal.cid : Offline.nouvelId(), saisieLe = itemLocal ? itemLocal.saisieLe : Offline.maintenant();
     if (info) envoi.id = info.ID;
     else Object.assign(envoi, { clientId: cid, saisieLe, confirme: itemLocal ? itemLocal.confirme : undefined, cible: cible ? { fsId: cible.fsId, serviceId: cible.serviceId } : undefined });
+    if (!info && !itemLocal) {
+      const p = divisionPrevue(donnees, cible ? cible.serviceId : session.user.ServiceId, cible ? cible.freres : session.user.Tranches);
+      if (p && !await U.confirmer('Attention : l’âge de ce patient ne correspond pas à la tranche prévue. ' + (p.vers.ID === p.ici.ID
+        ? 'Il est hors de la tranche de « ' + p.ici.Nom + ' » et aucune autre division ne correspond : le cas y restera. Annulez pour vérifier l’âge ou changer de division.'
+        : 'Ce cas n’ira pas dans « ' + p.ici.Nom + ' » : il ira dans « ' + p.vers.Nom + ' ». Continuez pour l’envoyer, ou annulez pour vérifier l’âge ou changer de division.'), 'Continuer')) return { annule: true };
+    }
     for (;;) {
       let r = null;
       if (info) r = await (envoi.deces ? U.envoyer : U.appel)('saveFiche', envoi);   // modification d'une fiche déjà envoyée : connexion requise
@@ -662,7 +704,7 @@
       if (!c) { location.hash = '#/fiche/new/' + b; return; }
       const s = c.services.find(x => x.ID === svChoisi);
       if (c.services.length && !s) { location.hash = '#/fiche/new/' + b; return; }
-      cible = { fsId: c.fs.ID, serviceId: s ? s.ID : '', serviceNom: s ? s.Nom : '', fs: c.fs };
+      cible = { fsId: c.fs.ID, serviceId: s ? s.ID : '', serviceNom: s ? s.Nom : '', fs: c.fs, freres: s && s.ParentId ? c.services.filter(x => x.ParentId === s.ParentId) : [] };
     }
     if (cible) fsCtx = cible.fs;
     if (nouveau) { /* fiche vide */ }
@@ -1046,7 +1088,8 @@
     const u = session.user, f = {}, centre = coord() ? null : session.fs;   // coordination : cachet propre au compte
     const profil = { telephone: u.Telephone || '', email: u.Email || '', nom: u.Nom || '', prenom: u.Prenom || '', qualification: u.Qualification || '', signature: u.Signature || '',
       specialite: u.Specialite || '', adresse: u.Adresse || '' };
-    let cachet = u.Cachet || (centre && centre.Cachet) || '', cachetModifie = false;
+    const agent = u.Role === 'ACTEUR' && u.Portee !== 'RESP' && !/labo/i.test(u.ServiceNom || '');
+    let cachet = u.Cachet || (centre && u.Role !== 'ACTEUR' && centre.Cachet) || '', cachetModifie = false;
     const champ = (lib, k, auto) => h('div.champ', h('label', lib), h('input', { type: 'password', autocomplete: auto, oninput: e => { f[k] = e.target.value; } }));
     const texte = (lib, k, o) => h('div.champ' + (o && o.w ? '.w' + o.w : ''), h('label', lib), h('input', { type: 'text', value: profil[k], oninput: e => { profil[k] = e.target.value; }, onchange: k === 'nom' || k === 'prenom' ? e => { profil[k] = e.target.value = U.nomPropre(e.target.value); } : null }));
 
@@ -1095,7 +1138,7 @@
         h('p.note', 'Ces informations préremplissent la partie « Notificateur » et « Investigateur » de vos fiches.'),
         h('div.grille', { style: 'grid-template-columns:1fr 1fr;margin-top:14px' },
           h('div.champ', h('label', 'Ma signature'), apercuSig, choisir('signature'), padSignature(img => { profil.signature = img; dessinerImg(apercuSig, img); }), h('span.note', 'Photo ou scan de votre signature sur fond blanc.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { profil.signature = ''; dessinerImg(apercuSig, ''); } }, 'Retirer')),
-          h('div.champ', h('label', centre ? 'Cachet de ' + centre.Nom : 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? 'Photo sur fond blanc. Partagé par tous les agents de la formation sanitaire ; il figure sur le rapport hebdomadaire.' : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
+          agent ? null : h('div.champ', h('label', 'Mon cachet'), apercuCachet, choisir('cachet'), h('span.note', centre ? (u.Role === 'ACTEUR' ? 'Photo sur fond blanc. Cachet de responsable : il est repris d’office sur les fiches de vos agents.' : 'Photo sur fond blanc. Votre cachet personnel ; les chefs de service et de division ont le leur.') : 'Photo sur fond blanc. Il figure sur le rapport hebdomadaire.'), h('button.btn.sec.petit', { type: 'button', style: 'align-self:flex-start', onclick: () => { cachet = ''; cachetModifie = true; dessinerImg(apercuCachet, ''); } }, 'Retirer'))),
         h('button.btn', { type: 'submit', style: 'margin-top:16px' }, 'Enregistrer mon profil')),
       h('form.carte', { style: 'max-width:420px', onsubmit: async e => {
         e.preventDefault();

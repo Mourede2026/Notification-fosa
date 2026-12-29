@@ -106,8 +106,8 @@ const FicheSchemas = (function () {
         sel('classification', 'Classification finale', ['Suspect', 'Probable', 'Confirmé par le laboratoire', 'Confirmé par lien épidémiologique', 'Confirmé cliniquement'], { r: true, w: 2 })
       ]),
       sec('Prélèvement', [
-        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre'], { r: { k: 'maladie', in: ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Hépatites'] } }), sel('aspectLcr', 'Aspect du LCR', ['Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre'], { r: true, si: { k: 'prelevements', inclut: 'LCR' } }), txt('aspectLcrAutre', 'Autre aspect du LCR (précisez)', { si: { k: 'aspectLcr', eq: 'Autre' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
-        dat('datePrelevement', 'Date de prélèvement', { r: true, si: { k: 'prelevements', nonVide: true } }), heu('heurePrelevement', 'Heure de prélèvement', { r: true, si: { k: 'prelevements', nonVide: true } }),
+        mul('prelevements', 'Type de prélèvement', ['Sang', 'Selles', 'LCR', 'Gorge', 'Autre', 'Aucun'], { exclusif: 'Aucun', r: { k: 'maladie', in: ['Rougeole', 'Fièvre jaune', 'Choléra', 'Shigellose', 'Méningite', 'Hépatites'] } }), sel('aspectLcr', 'Aspect du LCR', ['Clair (eau de roche)', 'Opalescent / louche', 'Trouble', 'Purulent', 'Hémorragique', 'Xanthochromique', 'Coagulé ou avec voile fibrineux', 'Autre'], { r: true, si: { k: 'prelevements', inclut: 'LCR' } }), txt('aspectLcrAutre', 'Autre aspect du LCR (précisez)', { si: { k: 'aspectLcr', eq: 'Autre' } }), txt('prelAutre', 'Autre prélèvement (précisez)', { si: { k: 'prelevements', inclut: 'Autre' } }),
+        dat('datePrelevement', 'Date de prélèvement', { r: true, si: { k: 'prelevements', sauf: 'Aucun' } }), heu('heurePrelevement', 'Heure de prélèvement', { r: true, si: { k: 'prelevements', sauf: 'Aucun' } }),
         dat('dateEnvoi', 'Date d\u2019envoi du prélèvement (laboratoire de la structure)', { si: on('maladie', 'Méningite') }), heu('heureEnvoi', 'Heure d\u2019envoi', { si: on('maladie', 'Méningite') })
       ]),
       sec('Laboratoire (à remplir par le laboratoire)', [
@@ -555,7 +555,7 @@ const FicheSchemas = (function () {
       f.si = { ou: [voulu, [{ k: decide, vide: true }, { k: f.k, nonVide: true }]] };
     }));
   }
-  const rempli = { nonVide: true };
+  const rempli = { sauf: 'Aucun' };
 
   // 1_BJ : sans prélèvement coché, pas de dates de prélèvement ni de partie laboratoire
   saut('maladie', ['datePrelevement', 'heurePrelevement', 'dateEnvoi', 'heureEnvoi', 'labReception', 'labHeure', 'labEchantillon', 'labEnvoiResultats', 'labResultat', 'labAutres', 'labReceptionZS', 'labEnvoiClinicien'], 'prelevements', rempli);
@@ -665,6 +665,7 @@ const FicheSchemas = (function () {
     if ('gt' in si) return nonVide(v) && Number(v) > si.gt;
     if ('inclut' in si) return Array.isArray(v) && v.indexOf(si.inclut) !== -1;
     if (si.nonVide) return nonVide(v);
+    if (si.sauf) return nonVide(v) && [].concat(v).indexOf(si.sauf) === -1;
     return true;
   }
   function visible(S, sec, f, d) { return cond(sec.si, d) && cond(f.si, d); }
@@ -783,6 +784,7 @@ const FicheSchemas = (function () {
      ['dateEnvoi', 'labReception', 'La réception au laboratoire ne peut pas être avant l\u2019envoi']].concat(['dateDebut', 'dateConsultation', 'datePrelevement'].map(k => ['dateNaissance', k, 'La date de naissance ne peut pas être après les autres dates']))
       .forEach(([a, b, msg]) => { if (type === 'autres_deces' && a === 'dateConsultation' && b === 'dateNotification') return; if (d[a] && d[b] && d[a] > d[b] && !ordre.some(x => x.k === b)) faux(b, msg); });
     ordre.forEach(x => faux(x.k, x.l, true));
+    if (d.maladie === 'Méningite' && [].concat(d.prelevements || []).indexOf('Aucun') !== -1) faux('prelevements', 'Méningite : le prélèvement est obligatoire, « Aucun » n\u2019est pas permis');
     if (type === 'deces_neonatal') {
       if (d.dateNaissance && d.dateAccouchement && d.dateNaissance !== d.dateAccouchement) faux('dateAccouchement', 'La date de l\u2019accouchement doit être la date de naissance');
     }

@@ -91,7 +91,7 @@ const Admin = (function () {
       corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['Formation sanitaire', 'Type', 'Secteur', 'Arrondissement', 'Commune', 'Zone sanitaire', 'Département', 'État', ''].map(t => h('th', t)))),
         h('tbody', l.map(f => h('tr', h('td', h('b', f.Nom)), h('td', f.Type), h('td', f.Secteur || '—'), h('td', f.Arrondissement), h('td', f.Commune), h('td', f.ZoneSanitaire), h('td', f.Departement),
           h('td', f.Actif === 'Oui' ? h('span.badge.vert', 'Active') : h('span.badge', 'Désactivée')),
-          h('td.droite', estZone() ? null : h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', estZone() ? h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier') : null, ' ',
+          h('td.droite', estZone() ? (FS.estHopital(f.Type) ? h('button.btn.sec.petit', { onclick: () => window.Tranches(f.ID) }, 'Tranches d’âge') : null) : h('button.btn.sec.petit', { onclick: () => U.modale('Services — ' + f.Nom, servicesBloc(f.ID), fermer => [h('button.btn', { onclick: fermer }, 'Fermer')]) }, 'Services'), ' ', estZone() ? h('button.btn.sec.petit', { onclick: () => modifier(f) }, 'Modifier') : null, ' ',
             estZone() ? h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setFSActif', { id: f.ID, actif: f.Actif !== 'Oui' }); f.Actif = f.Actif === 'Oui' ? 'Non' : 'Oui'; dessiner(); } catch (e) { U.toast(e.message, true); } } }, f.Actif === 'Oui' ? 'Désactiver' : 'Réactiver') : null))))))
         : h('div.carte.vide', fsListe.length ? 'Aucun résultat.' : 'Aucune formation sanitaire. Ajoutez-en une ou importez une liste.'));
       compte.textContent = l.length + ' formation(s) sanitaire(s)';
@@ -355,7 +355,7 @@ const Admin = (function () {
       cont.innerHTML = '';
       cont.append(h('h2', 'Services' + (nomFs ? ' — ' + nomFs : '')),
         h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le chef d’un service voit aussi ses divisions, qui ont chacune leur lien, leur chef et leurs agents. Le point focal voit tout et valide le rapport du centre.'),
-        services.some(x => x.ParentId) ? h('button.btn.sec.petit', { type: 'button', onclick: () => window.Tranches(fsId) }, 'Tranches d’âge des divisions') : null,
+        hopital ? h('button.btn.sec.petit', { type: 'button', onclick: () => window.Tranches(fsId) }, 'Tranches d’âge des divisions') : null,
         h('div', { style: 'margin:10px 0' },
           hopital ? h('div', { style: 'margin-bottom:4px' }, radioService, radioDivision) : null, blocParent,
           h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter'))),
@@ -516,7 +516,7 @@ const Admin = (function () {
         lieu = { Departement: etat.departement || un('Departement', 'Tous'), ZoneSanitaire: etat.zoneSanitaire || un('ZoneSanitaire', 'Toutes'), ZoneSigle: un('ZoneSigle', ''), Commune: etat.commune || un('Commune', 'Toutes'), Nom: 'Toutes' };
       } else if (u.Portee === 'DEPARTEMENT') lieu = { Departement: fs.Departement, ZoneSanitaire: 'Toutes', Commune: 'Toutes', Nom: 'Toutes' };
       else if (u.Portee === 'ZONE') lieu = { Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, ZoneSigle: fs.ZoneSigle, Commune: 'Toutes', Nom: 'Toutes' };
-      Rapport.imprimer(d.data, { annee: etat.annee, semaine: etat.semaine, semaineFin: etat.semaineFin, fs: Object.assign({}, lieu, { Cachet: cachet }), soumis: d.valide ? { statut: 'Validé', validateur: u } : { statut: 'Brouillon' } });
+      Rapport.imprimer(d.data, { annee: etat.annee, semaine: etat.semaine, semaineFin: etat.semaineFin, fs: Object.assign({}, lieu, { Cachet: cachet }), soumis: d.valide ? { statut: 'Validé', validateur: Object.assign({}, u, { Cachet: cachet }) } : { statut: 'Brouillon' } });
     }
     // Zone : validation de la semaine ; département : zones qui n'ont pas encore validé
     function etatZone(r) {
