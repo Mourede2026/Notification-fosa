@@ -6,6 +6,7 @@ const Investigation = (function () {
 
   const lireBase64 = fichier => new Promise((res, rej) => { const l = new FileReader(); l.onerror = () => rej(new Error('Lecture impossible.')); l.onload = () => res(String(l.result).split(',')[1]); l.readAsDataURL(fichier); });
   // Réduit une photo (1280 px max, JPEG) avant l'envoi
+  const nomInv = e => U.nomPdf('Rapport d’investigation', e.DateDebut ? U.semaineEpi(String(e.DateDebut).slice(0, 10)) : { annee: e.Annee, semaine: '' });
   function reduirePhoto(fichier) {
     return new Promise((res, rej) => {
       const l = new FileReader(); l.onerror = () => rej(new Error('Lecture impossible.'));
@@ -274,7 +275,7 @@ const Investigation = (function () {
       if (!e.ID) { try { await enregistrer(true); } catch (x) { U.toast(x.message, true); return; } }
       try {
         let b64, mime = fichier.type;
-        if (categorie === 'photo') { b64 = await reduirePhoto(fichier); mime = 'image/jpeg'; }
+        if (categorie === 'photo') { b64 = await reduirePhoto(await U.recadrer(fichier)); mime = 'image/jpeg'; }
         else { if (fichier.size > MAX_DOC) throw new Error('Document trop volumineux (4,5 Mo maximum).'); b64 = await lireBase64(fichier); }
         const r = await U.appel('uploadFichierInv', { id: e.ID, nom: fichier.name, mime, base64: b64 });
         e.Fichiers = r.fichiers; dessinerFichiers(); U.toast('Fichier ajouté.');
@@ -292,7 +293,7 @@ const Investigation = (function () {
         docs.length ? h('ul.docs', docs.map(f => h('li', f.nom, ' ', h('button.btn.sec.petit', { type: 'button', onclick: async () => { try { telecharger(await chargerFichier(e.ID, f)); } catch (x) { U.toast(x.message, true); } } }, 'Télécharger'), ' ', supprimer(f)))) : null,
         !photos.length && !docs.length ? h('p.muet', 'Aucun fichier.') : null);
     }
-    const imprimer = async () => { try { const ph = await photosDe(e); Impression.canevas(InvCanevas.document_(e, d, fiches, user, ph)); } catch (x) { U.toast(x.message, true); } };
+    const imprimer = async () => { try { const ph = await photosDe(e); Impression.canevas(InvCanevas.document_(e, d, fiches, user, ph), nomInv(e)); } catch (x) { U.toast(x.message, true); } };
     const sauver = async () => { try { const nid = await enregistrer(); if (nouveau) location.hash = '#/investigation/' + nid; } catch (x) { U.toast(x.message, true); } };
     zone.innerHTML = '';
     zone.append(h('div.titre-page', h('div', h('h1', nouveau ? 'Nouvelle investigation' : 'Investigation'), h('p', 'Cochez les cas déjà notifiés et les constats : le rapport d’investigation (canevas ANSSP/DSER/SSIM) se génère automatiquement.')),

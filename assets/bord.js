@@ -786,15 +786,17 @@ const Bord = (function () {
     return s + txt(W - 20, H - 8, lieu.departement ? piedDep(lieu.departement) : (st.pied || 'Centre de la Surveillance Épidémiologique de la Zone Sanitaire') + ' ' + (lieu.zone || ''), 14, 'text-anchor="end"') + '</svg>';
   }
   // Une seule courbe ou carte par feuille A4 paysage, en pleine page
-  function imprimer(svgs) {
+  function imprimer(svgs, nom) {
     const f = window.open('', '_blank');
     if (!f) return U.toast('Autorisez les fenêtres pour imprimer.', true);
-    f.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Impression</title><style>@page{size:A4 landscape;margin:6mm}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}div{width:283mm;height:196mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}svg{display:block;width:100%!important;height:100%!important;max-width:none!important}</style>' + svgs.map(x => '<div>' + x + '</div>').join(''));
+    f.document.write('<!DOCTYPE html><meta charset="utf-8"><title>' + String(nom).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</title><style>@page{size:A4 landscape;margin:6mm}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}div{width:283mm;height:196mm;overflow:hidden;break-after:page}div:last-child{break-after:auto}svg{display:block;width:100%!important;height:100%!important;max-width:none!important}</style>' + svgs.map(x => '<div>' + x + '</div>').join(''));
     f.document.close(); setTimeout(() => f.print(), 400);
   }
   // Ordinateur : boîte d'impression en paysage. Téléphone ou tablette : fichier PDF en paysage.
-  function sortir(sources, nom) {
-    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return imprimer(sources);
+  function sortir(sources, brut) {
+    const m = String(brut).match(/^(.*)_(\d{4})$/), annee = m ? +m[2] : undefined, cur = U.semaineEpi(U.today());
+    const nom = U.nomPdf((m ? m[1] : brut).replace(/_/g, ' '), { annee, semaine: !annee || annee === cur.annee ? cur.semaine : '' });
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) return imprimer(sources, nom);
     pdfPaysage(sources, nom).catch(() => U.toast('PDF impossible à créer.', true));
   }
   async function pdfPaysage(sources, nom) {
@@ -819,7 +821,7 @@ const Bord = (function () {
     const xref = pdf.length, n = objets.length + 1;
     pdf += 'xref\n0 ' + n + '\n0000000000 65535 f \n' + pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size ' + n + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, ch => ch.charCodeAt(0))], { type: 'application/pdf' }));
-    a.download = nom.replace(/[^\p{L}\d]+/gu, '_') + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
+    a.download = nom + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
   }
   // Tableau de promptitude dessiné en pages A4 paysage
   function pagesTableau(semaines, groupes, annee) {

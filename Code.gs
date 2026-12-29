@@ -34,7 +34,7 @@ const COLS = {
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
     'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom', 'PremiereValidation'],
   Receveurs: ['ID', 'Nom', 'Signature', 'Date'],
-  Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation'],
+  Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation', 'ParentId'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
   Transmissions: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'TransmisPar', 'DateTransmission'],
@@ -285,14 +285,14 @@ function recaler2027_() {
 function migrer_() {
   recaler2027_();
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v16')) return;
+  if (cache.get('migre_v17')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
     if (!sh) return;
     entetes_(sh, COLS[nom]);
   });
-  cache.put('migre_v16', '1', 21600);
+  cache.put('migre_v17', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -534,7 +534,20 @@ function verifierToken_(token) {
 // Rôles : ADMIN (zone sanitaire / niveau central), FOCAL (point focal d'une formation sanitaire : valide le rapport et gère son équipe), ACTEUR (notificateur, éventuellement rattaché à un service). 'AGENT' = ancien nom du point focal.
 function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : u.Role === 'SPSMEH' ? 'SPSMEH' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
-function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif }; }
+function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif, ParentId: s.ParentId || '' }; }
+// Un service et ses sous-services
+// Table parent → sous-services, gardée tant que la lecture des services n'a pas changé (évite de relire à chaque fiche)
+let FAM_SRC = null, FAM = null;
+function famille_(id) {
+  if (!FAM || !MEMO || MEMO[SH.SERVICES] !== FAM_SRC) {
+    FAM = {};
+    lire_(SH.SERVICES).forEach(s => { if (s.ParentId) (FAM[s.ParentId] || (FAM[s.ParentId] = [])).push(s.ID); });
+    FAM_SRC = MEMO && MEMO[SH.SERVICES];
+  }
+  return [id].concat(FAM[id] || []);
+}
+// Services qu'un acteur voit : le sien ; le responsable voit aussi les sous-services
+const vus_ = a => a.raw.Portee === 'RESP' ? famille_(a.raw.ServiceId) : [a.raw.ServiceId];
 const photoDe_ = u => String(u.Photo || '').indexOf('data:image/') === 0 ? u.Photo : '';
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
@@ -1161,10 +1174,13 @@ function listServices_(a, p) {
   let l = lire_(SH.SERVICES);
   if (a.raw.Role !== 'ADMIN') {
     l = l.filter(x => x.FSId === a.raw.FSId);
-    if (a.role === 'ACTEUR' && a.raw.ServiceId) l = l.filter(x => x.ID === a.raw.ServiceId);
+    if (a.role === 'ACTEUR' && a.raw.ServiceId) { const ids = vus_(a); l = l.filter(x => ids.indexOf(x.ID) !== -1); }
   } else if (p.fsId) l = l.filter(x => x.FSId === p.fsId);
-  l.sort((x, y) => String(x.Nom).localeCompare(String(y.Nom)));
-  return { ok: true, services: l.map(publicService_) };
+  const noms = {}; l.forEach(x => { noms[x.ID] = String(x.Nom); });
+  const cle = x => noms[x.ParentId] ? noms[x.ParentId] + '\u0001' + x.Nom : String(x.Nom);
+  l.sort((x, y) => cle(x).localeCompare(cle(y)));
+  const fs = fsParId_(a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId);
+  return { ok: true, hopital: !!(fs && estHopital_(fs)), services: l.map(publicService_) };
 }
 function saveService_(a, p) {
   const fsId = a.role === 'ADMIN' ? p.fsId : a.raw.FSId;
@@ -1182,8 +1198,14 @@ function saveService_(a, p) {
       return { ok: true, id: x.ID };
     }
     if (estNomLabo_(nom)) fail_('Le laboratoire est un service standard, créé automatiquement dans les hôpitaux.');
+    const parentId = txt_(p.parentId, 40);
+    if (parentId) {
+      const m = tous.find(y => y.ID === parentId && y.FSId === fsId && String(y.Actif) === 'Oui');
+      if (!estHopital_(fsParId_(fsId))) fail_('Les sous-services sont réservés aux hôpitaux.');
+      if (!m || m.ParentId || estNomLabo_(m.Nom)) fail_('Choisissez un service principal actif (hors laboratoire).');
+    }
     const id = nouvelId_('SV');
-    ecrireLigne_(SH.SERVICES, { ID: id, FSId: fsId, Nom: nom, Actif: 'Oui', DateCreation: maintenant_() });
+    ecrireLigne_(SH.SERVICES, { ID: id, FSId: fsId, Nom: nom, Actif: 'Oui', DateCreation: maintenant_(), ParentId: parentId });
     return { ok: true, id: id };
   });
 }
@@ -1192,6 +1214,7 @@ function setServiceActif_(a, p) {
     const x = lire_(SH.SERVICES).find(y => y.ID === p.id);
     if (!x || (a.role !== 'ADMIN' && x.FSId !== a.raw.FSId)) fail_('Service introuvable.');
     if (!p.actif && estNomLabo_(x.Nom) && estHopital_(fsParId_(x.FSId))) fail_('Le laboratoire est un service standard : il ne peut pas être désactivé.');
+    if (!p.actif && lire_(SH.SERVICES).some(y => y.ParentId === x.ID && String(y.Actif) === 'Oui')) fail_('Désactivez d\u2019abord ses sous-services.');
     x.Actif = p.actif ? 'Oui' : 'Non';
     ecrireLigne_(SH.SERVICES, x, x._row);
     return { ok: true };
@@ -1442,7 +1465,7 @@ function agentsGeres_(a) {
   const ids = resp ? [a.raw.FSId] : couvertes_(a.raw).map(f => f.ID);
   const labos = lire_(SH.SERVICES).filter(s => estNomLabo_(s.Nom)).map(s => s.ID);
   return lire_(SH.USERS).filter(u => u.Role === 'ACTEUR' && u.ID !== a.raw.ID && String(u.Actif) !== 'Attente' && ids.indexOf(u.FSId) !== -1 && labos.indexOf(u.ServiceId) === -1
-    && (!resp || (u.Portee !== 'RESP' && (!a.raw.ServiceId || u.ServiceId === a.raw.ServiceId))));
+    && (!resp || !a.raw.ServiceId && u.Portee !== 'RESP' || vus_(a).indexOf(u.ServiceId) !== -1 && (u.Portee !== 'RESP' || u.ServiceId !== a.raw.ServiceId)));
 }
 function listAgents_(a) {
   const fsMap = {}, svMap = {};
@@ -1652,7 +1675,7 @@ function fichePdf_(fs, ligne) {
     .map(k => '<tr><th align="left" width="40%">' + e(libelle(k)) + '</th><td>' + e(date(d[k])) + '</td></tr>').join('');
   const html = '<html><head><meta charset="utf-8"></head><body style="font-family:Arial;font-size:10pt"><h2>Fiche de notification MAPI</h2><p>' + e(fs.Nom) + (ligne.ServiceNom ? ' · ' + e(ligne.ServiceNom) : '') +
     '<br>Notifiée le ' + e(date(ligne.DateNotification)) + ' (S' + e(ligne.Semaine) + ') · Réf. ' + e(ligne.ID) + '</p><table border="1" cellspacing="0" cellpadding="4" width="100%">' + rangs + '</table></body></html>';
-  return Utilities.newBlob(html, 'text/html', 'fiche.html').getAs('application/pdf').setName('Fiche_MAPI_' + ligne.ID + '.pdf');
+  return Utilities.newBlob(html, 'text/html', 'fiche.html').getAs('application/pdf').setName(['Fiche MAPI', 'S' + ligne.Semaine, ligne.Annee, ligne.FSNom, ligne.ServiceNom].filter(Boolean).join('_').replace(/[\\/:*?"<>|]+/g, '-') + '.pdf');
 }
 function alerterGravite_(a, fs, ligne, signes) {
   let pieces = [];
@@ -1875,12 +1898,12 @@ function filtrerFS_(a, p, o) {
   if (a.terr) return a.terr.indexOf(o.FSId) !== -1 && (!p.fsId || o.FSId === p.fsId);
   if (a.raw.Role !== 'ADMIN') {
     if (o.FSId !== a.raw.FSId) return false;
-    if (a.role === 'ACTEUR' && a.raw.ServiceId) return o.ServiceId === a.raw.ServiceId; // un acteur de service ne voit que son service
-    if (p.serviceId && o.ServiceId !== p.serviceId) return false;
+    if (a.role === 'ACTEUR' && a.raw.ServiceId && vus_(a).indexOf(o.ServiceId) === -1) return false;
+    if (p.serviceId && famille_(p.serviceId).indexOf(o.ServiceId) === -1) return false;
     return true;
   }
   if (p.fsId && o.FSId !== p.fsId) return false;
-  if (p.serviceId && o.ServiceId !== p.serviceId) return false;
+  if (p.serviceId && famille_(p.serviceId).indexOf(o.ServiceId) === -1) return false;
   if (p.departement && o.Departement !== p.departement) return false;
   if (p.zoneSanitaire && o.ZoneSanitaire !== p.zoneSanitaire) return false;
   if (p.commune && o.Commune !== p.commune) return false;
@@ -2055,7 +2078,8 @@ function agreger_(fiches) {
 }
 
 function fichesSemaine_(fsId, annee, semaine, serviceId) {
-  return lire_(SH.FICHES).filter(f => f.FSId === fsId && Number(f.Annee) === annee && Number(f.Semaine) === semaine && (!serviceId || f.ServiceId === serviceId));
+  const fam = serviceId ? famille_(serviceId) : null;
+  return lire_(SH.FICHES).filter(f => f.FSId === fsId && Number(f.Annee) === annee && Number(f.Semaine) === semaine && (!fam || fam.indexOf(f.ServiceId) !== -1));
 }
 
 function nombres4_(v) { const a = Array.isArray(v) ? v : []; return [0, 1, 2, 3].map(i => entier_(a[i])); }
@@ -2112,7 +2136,7 @@ function semaineValide_(p) {
 
 // Contexte d'un rapport : formation sanitaire, semaine et service (vide = rapport du centre, tous services compilés)
 function serviceCible_(a, p) {
-  if (a.role === 'ACTEUR' && a.raw.ServiceId) return a.raw.ServiceId;
+  if (a.role === 'ACTEUR' && a.raw.ServiceId) return p.serviceId && vus_(a).indexOf(p.serviceId) !== -1 ? p.serviceId : a.raw.ServiceId;
   return txt_(p.serviceId, 40);
 }
 function contexte_(a, p) {
@@ -2135,7 +2159,8 @@ function peutValiderRapport_(a, serviceId) {
 // Somme des données agrégées VALIDÉES (paludisme, asthme, HTA, near miss, flambées) d'une formation sanitaire ou d'un service
 function saisieAgregats_(fsId, annee, semaine, serviceId, enCours) {
   const t = { mal: {}, dec: { nearMiss: 0 }, fl: {}, pal: {} };
-  lire_(SH.AGREGATS).filter(r => (fsId.has ? fsId.has(r.FSId) : r.FSId === fsId) && Number(r.Annee) === annee && Number(r.Semaine) === semaine && (enCours || r.Statut === 'Validé') && (!serviceId || r.ServiceId === serviceId)).forEach(r => {
+  const fam = serviceId ? famille_(serviceId) : null;
+  lire_(SH.AGREGATS).filter(r => (fsId.has ? fsId.has(r.FSId) : r.FSId === fsId) && Number(r.Annee) === annee && Number(r.Semaine) === semaine && (enCours || r.Statut === 'Validé') && (!fam || fam.indexOf(r.ServiceId) !== -1)).forEach(r => {
     let d; try { d = JSON.parse(r.Donnees); } catch (e) { return; }
     LIGNES_MANUELLES.forEach(k => { const x = (d.mal || {})[k]; if (!x) return; const c = t.mal[k] || (t.mal[k] = { S: [0, 0, 0, 0], D: [0, 0, 0, 0], C: [0, 0, 0, 0] }); ['S', 'D', 'C'].forEach(q => { c[q] = somme4_(c[q], nombres4_(x[q])); }); });
     t.dec.nearMiss += entier_((d.dec || {}).nearMiss);
@@ -2199,11 +2224,14 @@ function rafraichirRapport_(fsId, annee, semaine, serviceId) {
 // Rapport du centre (tous services compilés) + rapport du service concerné
 function rafraichirTout_(fsId, annee, semaine, serviceId) {
   rafraichirRapport_(fsId, annee, semaine, '');
-  if (serviceId) rafraichirRapport_(fsId, annee, semaine, serviceId);
+  if (!serviceId) return;
+  rafraichirRapport_(fsId, annee, semaine, serviceId);
+  const sv = serviceParId_(serviceId);
+  if (sv && sv.ParentId) rafraichirRapport_(fsId, annee, semaine, sv.ParentId);
 }
 
 function listReports_(a, p) {
-  const sid = a.role === 'ACTEUR' && a.raw.ServiceId ? a.raw.ServiceId : txt_(p.serviceId, 40);
+  const sid = serviceCible_(a, p);
   let l = lire_(SH.RAPPORTS).filter(r => (p.tous || (r.ServiceId || '') === sid) && filtrerFS_(a, p, r));
   if (p.annee) l = l.filter(r => Number(r.Annee) === Number(p.annee));
   l.sort((x, y) => cleSemaine_(Number(y.Annee), Number(y.Semaine)) - cleSemaine_(Number(x.Annee), Number(x.Semaine)));
@@ -2337,7 +2365,7 @@ function tableauBord_(a, p) {
     lire_(SH.FS).filter(f => String(f.Actif) === 'Oui' && filtrerFS_(a, p, { FSId: f.ID, Departement: f.Departement, ZoneSanitaire: f.ZoneSanitaire, Commune: f.Commune }))
       .sort((x, y) => String(x.Commune).localeCompare(y.Commune) || String(x.Nom).localeCompare(y.Nom)).forEach(f => entites.push({ fsId: f.ID, serviceId: '', nom: f.Nom, detail: f.Commune }));
   } else if (a.role === 'ACTEUR' && a.raw.ServiceId) {
-    if (!estLabo_(a)) entites.push({ fsId: a.raw.FSId, serviceId: a.raw.ServiceId, nom: 'Service ' + (a.service ? a.service.Nom : ''), detail: '' });
+    if (!estLabo_(a)) { const ids = vus_(a); lire_(SH.SERVICES).filter(x => ids.indexOf(x.ID) !== -1 && String(x.Actif) === 'Oui').forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' })); }
   } else {
     if (a.role !== 'FOCAL' || !lire_(SH.SERVICES).some(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui' && !estNomLabo_(x.Nom))) entites.push({ fsId: a.raw.FSId, serviceId: '', nom: 'Centre (tous services)', detail: a.fs ? a.fs.Nom : '' });
     if (a.role === 'FOCAL') lire_(SH.SERVICES).filter(x => x.FSId === a.raw.FSId && String(x.Actif) === 'Oui' && !estNomLabo_(x.Nom)).sort((x, y) => String(x.Nom).localeCompare(y.Nom)).forEach(x => entites.push({ fsId: x.FSId, serviceId: x.ID, nom: 'Service ' + x.Nom, detail: '' }));
@@ -3092,7 +3120,7 @@ function analyse_(a, p) {
   if (p.source === 'rapports') {
     if (mort) fail_('Ce compte analyse uniquement les d\u00e9c\u00e8s maternels et n\u00e9onatals.');
     const service = a.role === 'ACTEUR' && a.raw.ServiceId;
-    return { ok: true, lignes: lire_(SH.RAPPORTS).filter(r => dans(r) && statutRapport_(r) === 'Valid\u00e9' && (service || !r.ServiceId) && filtrerFS_(a, {}, r))
+    return { ok: true, lignes: lire_(SH.RAPPORTS).filter(r => dans(r) && statutRapport_(r) === 'Valid\u00e9' && (service ? r.ServiceId === service : !r.ServiceId) && filtrerFS_(a, {}, r))
       .map(r => Object.assign(garder(r, base), { Donnees: jsonSur_(r.Donnees, {}) || {} })) };
   }
   const visible = f => mort ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) && suiviSPSMEH_(f) : filtrerFS_(a, {}, f);

@@ -336,15 +336,16 @@ const Admin = (function () {
   function servicesBloc(fsId, nomFs) {
     const cont = h('div.carte');
     async function dessiner() {
-      const { services } = await U.appel('listServices', { fsId });
-      let nom = '';
+      const { services, hopital } = await U.appel('listServices', { fsId });
+      let nom = '', parentId = '';
       const champ = h('input', { type: 'text', placeholder: 'Nouveau service (ex. Maternité, Dispensaire, Pédiatrie)', oninput: e => { nom = e.target.value; } });
-      const ajouter = async () => { try { await U.appel('saveService', { fsId, nom }); dessiner(); } catch (e) { U.toast(e.message, true); } };
+      const ajouter = async () => { try { await U.appel('saveService', { fsId, nom, parentId }); dessiner(); } catch (e) { U.toast(e.message, true); } };
       cont.innerHTML = '';
       cont.append(h('h2', 'Services' + (nomFs ? ' — ' + nomFs : '')),
-        h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le point focal voit tous les services et valide le rapport du centre.'),
-        h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
-        services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
+        h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le responsable d’un service voit aussi ses sous-services, qui ont chacun leur lien, leurs responsables et leurs agents. Le point focal voit tout et valide le rapport du centre.'),
+        h('div', { style: 'display:flex;gap:8px;margin:10px 0' }, champ, hopital ? h('select', { 'aria-label': 'Rattacher à', onchange: e => { parentId = e.target.value; } }, h('option', { value: '' }, 'Service principal'),
+          services.filter(x => !x.ParentId && x.Actif === 'Oui' && !/labo/i.test(x.Nom)).map(x => h('option', { value: x.ID }, 'Sous-service de ' + x.Nom))) : null, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter')),
+        services.length ? h('div.defil', h('table.liste', h('tbody', services.map(sv => h('tr', h('td', sv.ParentId ? h('span', { style: 'padding-left:22px' }, '↳ ' + sv.Nom) : h('b', sv.Nom)), h('td', sv.Actif === 'Oui' ? h('span.badge.vert', 'Actif') : h('span.badge', 'Désactivé')),
           h('td.droite', sv.Actif === 'Oui' ? [/labo/i.test(sv.Nom) ? h('span.badge.bleu', 'Service standard') : null, ' ', h('button.btn.petit', { title: 'Lien réservé à ce service : il ne permet de s’inscrire dans aucun autre service ni aucune autre structure', onclick: () => lienService(sv) }, /labo/i.test(sv.Nom) ? 'Lien et identifiants' : 'Lien d’inscription'), ' '] : null, /labo/i.test(sv.Nom) && sv.Actif === 'Oui' ? null : [h('button.btn.sec.petit', { onclick: () => { let n = sv.Nom; U.modale('Renommer le service', h('div.champ', h('label', 'Nom du service'), h('input', { type: 'text', value: n, oninput: e => { n = e.target.value; } })),
               fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => { try { await U.appel('saveService', { id: sv.ID, fsId, nom: n }); fermer(); dessiner(); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer')]); } }, 'Renommer'), ' ',
             h('button.btn.sec.petit', { onclick: async () => { try { await U.appel('setServiceActif', { id: sv.ID, actif: sv.Actif !== 'Oui' }); dessiner(); } catch (e) { U.toast(e.message, true); } } }, sv.Actif === 'Oui' ? 'Désactiver' : 'Réactiver')]))))))

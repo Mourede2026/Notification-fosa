@@ -311,6 +311,43 @@ const U = (function () {
     }
     return null;
   };
+  // Redressement d'une photo de signature ou de cachet, choisi par la personne avant le détourage
+  function tourner(source, degres, fond) {
+    const a = degres * Math.PI / 180, cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a)), o = document.createElement('canvas');
+    o.width = Math.max(1, Math.round(source.width * cos + source.height * sin)); o.height = Math.max(1, Math.round(source.width * sin + source.height * cos));
+    const x = o.getContext('2d'); if (fond) { x.fillStyle = fond; x.fillRect(0, 0, o.width, o.height); }
+    x.translate(o.width / 2, o.height / 2); x.rotate(a); x.drawImage(source, -source.width / 2, -source.height / 2);
+    return o;
+  }
+  const redresser = photo => new Promise((res, rej) => {
+    let quart = 0, fin = 0;
+    const angle = () => (quart + fin + 360) % 360, cote = 320;
+    const vue = h('canvas', { width: cote, height: cote, role: 'img', 'aria-label': 'Aperçu de la photo', style: 'display:block;width:100%;max-width:' + cote + 'px;margin:0 auto 10px;background:#eee;border-radius:6px' });
+    const degres = h('b');
+    const dessiner = () => {
+      const x = vue.getContext('2d'), k = cote / Math.hypot(photo.width, photo.height);
+      x.clearRect(0, 0, cote, cote); x.save(); x.translate(cote / 2, cote / 2); x.rotate(angle() * Math.PI / 180);
+      x.drawImage(photo, -photo.width * k / 2, -photo.height * k / 2, photo.width * k, photo.height * k); x.restore();
+      // Repères horizontaux et verticaux pour aligner l'écriture
+      x.strokeStyle = 'rgba(0,120,80,.45)'; x.lineWidth = 1; x.beginPath();
+      for (let p = cote / 8; p < cote; p += cote / 8) { x.moveTo(0, p + .5); x.lineTo(cote, p + .5); x.moveTo(p + .5, 0); x.lineTo(p + .5, cote); }
+      x.stroke();
+      degres.textContent = (fin > 0 ? '+' : '') + fin + '°';
+    };
+    const curseur = h('input', { type: 'range', min: -45, max: 45, step: 1, value: 0, 'aria-label': 'Ajuster l’inclinaison', style: 'flex:1;min-width:0', oninput: e => { fin = Number(e.target.value); dessiner(); } });
+    const pencher = d => { fin = Math.max(-45, Math.min(45, fin + d)); curseur.value = fin; dessiner(); };
+    const bouton = (texte, action, titre) => h('button.btn.sec.petit', { type: 'button', title: titre, 'aria-label': titre, onclick: action }, texte);
+    const m = modale('Positionnez l’image', h('div', vue,
+      h('div', { style: 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px' },
+        bouton('↺ Quart de tour', () => { quart -= 90; dessiner(); }, 'Tourner d’un quart de tour vers la gauche'),
+        bouton('Quart de tour ↻', () => { quart += 90; dessiner(); }, 'Tourner d’un quart de tour vers la droite')),
+      h('div', { style: 'display:flex;gap:8px;align-items:center' }, bouton('−', () => pencher(-1), 'Pencher d’un degré vers la gauche'), curseur, bouton('+', () => pencher(1), 'Pencher d’un degré vers la droite')),
+      h('p.petit.muet', { style: 'text-align:center;margin:6px 0 0' }, 'Inclinaison : ', degres)),
+      () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler'),
+        h('button.btn', { type: 'button', onclick: () => { m.fermer(); res(angle()); } }, 'Valider')]);
+    const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
+    dessiner();
+  });
   const choisirRendu = (sansFond, origine) => new Promise((res, rej) => {
     const carte = (titre, src) => h('button.btn.sec', { type: 'button', style: 'flex:1 1 180px;display:flex;flex-direction:column;align-items:center;gap:8px', onclick: () => { m.fermer(); res(src); } },
       h('img', { src, alt: titre, style: 'max-width:100%;max-height:160px;object-fit:contain;background:repeating-conic-gradient(#ccc 0 25%,#fff 0 50%) 0 0/16px 16px' }), h('span', titre));
@@ -319,7 +356,85 @@ const U = (function () {
       () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler')]);
     const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
   });
-  const detourer = fichier => new Promise((res, rej) => {
+  // ------------------------------------------------------------ Recadrage : la personne choisit la zone gardée
+  const recadrer = (fichier, opt = {}) => new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(fichier);
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Ce format d’image ne s’ouvre pas sur cet appareil. Utilisez une image PNG ou JPEG.')); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const W = img.width, H = img.height;
+      const k = Math.min(1, Math.min(320, window.innerWidth - 80) / W, window.innerHeight * .5 / H);
+      const c = h('canvas', { width: Math.round(W * k), height: Math.round(H * k), style: 'display:block;margin:0 auto 10px;touch-action:none;cursor:crosshair;max-width:100%' });
+      const x = c.getContext('2d'), min = Math.min(W, H, 40 / k);
+      const tout = () => { const m = Math.min(W, H); return opt.carre ? { x: (W - m) / 2, y: (H - m) / 2, w: m, h: m } : { x: 0, y: 0, w: W, h: H }; };
+      let z = tout(), geste = null;
+      const dessiner = () => {
+        x.drawImage(img, 0, 0, c.width, c.height);
+        const a = z.x * k, b = z.y * k, l = z.w * k, t = z.h * k;
+        x.fillStyle = 'rgba(0,0,0,.55)';
+        x.fillRect(0, 0, c.width, b); x.fillRect(0, b + t, c.width, c.height - b - t); x.fillRect(0, b, a, t); x.fillRect(a + l, b, c.width - a - l, t);
+        x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(a, b, l, t);
+        if (opt.carre) { x.beginPath(); x.arc(a + l / 2, b + t / 2, l / 2, 0, 2 * Math.PI); x.stroke(); }
+        x.fillStyle = '#fff'; [[a, b], [a + l, b], [a, b + t], [a + l, b + t]].forEach(p => x.fillRect(p[0] - 7, p[1] - 7, 14, 14));
+      };
+      const point = e => { const r = c.getBoundingClientRect(); return { x: Math.max(0, Math.min(W, (e.clientX - r.left) / r.width * W)), y: Math.max(0, Math.min(H, (e.clientY - r.top) / r.height * H)) }; };
+      c.onpointerdown = e => {
+        const p = point(e); c.setPointerCapture(e.pointerId);
+        const coin = [[z.x, z.y, z.x + z.w, z.y + z.h], [z.x + z.w, z.y, z.x, z.y + z.h], [z.x, z.y + z.h, z.x + z.w, z.y], [z.x + z.w, z.y + z.h, z.x, z.y]].find(q => Math.hypot(p.x - q[0], p.y - q[1]) * k < 24);
+        if (coin) geste = { fixe: { x: coin[2], y: coin[3] } };
+        else if (p.x > z.x && p.x < z.x + z.w && p.y > z.y && p.y < z.y + z.h && (z.w < W || z.h < H)) geste = { dx: p.x - z.x, dy: p.y - z.y };
+        else geste = { fixe: p };
+      };
+      c.onpointermove = e => {
+        if (!geste) return;
+        const p = point(e), f = geste.fixe;
+        if (!f) { z.x = Math.max(0, Math.min(W - z.w, p.x - geste.dx)); z.y = Math.max(0, Math.min(H - z.h, p.y - geste.dy)); }
+        else {
+          const sx = p.x < f.x ? -1 : 1, sy = p.y < f.y ? -1 : 1;
+          let w = Math.abs(p.x - f.x), t = Math.abs(p.y - f.y);
+          if (opt.carre) w = t = Math.min(Math.max(w, t), sx < 0 ? f.x : W - f.x, sy < 0 ? f.y : H - f.y);
+          if (w < min || t < min) return;
+          z = { x: sx < 0 ? f.x - w : f.x, y: sy < 0 ? f.y - t : f.y, w, h: t };
+        }
+        dessiner();
+      };
+      c.onpointerup = c.onpointercancel = () => { geste = null; };
+      const m = modale('Choisissez la zone à garder', h('div', h('p.petit.muet', 'Tirez les coins pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.'), c),
+        () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler'),
+          h('button.btn.sec', { type: 'button', onclick: () => { z = tout(); dessiner(); } }, 'Réinitialiser'),
+          h('button.btn', { type: 'button', onclick: () => {
+            m.fermer();
+            const r = Math.min(1, 1600 / Math.max(z.w, z.h)), o = document.createElement('canvas');
+            o.width = Math.max(1, Math.round(z.w * r)); o.height = Math.max(1, Math.round(z.h * r));
+            o.getContext('2d').drawImage(img, z.x, z.y, z.w, z.h, 0, 0, o.width, o.height);
+            o.toBlob(b => b ? res(b) : rej(new Error('Image illisible.')), 'image/png');
+          } }, 'Valider')]);
+      const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
+      dessiner();
+    };
+    img.src = url;
+  });
+
+  // ------------------------------------------------------------ Nom des PDF : Type_Sn_Année_Structure_Service
+  function nomPdf(type, o = {}) {
+    const cur = semaineEpi(today()), s = Session.get() || {}, u = s.user || {}, f = s.fs || {};
+    const annee = o.annee || cur.annee, semaine = 'semaine' in o ? o.semaine : cur.semaine;
+    const niveau = u.Portee === 'ZONE' ? 'Zone sanitaire ' + f.ZoneSanitaire : u.Portee === 'DEPARTEMENT' ? 'Département ' + f.Departement : u.Portee === 'COMMUNE' ? 'Commune ' + f.Commune : f.Nom;
+    const structure = o.structure || niveau || 'National';
+    const service = 'service' in o ? o.service : structure === f.Nom ? u.ServiceNom || (s.service || {}).Nom : '';
+    const sem = semaine ? 'S' + semaine + (o.semaineFin && o.semaineFin !== semaine ? '-S' + o.semaineFin : '') : '';
+    return [type, sem, annee, structure, service].filter(Boolean).join('_').replace(/[\\/:*?"<>|]+/g, '-');
+  }
+  // Le navigateur propose le titre de la page comme nom du fichier PDF
+  function imprimerSous(nom, delai) {
+    setTimeout(() => {
+      const ancien = document.title; document.title = nom;
+      window.addEventListener('afterprint', () => { document.title = ancien; }, { once: true });
+      window.print();
+    }, delai);
+  }
+
+  const detourer = source => recadrer(source).then(fichier => new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(fichier);
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Ce format d’image ne s’ouvre pas sur cet appareil. Utilisez une image PNG ou JPEG (ou une capture d’écran de l’image).')); };
     img.onload = () => {
@@ -327,21 +442,36 @@ const U = (function () {
       const c = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(img.width, img.height));
       c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
       const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-      const tout = { x: 0, y: 0, w: c.width, h: c.height }, tailles = [500, 420, 360, 300, 240, 190, 150, 120, 80];
-      // PNG garde la transparence ; une photo trop lourde passe en JPEG sur fond blanc
-      let origine = reduireImage(c, tout, 'image/png', tailles.slice(2, 5));
-      if (!origine) {
-        const blanc = document.createElement('canvas'); blanc.width = c.width; blanc.height = c.height;
-        const y = blanc.getContext('2d'); y.fillStyle = '#fff'; y.fillRect(0, 0, c.width, c.height); y.drawImage(c, 0, 0);
-        origine = reduireImage(blanc, tout, 'image/jpeg', tailles);
-      }
-      const im = x.getImageData(0, 0, c.width, c.height), b = isolerEncre(im.data, c.width, c.height);
-      let sansFond = null;
-      if (b) { x.putImageData(im, 0, 0); sansFond = reduireImage(c, b, 'image/png', tailles.slice(2)); }
-      choisirRendu(sansFond, origine).then(res, rej);
+      redresser(c).then(angle => {
+        const tailles = [500, 420, 360, 300, 240, 190, 150, 120, 80];
+        const entier = t => ({ x: 0, y: 0, w: t.width, h: t.height });
+        // PNG garde la transparence ; une photo trop lourde passe en JPEG sur fond blanc
+        const droit = angle ? tourner(c, angle) : c;
+        let origine = reduireImage(droit, entier(droit), 'image/png', tailles.slice(2, 5));
+        if (!origine) {
+          const blanc = tourner(c, angle, '#fff');
+          origine = reduireImage(blanc, entier(blanc), 'image/jpeg', tailles);
+        }
+        // L'encre est isolée sur la photo d'origine, puis tournée : les coins vides ne faussent pas le détourage
+        const im = x.getImageData(0, 0, c.width, c.height);
+        let b = isolerEncre(im.data, c.width, c.height), sansFond = null;
+        if (b) {
+          x.putImageData(im, 0, 0);
+          let encre = c;
+          if (angle) {
+            encre = tourner(c, angle);
+            const d = encre.getContext('2d').getImageData(0, 0, encre.width, encre.height).data;
+            let x1 = encre.width, y1 = encre.height, x2 = -1, y2 = -1;
+            for (let i = 3; i < d.length; i += 4) if (d[i] > 80) { const u = ((i - 3) / 4) % encre.width, v = Math.floor((i - 3) / 4 / encre.width); if (u < x1) x1 = u; if (u > x2) x2 = u; if (v < y1) y1 = v; if (v > y2) y2 = v; }
+            b = x2 < 0 ? null : { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 };
+          }
+          if (b) sansFond = reduireImage(encre, b, 'image/png', tailles.slice(2));
+        }
+        return choisirRendu(sansFond, origine);
+      }).then(res, rej);
     };
     img.src = url;
-  });
+  }));
 
   // Visa d'un document : signature dessous, cachet par-dessus, nom et prénom sous les deux
   const visa = (signature, cachet, nom) => h('div.visa', h('div.visa-images', signature ? h('img.visa-sig', { src: signature, alt: 'Signature' }) : null, cachet ? h('img.visa-cachet', { src: cachet, alt: 'Cachet' }) : null), nom === false ? null : h('div.visa-nom', nom || '………………………………'));
@@ -369,5 +499,5 @@ const U = (function () {
     return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
   }
 
-  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
+  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, recadrer, nomPdf, imprimerSous, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
 })();

@@ -187,7 +187,7 @@ const Ecran = (function () {
         h('h2', 'Créer un compte d’affichage'), h('p.petit.muet', 'Lecture seule. Il se gère ensuite dans « Comptes ».'),
         champ('Nom du compte', 'nom'), champ('Téléphone (identifiant)', 'tel', 'tel'), champ('Mot de passe', 'mdp', 'password'), h('button.btn', { type: 'submit', style: 'margin-top:12px' }, 'Créer')),
       h('form.carte', { style: 'max-width:460px', onsubmit: async e => { e.preventDefault(); const b = e.submitter; b.disabled = true;
-        try { await U.appel('addPhoto', { base64: await reduire(fichier.files[0]), legende: legende.value }); U.toast('Photo ajoutée.'); redessiner(); } catch (x) { U.toast(x.message, true); b.disabled = false; } } },
+        try { await U.appel('addPhoto', { base64: await reduire(await U.recadrer(fichier.files[0])), legende: legende.value }); U.toast('Photo ajoutée.'); redessiner(); } catch (x) { U.toast(x.message, true); b.disabled = false; } } },
         h('h2', 'Photos d’activités'), fichier = h('input', { type: 'file', accept: 'image/*', required: true }),
         h('div.champ', h('label', 'Sous-titre'), legende = h('input', { type: 'text', maxlength: 160, required: true })), h('button.btn', { type: 'submit', style: 'margin-top:12px' }, 'Ajouter')),
       h('div.carte', h('h2', 'Photos affichées (' + photos.length + ')'), photos.length ? photos.map(p => h('div', { style: 'display:flex;gap:10px;margin-bottom:6px' }, h('span', p.legende),

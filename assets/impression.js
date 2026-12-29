@@ -53,7 +53,7 @@ const Impression = (function () {
       tableContacts(d),
       h('p', h('b', 'Établie par : '), d.notifNom || ((u.Prenom || '') + ' ' + (u.Nom || '')).trim())));
     document.body.appendChild(zone); document.body.classList.add('impr');
-    setTimeout(() => window.print(), 150);
+    U.imprimerSous(U.nomPdf('Liste des contacts', { structure: fs.Nom }), 150);
   }
 
   // d : données déjà saisies ({} pour une fiche vierge à remplir à la main)
@@ -82,23 +82,23 @@ const Impression = (function () {
     if (zone) zone.remove();
     zone = h('div', { id: 'zone-impression' }, h('div.page-impression.format-fiche', fiche(schema, donnees, ctx)));
     document.body.appendChild(zone); document.body.classList.add('impr');
-    setTimeout(() => window.print(), 120);
+    U.imprimerSous(U.nomPdf('Fiche de notification', { structure: (ctx.fs || {}).Nom }), 120);
   }
   // Imprime un bloc quelconque (ex. rapport d'investigation) en page A4 portrait
-  function noeud(el) {
+  function noeud(el, nom) {
     let zone = document.getElementById('zone-impression');
     if (zone) zone.remove();
     zone = h('div', { id: 'zone-impression' }, h('div.page-impression.format-fiche', el));
     document.body.appendChild(zone); document.body.classList.add('impr');
-    setTimeout(() => window.print(), 150);
+    U.imprimerSous(nom || U.nomPdf('Analyse'), 150);
   }
   // Imprime le rapport d'investigation (canevas ANSSP/DSER/SSIM) : couverture puis sections, A4 portrait
-  function canevas(el) {
+  function canevas(el, nom) {
     let zone = document.getElementById('zone-impression');
     if (zone) zone.remove();
     zone = h('div', { id: 'zone-impression' }, h('div.page-impression.format-inv', el));
     document.body.appendChild(zone); document.body.classList.add('impr');
-    setTimeout(() => window.print(), 250);
+    U.imprimerSous(nom || U.nomPdf('Rapport d’investigation'), 250);
   }
   return { imprimer, fiche, noeud, canevas, contacts };
 })();

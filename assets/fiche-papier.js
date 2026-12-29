@@ -333,7 +333,11 @@ const FichePapier = (function () {
     const page = document.createElement('div'); page.className = 'page-impression format-papier'; page.appendChild(racine); zone.appendChild(page);
     zone.style.cssText = 'display:block;position:absolute;left:-99999px;top:0;visibility:hidden;width:595pt';
     document.body.appendChild(zone); ajuster(racine); zone.style.cssText = '';
-    document.body.classList.add('impr'); setTimeout(() => window.print(), 600); return true;
+    document.body.classList.add('impr');
+    const c = liste[0].c || {}, i = c.info || {}, noms = [...new Set(liste.map(x => ((x.c || {}).fs || {}).Nom))];
+    U.imprimerSous(U.nomPdf(liste.length > 1 ? 'Fiches de notification' : 'Fiche de notification' + (i.NumEpid ? ' ' + i.NumEpid : ''),
+      Object.assign({ structure: noms.length === 1 ? noms[0] : undefined }, i.Semaine ? { semaine: Number(i.Semaine), annee: Number(i.Annee) } : {})), 600);
+    return true;
   }
   const imprimer = (id, d, c) => imprimerLot([{ id, d, c }]);
   return { ops, pages, resumeLabo, document_: document_, ajuster, imprimer, imprimerLot, dispo, FICHES, ENCRE, semaineIso };

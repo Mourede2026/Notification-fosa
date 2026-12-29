@@ -116,7 +116,9 @@ const Rapport = (function () {
     if (document.fonts) document.fonts.ready.then(() => Canevas.ajuster(page));
     zone.style.cssText = '';
     document.body.classList.add('impr');
-    setTimeout(() => window.print(), 150);
+    const l = meta.fs || {};
+    U.imprimerSous(U.nomPdf('Rapport hebdomadaire', { annee: meta.annee, semaine: meta.semaine, semaineFin: meta.semaineFin,
+      structure: l.Nom || (l.ZoneSanitaire && l.ZoneSanitaire !== 'Toutes' ? 'Zone sanitaire ' + l.ZoneSanitaire : l.Departement), service: meta.service ? meta.service.Nom : '' }), 150);
   }
 
   // Vue sans entête (synthèse) : le même bloc
@@ -182,7 +184,7 @@ const Rapport = (function () {
     const b = U.bornes(annee, semaine);
     const etat = !rep.soumis ? h('span.badge.ocre', 'Pas encore validé') : valide ? h('span.badge.vert', 'Validé le ' + dateHeure(rep.soumis.dateValidation)) : h('span.badge.ocre', 'Brouillon');
     const choixService = services && services.length && onService ? h('select', { 'aria-label': 'Service', onchange: e => onService(e.target.value) },
-      h('option', { value: '' }, 'Rapport du centre (tous les services)'), services.map(x => h('option', { value: x.ID, selected: x.ID === serviceId }, 'Service : ' + x.Nom))) : null;
+      U.Session.get().user.Role === 'ACTEUR' ? null : h('option', { value: '' }, 'Rapport du centre (tous les services)'), services.map(x => h('option', { value: x.ID, selected: x.ID === serviceId }, 'Service : ' + x.Nom))) : null;
     zone.appendChild(h('div.semaine' + (valide ? '.ok' : ''),
       h('div.num', 'S' + semaine, h('small', String(annee))),
       h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', rep.fs.Nom + ' · ' + rep.fs.Commune + (rep.service ? ' · Service ' + rep.service.Nom : ' · tous services'))),

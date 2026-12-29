@@ -905,7 +905,7 @@
     zone.append(h('div.titre-page', h('div', h('h1', acteur ? 'Rapport du service' : 'Rapport hebdomadaire'), h('p', estAdmin() ? 'Consultation du rapport d’une formation sanitaire.' : 'Calculé à partir des fiches notifiées et des données agrégées validées. Vérifiez, validez, puis imprimez.')),
       estAdmin() ? h('a.btn.sec', { href: '#/suivi' }, 'Retour au suivi') : null));
     let services = null;
-    if (!acteur) { try { services = (await U.appel('listServices', { fsId })).services.filter(x => !/labo/i.test(x.Nom)); } catch (e) { services = null; } }
+    if (!acteur || session.user.Portee === 'RESP') { try { services = (await U.appel('listServices', { fsId })).services.filter(x => !/labo/i.test(x.Nom)); } catch (e) { services = null; } }
     let coul = '#c00000';
     try { coul = localStorage.getItem('notif_coul_val') || coul; } catch (e) { /* stockage indisponible */ }
     const appliquer = c => document.documentElement.style.setProperty('--coul-val', c);
@@ -1033,7 +1033,7 @@
     };
     const photoChoisie = async e => {
       const fic = e.target.files[0]; e.target.value = ''; if (!fic) return;
-      try { await enregistrerPhoto(await vignette(fic)); } catch (x) { U.toast(x.message, true); }
+      try { await enregistrerPhoto(await vignette(await U.recadrer(fic, { carre: true }))); } catch (x) { U.toast(x.message, true); }
     };
     const choixPhoto = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: photoChoisie });
     const appareil = h('input', { type: 'file', accept: 'image/*', capture: 'user', hidden: true, onchange: photoChoisie });
