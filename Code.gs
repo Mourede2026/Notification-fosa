@@ -34,7 +34,7 @@ const COLS = {
   Rapports: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'Departement', 'ZoneSanitaire', 'Commune', 'NbFiches', 'RienASignaler',
     'SoumisPar', 'DateSoumission', 'DateModification', 'Donnees', 'Statut', 'DateValidation', 'ValidePar', 'ValideParId', 'ServiceId', 'ServiceNom', 'PremiereValidation'],
   Receveurs: ['ID', 'Nom', 'Signature', 'Date'],
-  Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation', 'ParentId'],
+  Services: ['ID', 'FSId', 'Nom', 'Actif', 'DateCreation', 'ParentId', 'AgeMin', 'AgeMax'],
   ZonesSanitaires: ['ID', 'Departement', 'ZoneSanitaire', 'Sigle'],
   Agregats: ['ID', 'Annee', 'Semaine', 'FSId', 'FSNom', 'ServiceId', 'ServiceNom', 'Type', 'Statut', 'SaisiPar', 'DateSaisie', 'DateModification', 'DateValidation', 'ValidePar', 'ValideParId', 'Donnees'],
   Transmissions: ['ID', 'Annee', 'Semaine', 'Departement', 'ZoneSanitaire', 'TransmisPar', 'DateTransmission'],
@@ -73,11 +73,13 @@ function doPost(e) {
   }
 }
 
-function json_(obj) { obj.reglSemaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+let CLASSEE = '';
+function json_(obj) { if (CLASSEE && obj.ok) obj.classeeDans = CLASSEE; obj.reglSemaines = reglSemaines_(); return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 function fail_(msg) { throw new Error(msg); }
 
 const ACTIONS_PUBLIQUES = { oubli: oubli_, login: login_, structures: structures_, inscription: inscription_, ping: () => ({ ok: true }) };
 const ACTIONS_CONNECTE = {
+  saveTranche: saveTranche_,
   getDecoupage: getDecoupage_, mesLiens: mesLiens_,
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFS_(a.fs) : null, service: a.service ? publicService_(a.service) : null }),
@@ -285,14 +287,14 @@ function recaler2027_() {
 function migrer_() {
   recaler2027_();
   const cache = CacheService.getScriptCache();
-  if (cache.get('migre_v17')) return;
+  if (cache.get('migre_v18')) return;
   const ss = classeur_();
   Object.keys(COLS).forEach(nom => {
     const sh = ss.getSheetByName(nom);
     if (!sh) return;
     entetes_(sh, COLS[nom]);
   });
-  cache.put('migre_v17', '1', 21600);
+  cache.put('migre_v18', '1', 21600);
 }
 
 // Lit une feuille en objets { colonne: valeur, _row: n° de ligne }.
@@ -547,7 +549,7 @@ function verifierToken_(token) {
 // Rôles : ADMIN (zone sanitaire / niveau central), FOCAL (point focal d'une formation sanitaire : valide le rapport et gère son équipe), ACTEUR (notificateur, éventuellement rattaché à un service). 'AGENT' = ancien nom du point focal.
 function roleDe_(u) { return u.Role === 'ADMIN' ? 'ADMIN' : u.Role === 'ECRAN' ? 'ECRAN' : u.Role === 'ACTEUR' ? 'ACTEUR' : u.Role === 'SPSMEH' ? 'SPSMEH' : 'FOCAL'; }
 function serviceParId_(id) { return id ? (lire_(SH.SERVICES).find(s => s.ID === id) || null) : null; }
-function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif, ParentId: s.ParentId || '' }; }
+function publicService_(s) { return { ID: s.ID, FSId: s.FSId, Nom: s.Nom, Actif: s.Actif, ParentId: s.ParentId || '', AgeMin: s.AgeMin || '', AgeMax: s.AgeMax || '' }; }
 // Un service et ses sous-services
 // Table parent → sous-services, gardée tant que la lecture des services n'a pas changé (évite de relire à chaque fiche)
 let FAM_SRC = null, FAM = null;
@@ -1202,6 +1204,44 @@ function listServices_(a, p) {
   const fs = fsParId_(a.raw.Role === 'ADMIN' ? p.fsId : a.raw.FSId);
   return { ok: true, hopital: !!(fs && estHopital_(fs)), services: l.map(publicService_) };
 }
+// Tranches d'âge des divisions : borne basse incluse, borne haute exclue. Saisie « 28 j », « 6 m » ou « 15 a ».
+function jours_(v, defaut) {
+  const m = String(v || '').match(/^(\d{1,4}) ([jma])$/);
+  return m ? Math.round(Number(m[1]) * { j: 1, m: 30.4375, a: 365.25 }[m[2]]) : defaut;
+}
+function saveTranche_(a, p) {
+  return avecVerrou_(() => {
+    const tous = lire_(SH.SERVICES), x = tous.find(s => s.ID === p.id);
+    if (!x || !x.ParentId) fail_('Choisissez une division.');
+    const droit = a.role === 'ADMIN' || (a.raw.FSId === x.FSId && ((a.role === 'FOCAL' && !a.raw.Portee) || (a.raw.Portee === 'RESP' && a.raw.ServiceId === x.ParentId)));
+    if (!droit) fail_('Réservé à l\u2019administrateur, au point focal et au chef du service.');
+    const min = txt_(p.min, 8), max = txt_(p.max, 8), bas = jours_(min, 0), haut = jours_(max, 1e9);
+    if (bas >= haut) fail_('La borne basse doit être inférieure à la borne haute.');
+    if (min || max) {
+      const autre = tous.find(s => s.ID !== x.ID && s.ParentId === x.ParentId && String(s.Actif) === 'Oui' && (s.AgeMin || s.AgeMax) && bas < jours_(s.AgeMax, 1e9) && jours_(s.AgeMin, 0) < haut);
+      if (autre) fail_('Cette tranche chevauche celle de la division « ' + autre.Nom + ' ».');
+    }
+    ecrireLigne_(SH.SERVICES, Object.assign({}, x, { AgeMin: min, AgeMax: max }), x._row);
+    return { ok: true };
+  });
+}
+// Âge du cas en jours ; null s'il n'est pas connu assez précisément
+function ageJoursCas_(d, dn) {
+  const n = Date.parse(String(d.dateNaissance || '').slice(0, 10)), t = Date.parse(dn);
+  if (n && t >= n) return Math.floor((t - n) / 864e5);
+  const v = k => d[k] === '' || d[k] === undefined || d[k] === null ? null : Number(d[k]);
+  const ans = v('ageAns'), mois = v('ageMois'), j = v('ageJours') !== null ? v('ageJours') : v('ageDecesJours') !== null ? v('ageDecesJours') : v('ageDebutJours');
+  if (ans >= 1) return Math.round(ans * 365.25 + (mois || 0) * 30.4375);
+  if (mois >= 1) return Math.round(mois * 30.4375 + (j || 0));
+  return j;
+}
+// La fiche va dans la division du même service dont la tranche contient l'âge du cas
+function divisionSelonAge_(svc, data, dn) {
+  const s = svc && serviceParId_(svc.ID), age = ageJoursCas_(data, dn);
+  if (!s || !s.ParentId || age === null || !isFinite(age)) return svc;
+  const c = divisionsDe_(s.ParentId).find(x => (x.AgeMin || x.AgeMax) && age >= jours_(x.AgeMin, 0) && age < jours_(x.AgeMax, 1e9));
+  return c ? { ID: c.ID, Nom: c.Nom } : svc;
+}
 function saveService_(a, p) {
   const fsId = a.role === 'ADMIN' ? p.fsId : a.raw.FSId;
   if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
@@ -1813,6 +1853,10 @@ function preparerFiche_(a, p, lien) {
     if (retrait) { liens.ficheDecesId = ''; delete d2.decesDeclare; }
     Object.keys(liens).forEach(k => { if (liens[k]) d2[k] = liens[k]; });
     if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
+    const avantSvc = svc ? svc.ID : '';
+    svc = divisionSelonAge_(svc, data, dn);
+    const classee = svc && svc.ID !== avantSvc;
+    if (classee) CLASSEE = svc.Nom;
     const ligne = Object.assign({
       ID: id, Type: p.type, Annee: sem.annee, Semaine: sem.semaine, DateNotification: dn,
       FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
@@ -1828,6 +1872,7 @@ function preparerFiche_(a, p, lien) {
     ecrireFicheDetail_(p.type, id, Object.assign({ fsNom: fs.Nom, commune: fs.Commune, annee: sem.annee, semaine: sem.semaine }, d2), cible);
     // Tient à jour les rapports déjà soumis (parties automatiques)
     rafraichirTout_(fs.ID, sem.annee, sem.semaine, svc ? svc.ID : '');
+    if (classee) rafraichirTout_(fs.ID, sem.annee, sem.semaine, avantSvc);
     if (existante && (Number(existante.Annee) !== sem.annee || Number(existante.Semaine) !== sem.semaine)) rafraichirTout_(fs.ID, Number(existante.Annee), Number(existante.Semaine), svc ? svc.ID : '');
     if (retrait && TYPES_NOTIF_DECES.indexOf(decesNotifie.Type) !== -1) retirerDeces_(decesNotifie.ID);
     // Premier signe de gravité sur cette fiche : e-mail au point focal et à la zone sanitaire
@@ -3190,10 +3235,11 @@ function analyse_(a, p) {
       .map(r => Object.assign(garder(r, base), { Donnees: jsonSur_(r.Donnees, {}) || {} })) };
   }
   const visible = f => mort ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) && suiviSPSMEH_(f) : filtrerFS_(a, {}, f);
+  const svcs = {}; lire_(SH.SERVICES).forEach(s => { svcs[s.ID] = s; });
   return { ok: true, lignes: lire_(SH.FICHES).filter(f => dans(f) && visible(f)).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {}, propre = {};
     Object.keys(d).forEach(k => { if (!ANALYSE_MASQUE.test(k) && (typeof d[k] !== 'object' || Array.isArray(d[k]))) propre[k] = d[k]; });
-    return Object.assign(garder(f, base.concat(['FSId', 'Type', 'Maladie', 'DateNotification', 'ServiceNom', 'Statut', 'Sexe', 'AgeAns', 'Deces'])), { Donnees: propre });
+    return Object.assign(garder(f, base.concat(['FSId', 'Type', 'Maladie', 'DateNotification', 'ServiceNom', 'Statut', 'Sexe', 'AgeAns', 'Deces'])), { Donnees: propre }, svcs[f.ServiceId] && svcs[svcs[f.ServiceId].ParentId] ? { ServiceNom: svcs[svcs[f.ServiceId].ParentId].Nom, Division: svcs[f.ServiceId].Nom } : {});
   }) };
 }
 

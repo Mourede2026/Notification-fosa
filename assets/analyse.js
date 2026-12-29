@@ -43,7 +43,7 @@ const Analyse = (function () {
   const TAUX = ['Complétude (%)', 'Promptitude (%)', 'Rapports attendus', 'Rapports reçus', 'Rapports à temps'];
   const TYPES = [['tableau', 'Tableau croisé dynamique'], ['colonnes', 'Diagramme en colonnes'], ['barres', 'Diagramme en barres'], ['courbe', 'Courbe'], ['camembert', 'Camembert']];
   const PERIODES = [['s4', '4 dernières semaines'], ['s12', '12 dernières semaines'], ['annee', 'Cette année'], ['prec', 'L’année dernière'], ['perso', 'Période au choix']];
-  const NIVEAUX = ['Département', 'Zone sanitaire', 'Commune', 'Formation sanitaire', 'Service'];
+  const NIVEAUX = ['Département', 'Zone sanitaire', 'Commune', 'Formation sanitaire', 'Service', 'Division'];
   const TEMPS = ['Année', 'Mois', 'Semaine'];
   const PERSONNE = ['Sexe', AGE, 'Décès', 'Classification'];
   const DONNEES = { fiches: ['Type de fiche', 'Maladie / événement'], rapports: ['Section', 'Rubrique', 'Indicateur', 'Tranche d’âge', 'Sexe'], taux: ['Indicateur'] };
@@ -89,7 +89,7 @@ const Analyse = (function () {
   function preparerFiches(lignes) {
     const lab = etiquettes();
     return lignes.map(r => {
-      const o = Object.assign(commun(r, r.Semaine), { 'Mois': String(r.DateNotification).slice(0, 7), 'Service': r.ServiceNom, 'Type de fiche': (FS.SCHEMAS[r.Type] || {}).court || r.Type, 'Maladie / événement': r.Maladie, 'Classification': r.Statut, 'Sexe': r.Sexe, 'Âge (années)': r.AgeAns === '' || r.AgeAns === null || r.AgeAns === undefined ? '' : String(Math.round(Number(r.AgeAns) * 100) / 100), 'Décès': r.Deces, _n: 1, _type: r.Type });
+      const o = Object.assign(commun(r, r.Semaine), { 'Mois': String(r.DateNotification).slice(0, 7), 'Service': r.ServiceNom, 'Division': r.Division, 'Type de fiche': (FS.SCHEMAS[r.Type] || {}).court || r.Type, 'Maladie / événement': r.Maladie, 'Classification': r.Statut, 'Sexe': r.Sexe, 'Âge (années)': r.AgeAns === '' || r.AgeAns === null || r.AgeAns === undefined ? '' : String(Math.round(Number(r.AgeAns) * 100) / 100), 'Décès': r.Deces, _n: 1, _type: r.Type });
       Object.keys(r.Donnees).forEach(k => {
         if (!lab[k] || /^(sexe|ageAns|ageMois|ageJours)$/.test(k)) return;
         const v = r.Donnees[k]; if (Array.isArray(v) && v.some(x => x && typeof x === 'object')) return; // listes détaillées (produits, contacts)

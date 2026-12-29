@@ -355,6 +355,7 @@ const Admin = (function () {
       cont.innerHTML = '';
       cont.append(h('h2', 'Services' + (nomFs ? ' — ' + nomFs : '')),
         h('p.note', 'Un acteur rattaché à un service ne voit que les données de son service. Le chef d’un service voit aussi ses divisions, qui ont chacune leur lien, leur chef et leurs agents. Le point focal voit tout et valide le rapport du centre.'),
+        services.some(x => x.ParentId) ? h('button.btn.sec.petit', { type: 'button', onclick: () => window.Tranches(fsId) }, 'Tranches d’âge des divisions') : null,
         h('div', { style: 'margin:10px 0' },
           hopital ? h('div', { style: 'margin-bottom:4px' }, radioService, radioDivision) : null, blocParent,
           h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, champ, h('button.btn', { type: 'button', onclick: ajouter }, 'Ajouter'))),

@@ -150,6 +150,7 @@ const U = (function () {
       } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
       try { data = await rep.json(); } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Réponse du serveur invalide.', 'reseau'); }
     } finally { clearTimeout(minuteur); }
+    if (data && data.classeeDans) toast('Selon l’âge, le cas est classé dans la division « ' + data.classeeDans + ' ».');
     if (data && data.reglSemaines) try { localStorage.setItem('notif-semaines', JSON.stringify(data.reglSemaines)); } catch (e) {}
     if (!data || data.ok !== true) {
       const msg = (data && data.error) || 'Erreur inconnue.';

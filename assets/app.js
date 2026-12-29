@@ -252,6 +252,22 @@
     return contenu;
   }
 
+  // Tranches d'âge des divisions (administrateur, point focal, chef de service)
+  window.Tranches = async fsId => {
+    let l; try { l = (await U.appel('listServices', { fsId })).services.filter(x => x.ParentId && x.Actif === 'Oui'); } catch (e) { return U.toast(e.message, true); }
+    const borne = v => {
+      const [n, u] = String(v || '').split(' ');
+      const nb = h('input', { type: 'number', min: 0, value: n || '', style: 'width:80px' });
+      const un = h('select', null, [['j', 'jours'], ['m', 'mois'], ['a', 'ans']].map(([k, t]) => h('option', { value: k, selected: k === (u || 'j') }, t)));
+      return { el: h('span', { style: 'display:inline-flex;gap:4px' }, nb, un), val: () => nb.value === '' ? '' : Math.round(Number(nb.value)) + ' ' + un.value };
+    };
+    U.modale('Tranches d’âge des divisions', h('div', h('p', 'La borne « à partir de » est comprise, la borne « moins de » ne l’est pas. Vide : pas de limite.'), l.map(d => {
+      const a = borne(d.AgeMin), b = borne(d.AgeMax);
+      return h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px' }, h('b', d.Nom), 'à partir de', a.el, 'moins de', b.el,
+        h('button.btn.petit', { type: 'button', onclick: async () => { try { await U.appel('saveTranche', { id: d.ID, min: a.val(), max: b.val() }); U.toast('Tranche enregistrée : ' + d.Nom); } catch (e) { U.toast(e.message, true); } } }, 'Enregistrer'));
+    }), l.length ? null : h('p', 'Aucune division.')), fermer => [h('button.btn.sec', { onclick: fermer }, 'Fermer')]);
+  };
+
   // Bandeau de l'agent d'un service à divisions : division en cours et passage dans une autre
   function choixDivision() {
     const l = session.user.Divisions || [];
@@ -528,6 +544,7 @@
       h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
         h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', session.user.AvecDivisions ? 'En attente des divisions' : 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
       h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', session.user.AvecDivisions ? 'Consulter et imprimer la compilation de vos divisions' : 'Consulter, valider et imprimer le rapport de la semaine'))),
+      session.user.AvecDivisions ? h('button.btn.sec', { type: 'button', onclick: () => Tranches() }, 'Tranches d’âge des divisions') : '',
       h('div.carte', h('h2', 'Rapports des dernières semaines'), h('div.defil', h('table.liste', h('tbody', [0, 1, 2, 3].reduce((a, i) => { a.push(a.length ? U.semainePrec(a[a.length - 1].annee, a[a.length - 1].semaine) : cur); return a; }, []).map(w => {
         const r = recus[w.annee + '-' + w.semaine], bb = U.bornes(w.annee, w.semaine);
         return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut !== 'Validé' && session.user.AvecDivisions ? h('span.badge.ocre', 'En attente des divisions') : r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
