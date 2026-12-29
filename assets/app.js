@@ -207,7 +207,9 @@
       catch (err) {
         if (err.reseau) {   // pas de réseau : vérification sur l'appareil
           const s = await U.HorsLigne.verifier(tel.value, mdp.value).catch(() => null);
-          if (s && !(invitation.indexOf('S-') === 0 && s.user.ServiceId !== invitation)) { U.Session.set(s.token, s.user, s.fs); return entrer(); }
+          const sv = invitation.indexOf('S-') === 0 ? invitation.slice(2) : '', d = s && sv && (s.user.Divisions || []).find(x => x.ID === sv);
+          if (d) Object.assign(s.user, { ServiceId: d.ID, ServiceNom: (s.user.ServiceNom || '').split(' › ')[0] + ' › ' + d.Nom });
+          if (s && !(sv && s.user.ServiceId !== sv)) { U.Session.set(s.token, s.user, s.fs); return entrer(); }
           err = new Error(s === false ? 'Mot de passe incorrect.' : 'Pas de connexion. La première connexion de ce compte sur cet appareil demande Internet.');
         }
         msg.textContent = err.message; msg.hidden = false; btn.disabled = false; btn.textContent = 'Se connecter'; }
@@ -246,8 +248,22 @@
       h('div.voile-lat', { onclick: fermer }),
       h('div.principal',
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
-        Offline.bandeau(), contenu)));
+        choixDivision(), Offline.bandeau(), contenu)));
     return contenu;
+  }
+
+  // Bandeau de l'agent d'un service à divisions : division en cours et passage dans une autre
+  function choixDivision() {
+    const l = session.user.Divisions || [];
+    if (l.length < 2) return null;
+    return h('div.alerte', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, h('b', 'Vous travaillez dans la division :'),
+      h('select', { 'aria-label': 'Changer de division', onchange: async e => {
+        const d = l.find(x => x.ID === e.target.value);
+        if (!await U.confirmer('Passer dans la division « ' + d.Nom + ' » ? Les prochaines notifications y seront classées.', 'Changer de division')) { e.target.value = session.user.ServiceId; return; }
+        const service = (session.user.ServiceNom || '').split(' › ')[0];
+        U.Session.set(session.token, Object.assign(session.user, { ServiceId: d.ID, ServiceNom: service + ' › ' + d.Nom }), session.fs);
+        location.hash = '#/accueil'; location.reload();
+      } }, l.map(d => h('option', { value: d.ID, selected: d.ID === session.user.ServiceId }, d.Nom))));
   }
 
   // ---------------------------------------------------------------- Demandes de compte à valider (administrateur, point focal)
@@ -510,11 +526,11 @@
     zone.innerHTML = '';
     zone.append(avisPourCompte(lf.fiches) || '',
       h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
-        h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
-      h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', 'Consulter, valider et imprimer le rapport de la semaine'))),
+        h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', session.user.AvecDivisions ? 'En attente des divisions' : 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
+      h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', session.user.AvecDivisions ? 'Consulter et imprimer la compilation de vos divisions' : 'Consulter, valider et imprimer le rapport de la semaine'))),
       h('div.carte', h('h2', 'Rapports des dernières semaines'), h('div.defil', h('table.liste', h('tbody', [0, 1, 2, 3].reduce((a, i) => { a.push(a.length ? U.semainePrec(a[a.length - 1].annee, a[a.length - 1].semaine) : cur); return a; }, []).map(w => {
         const r = recus[w.annee + '-' + w.semaine], bb = U.bornes(w.annee, w.semaine);
-        return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
+        return h('tr', h('td', h('b', 'S' + w.semaine)), h('td.muet', U.dateCourte(bb.debut) + ' → ' + U.dateCourte(bb.fin)), h('td', r ? (r.Statut !== 'Validé' && session.user.AvecDivisions ? h('span.badge.ocre', 'En attente des divisions') : r.Statut === 'Validé' ? h('span.badge.vert', r.RienASignaler === 'Oui' ? 'Rien à signaler' : 'Validé le ' + Rapport.dateHeure(r.DateValidation)) : h('span.badge.ocre', 'Brouillon')) : (w.semaine === cur.semaine ? h('span.badge.ocre', 'En cours') : h('span.badge.rouge', 'Manquant'))), h('td.droite', h('a.btn.sec.petit', { href: '#/rapport/' + w.annee + '/' + w.semaine }, 'Ouvrir')));
       }))))),
       attenteAccueil || '',
       h('div.carte', h('div.carte-tete', h('h2', 'Cas notifiés cette semaine'), h('a.btn.sec.petit', { href: '#/fiches' }, 'Toutes mes notifications')), tableauFiches(lf.fiches, false)));
@@ -529,7 +545,7 @@
       h('div.titre-page', { style: 'margin-top:26px' }, h('div', h('h2', 'Données agrégées'), h('p', 'Pour le paludisme et les maladies notifiées en effectifs (asthme, HTA…), remplissez le tableau de la semaine puis validez : les chiffres entrent alors dans le rapport hebdomadaire.'))),
       h('div.actions-rapides', h('a.action', { href: '#/agregat/palu' }, h('b', 'Paludisme'), h('span', 'Cas suspects, confirmés et décès par groupe d’âge, femmes enceintes')),
         h('a.action', { href: '#/agregat/autres' }, h('b', 'Autres maladies agrégées'), h('span', 'Asthme, HTA et near miss'))));
-    if (collecteur() || coord()) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
+    if (collecteur() || coord() || session.user.AvecDivisions) while (zone.children.length > 2) zone.lastChild.remove(); // pas de données agrégées
     if (rappel) zone.firstChild.after(rappel);
     const att = await Offline.carteAttente(t => (FS.SCHEMAS[t] || {}).court || t);   // fiches saisies hors connexion, pas encore envoyées
     if (att) zone.append(att);
@@ -584,12 +600,12 @@
       else if (r.surDeces) { envoi.decesExistant = r.doublons[0].id; delete envoi.deces; }   // décès déjà notifié : seul le cas est enregistré
       else { if (itemLocal) await Offline.supprimer(cid); return { doublon: true }; }
     }
-    await Offline.ajouter({ cid, userId: Offline.utilisateur(), type: schema.id, data: donnees, meta, saisieLe, cible, deces: envoi.deces, decesExistant: envoi.decesExistant, confirme: envoi.confirme, cree: itemLocal ? itemLocal.cree : Date.now(), erreur: '' });
+    await Offline.ajouter({ cid, userId: Offline.utilisateur(), div: itemLocal ? itemLocal.div : (session.user.Divisions || []).length ? session.user.ServiceId : '', type: schema.id, data: donnees, meta, saisieLe, cible, deces: envoi.deces, decesExistant: envoi.decesExistant, confirme: envoi.confirme, cree: itemLocal ? itemLocal.cree : Date.now(), erreur: '' });
     return { attente: true };
   }
 
   // ---------------------------------------------------------------- Point focal et niveaux supérieurs : structure concernée
-  const peutChoisirCible = () => session.user.Role === 'FOCAL' ? coord() || !session.user.Portee : session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP' && !session.user.ServiceId;
+  const peutChoisirCible = () => session.user.Role === 'FOCAL' ? coord() || !session.user.Portee : session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP' && (!session.user.ServiceId || !!session.user.AvecDivisions);
   async function choixCible(zone, type) {
     const schema = FS.SCHEMAS[type];
     zone.append(h('div.titre-page', h('div', h('h1', 'Pour quelle structure ?'), h('p', schema.court + ' : le cas sera compté dans le rapport de la formation sanitaire et du service choisis.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
@@ -601,7 +617,7 @@
     const champZone = sel('Zone sanitaire concernée', zs_), champService = sel('Service ou unité concerné(e)', service);
     const choisie = () => liste.find(x => x.fs.ID === centre.value);
     const centres = () => { options(centre, liste.filter(x => x.fs.ZoneSanitaire === zs_.value).sort((a, b) => a.fs.Nom.localeCompare(b.fs.Nom)).map(x => [x.fs.ID, x.fs.Nom + ' (' + x.fs.Commune + ')'])); services(); };
-    const services = () => { const c = choisie(); champService.hidden = !c || !c.services.length; options(service, c ? c.services.map(s => [s.ID, s.Nom]) : []); };
+    const services = () => { const c = choisie(); champService.hidden = !c || !c.services.length; options(service, c ? c.services.map(s => [s.ID, s.Libelle || s.Nom]) : []); };
     const zones = Array.from(new Set(liste.map(x => x.fs.ZoneSanitaire))).sort();
     options(zs_, zones.map(z => [z, z]));
     if (zones.length === 1) zs_.value = zones[0];

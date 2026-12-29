@@ -1,6 +1,12 @@
 /* Audits des décès maternels : dépôt par le service, consultation par la hiérarchie. */
 const Audit = (function () {
   const TITRES = { rapport: 'Rapport d’audit', presence: 'Liste de présence' };
+  // Une photo jointe passe d’abord par le recadrage ; les PDF et documents partent tels quels
+  async function preparer(f) {
+    if (!/^image\//.test(f.type)) return { nom: f.name, mime: f.type, base64: await lire(f) };
+    const image = await U.recadrer(f, { jpeg: true });
+    return { nom: f.name.replace(/\.[^.]*$/, '') + '.jpg', mime: 'image/jpeg', base64: await lire(image) };
+  }
   const lire = f => new Promise((res, rej) => { const l = new FileReader(); l.onerror = () => rej(new Error('Lecture impossible.')); l.onload = () => res(String(l.result).split(',')[1]); l.readAsDataURL(f); });
 
   function reference(info, donnees) {
@@ -13,7 +19,7 @@ const Audit = (function () {
         const f = champ.files[0]; if (!f) return;
         champ.disabled = true;
         try {
-          await U.appel('refAjouter', { id: info.ID, nom: f.name, mime: f.type, base64: await lire(f) });
+          await U.appel('refAjouter', Object.assign({ id: info.ID }, await preparer(f)));
           U.toast('Fiche de référence jointe.'); await dessiner();
         } catch (e) { erreur(e); champ.disabled = false; }
       } });
@@ -43,7 +49,7 @@ const Audit = (function () {
           const fichiers = [];
           for (const g of Object.keys(TITRES)) {
             const f = champs[g].files[0];
-            if (f) fichiers.push({ genre: g, nom: f.name, mime: f.type, base64: await lire(f) });
+            if (f) fichiers.push(Object.assign({ genre: g }, await preparer(f)));
           }
           await U.appel('auditSave', { id: x.id, dateAudit: date.value, fichiers });
           U.toast('Audit enregistré.');

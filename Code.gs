@@ -113,7 +113,7 @@ function route_(action, payload, token) {
     if (action === 'analyse') return analyseEcran_(ac, payload || {});
     return ACTIONS_CONNECTE[action](ac, payload || {});
   }
-  const user = verifierToken_(token);
+  const user = dansDivision_(verifierToken_(token), String(payload._div || ''));
   definirPortee_(user, action, payload);
   // Mot de passe provisoire : rien n'est accessible avant de l'avoir remplacé
   if (user.Provisoire === 'Oui' && ['me', 'premiereConnexion', 'getDecoupage'].indexOf(action) === -1) fail_('Changez d\u2019abord votre mot de passe provisoire.');
@@ -322,6 +322,7 @@ function lireDans_(nom, fichier) {
 }
 
 function ecrireLigne_(nom, obj, ligne) {
+  if (nom === SH.USERS && obj.ServiceCompte) obj = Object.assign({}, obj, { ServiceId: obj.ServiceCompte });
   let fichier = '';
   if (PARTAGEES.indexOf(nom) !== -1) {
     if (ligne) {
@@ -489,6 +490,18 @@ function creerToken_(userId) {
   const corps = Utilities.base64EncodeWebSafe(JSON.stringify({ u: userId, e: Date.now() + SESSION_MS }));
   return corps + '.' + signer_(corps);
 }
+// Agent d'une division : il peut passer dans toute division active du même service (lien ou bouton)
+function divisionsSoeurs_(u) {
+  const id = u.ServiceCompte || u.ServiceId;
+  const s = u.Role === 'ACTEUR' && u.Portee !== 'RESP' && id ? serviceParId_(id) : null;
+  return s && s.ParentId ? divisionsDe_(s.ParentId).filter(d => d.FSId === u.FSId && !estNomLabo_(d.Nom)) : [];
+}
+// Compte vu dans la division demandée ; ServiceCompte garde la division d'origine, seule écrite dans le Sheet
+function dansDivision_(u, id) {
+  if (!id || id === u.ServiceId) return u;
+  if (!divisionsSoeurs_(u).some(d => d.ID === id)) fail_('Vous ne pouvez pas travailler dans cette division : elle n\\u2019appartient pas à votre service.');
+  return Object.assign({}, u, { ServiceId: id, ServiceCompte: u.ServiceId });
+}
 function acteurDe_(u) { return { user: publicUser_(u), raw: u, role: roleDe_(u), fs: u.FSId ? fsParId_(u.FSId) : null, service: u.ServiceId ? serviceParId_(u.ServiceId) : null }; }
 function perimetre_(u) { return roleDe_(u) === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(u.Portee) !== -1 ? couvertes_(u).map(f => f.ID) : null; }
 // Le lien est annulé si le mot de passe change ou si le compte est désactivé
@@ -546,6 +559,9 @@ function famille_(id) {
   }
   return [id].concat(FAM[id] || []);
 }
+// Divisions actives d'un service. S'il en a, son rapport n'est validé par personne : il se compile à partir des leurs.
+const divisionsDe_ = id => id ? lire_(SH.SERVICES).filter(s => s.ParentId === id && String(s.Actif) === 'Oui') : [];
+const chefAvecDivisions_ = u => u.Role === 'ACTEUR' && u.Portee === 'RESP' && divisionsDe_(u.ServiceId).length > 0;
 // Nom affiché : « Service › Division » pour une division
 function libelleService_(s) { const p = s && s.ParentId ? serviceParId_(s.ParentId) : null; return !s ? '' : p ? p.Nom + ' › ' + s.Nom : s.Nom; }
 // Services qu'un acteur voit : le sien ; le responsable voit aussi les sous-services
@@ -553,7 +569,8 @@ const vus_ = a => a.raw.Portee === 'RESP' ? famille_(a.raw.ServiceId) : [a.raw.S
 const photoDe_ = u => String(u.Photo || '').indexOf('data:image/') === 0 ? u.Photo : '';
 const estCoord_ = u => ['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(u.Portee) !== -1;
 function publicUser_(u) {
-  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '',
+  return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '', AvecDivisions: chefAvecDivisions_(u),
+    Divisions: divisionsSoeurs_(u).map(d => ({ ID: d.ID, Nom: d.Nom })),
     Photo: photoDe_(u), Profession: u.Profession || '', ProfessionAutre: u.ProfessionAutre || '', Specialite: u.Specialite || '', Titre: u.Titre || '', Adresse: u.Adresse || '' };
 }
 
@@ -640,7 +657,7 @@ function login_(p) {
   if (roleDe_(u) === 'FOCAL') assurerCompteLabo_(u.FSId);
   const fs = u.FSId ? fsParId_(u.FSId) : null;
   if (roleDe_(u) !== 'ADMIN' && (!fs || String(fs.Actif) !== 'Oui')) fail_('Votre formation sanitaire est désactivée. Contactez l\u2019administrateur.');
-  const svc = u.ServiceId ? serviceParId_(u.ServiceId) : null;
+  let svc = u.ServiceId ? serviceParId_(u.ServiceId) : null;
   if (u.ServiceId && (!svc || String(svc.Actif) !== 'Oui')) fail_('Votre service est désactivé. Contactez le point focal.');
   // Connexion par le lien d'un service : on entre dans CE service, jamais dans un autre service ni en tant que centre
   const inv = String((p && p.invitation) || '');
@@ -650,7 +667,8 @@ function login_(p) {
   } else if (inv) {
     const cible = inv.indexOf('S-') === 0 ? serviceParId_(inv.slice(2)) : null;
     if (!cible || String(cible.Actif) !== 'Oui') fail_('Ce lien de service n\u2019est plus valable.');
-    if (roleDe_(u) !== 'ACTEUR' || u.ServiceId !== cible.ID) fail_('Ce lien est celui du service \u00ab ' + cible.Nom + ' \u00bb. Votre compte n\u2019est pas rattaché à ce service : utilisez le lien de votre propre service.');
+    if (divisionsSoeurs_(u).some(d => d.ID === cible.ID)) { u = dansDivision_(u, cible.ID); svc = cible; }
+    else if (roleDe_(u) !== 'ACTEUR' || u.ServiceId !== cible.ID) fail_('Ce lien est celui du service \u00ab ' + cible.Nom + ' \u00bb. Votre compte n\u2019est pas rattaché à ce service : utilisez le lien de votre propre service.');
   }
   return { ok: true, token: creerToken_(u.ID), user: publicUser_(u), fs: fs ? publicFS_(fs) : null, service: svc ? publicService_(svc) : null };
 }
@@ -1293,6 +1311,7 @@ function inscription_(p) {
   const lien = structures_(p), portee = lien.niveau || '';
   const labo = !portee && estNomLabo_(lien.structures[0].services[0].nom);
   if (!fonction && !labo && !portee) fail_('Choisissez votre fonction : surveillant de pavillon / chef de service, ou agent.');
+  if (!portee && fonction !== 'RESP' && divisionsDe_(lien.structures[0].services[0].id).length) fail_('Ce service a des divisions : inscrivez-vous avec le lien de votre division.');
   const email = emailValide_(p.email);
   const st = structures_(p).structures[0]; // formation sanitaire et service imposés par le lien, jamais par le formulaire
   const signature = p.signature ? imageValide_(p.signature) : '';
@@ -1367,6 +1386,7 @@ function saveUser_(a, p) {
   else if (!fsParId_(fsId)) fail_('Choisissez la formation sanitaire.');
   if (role !== 'ACTEUR') serviceId = '';
   if (serviceId) { const sv = serviceParId_(serviceId); if (!sv || sv.FSId !== fsId) fail_('Ce service n\u2019appartient pas à cette formation sanitaire.'); }
+  if (role === 'ACTEUR' && !p.responsable && divisionsDe_(serviceId).length) fail_('Ce service a des divisions : rattachez l\u2019agent à l\u2019une d\u2019elles.');
   return avecVerrou_(() => {
     const tous = lire_(SH.USERS);
     if (tous.some(u => u.ID !== p.id && normTel_(u.Telephone) === tel)) fail_('Ce numéro de téléphone est déjà utilisé par un autre compte.');
@@ -1562,17 +1582,28 @@ const estAgent_ = a => a.role === 'ACTEUR' && a.raw.Portee !== 'RESP';
 // Niveaux qui peuvent notifier pour une formation sanitaire et un service : point focal, commune, zone, département
 const niveauSup_ = a => a.role === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(a.raw.Portee) !== -1;
 const coordSansCorrection_ = a => niveauSup_(a) && a.raw.Portee !== 'ZONE';
-const servicesNotifiables_ = fsId => lire_(SH.SERVICES).filter(s => s.FSId === fsId && String(s.Actif) === 'Oui' && !estNomLabo_(s.Nom)).map(s => ({ ID: s.ID, Nom: s.Nom }));
+// Un service à divisions n'est pas proposé : on choisit l'une de ses divisions
+const servicesNotifiables_ = fsId => lire_(SH.SERVICES).filter(s => s.FSId === fsId && String(s.Actif) === 'Oui' && !estNomLabo_(s.Nom) && !divisionsDe_(s.ID).length).map(s => ({ ID: s.ID, Nom: s.Nom, Libelle: libelleService_(s) }));
 // Responsable d'un centre à plusieurs divisions : surveillant / chef de service sans service particulier
 const respCentre_ = a => a.role === 'ACTEUR' && a.raw.Portee === 'RESP' && !a.raw.ServiceId;
+const choisitCible_ = a => a.role === 'FOCAL' || respCentre_(a) || chefAvecDivisions_(a.raw);
 function cibles_(a) {
-  if (a.role !== 'FOCAL' && !respCentre_(a)) fail_('Action réservée au point focal et aux niveaux supérieurs.');
+  if (!choisitCible_(a)) fail_('Action réservée au point focal et aux niveaux supérieurs.');
+  // chef d'un service à divisions : seulement ses propres divisions
+  if (chefAvecDivisions_(a.raw)) return { ok: true, fs: [{ fs: publicFS_(a.fs), services: divisionsDe_(a.raw.ServiceId).map(s => ({ ID: s.ID, Nom: s.Nom })) }] };
   return { ok: true, fs: couvertes_(a.raw).filter(f => String(f.Actif) === 'Oui').map(f => ({ fs: publicFS_(f), services: servicesNotifiables_(f.ID) })) };
 }
 // Formation sanitaire et service choisis par le notificateur, contrôlés côté serveur
 function cibleNotification_(a, p) {
+  if (estAgent_(a) && divisionsDe_(a.raw.ServiceId).length) fail_('Votre compte doit être rattaché à une division. Contactez votre point focal.');
+  if (chefAvecDivisions_(a.raw)) {
+    const div = divisionsDe_(a.raw.ServiceId).find(s => s.ID === (p.cible || {}).serviceId);
+    if (!div) fail_('Choisissez la division concernée.');
+    return { fs: a.fs, svc: div };
+  }
   if ((a.role !== 'FOCAL' && !respCentre_(a)) || !p.cible) {
     if (niveauSup_(a)) fail_('Choisissez la formation sanitaire et le service concernés.');
+    if (a.role === 'FOCAL' && a.fs && lire_(SH.SERVICES).some(s => s.FSId === a.fs.ID && divisionsDe_(s.ID).length)) fail_('Choisissez le service ou la division concerné(e).');
     return null;
   }
   const fs = couvertes_(a.raw).find(f => f.ID === p.cible.fsId && String(f.Actif) === 'Oui');
@@ -1773,7 +1804,7 @@ function preparerFiche_(a, p, lien) {
     delete d2.decesDeclare; if (av.decesDeclare) d2.decesDeclare = av.decesDeclare;
     delete d2.dateEpid; if (av.dateEpid) d2.dateEpid = av.dateEpid;
     if (existante) { if (av.pourCompte) d2.pourCompte = av.pourCompte; }
-    else if (pourQui) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : respCentre_(a) ? 'Responsable du centre de santé' : 'Point focal' };
+    else if (pourQui && !chefAvecDivisions_(a.raw)) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : respCentre_(a) ? 'Responsable du centre de santé' : 'Point focal' };
     // Liens entre le cas et sa notification de décès, et trace du « ce n'est pas un doublon » : posés ici puis conservés
     delete d2.ficheDecesId; delete d2.ficheOrigineId; delete d2.doublonEcarte;
     const decesDeja = /^F-[0-9A-F]{8}$/.test(String(p.decesExistant || '')) ? p.decesExistant : '';
@@ -2153,9 +2184,37 @@ function contexte_(a, p) {
   return { fs: fs, w: w, serviceId: serviceId, service: service };
 }
 function peutValiderRapport_(a, serviceId) {
+  if (divisionsDe_(serviceId).length) return false;   // compilation automatique
   if (a.role === 'ADMIN' || a.role === 'FOCAL') return true;
   // un acteur ne renseigne le rapport que s'il est surveillant de pavillon / chef de service (Portee RESP) ; l'agent collecte seulement les fiches
   return a.raw.Portee === 'RESP' && !!serviceId && a.raw.ServiceId === serviceId; // le rapport du centre est validé par le point focal
+}
+
+// Rapport d'un service à divisions : validé automatiquement dès que toutes ses divisions ont validé le leur
+function compilerService_(fsId, annee, semaine, serviceId) {
+  const divs = divisionsDe_(serviceId);
+  if (!divs.length) return;
+  const tous = lire_(SH.RAPPORTS);
+  const id = rapportId_(annee, semaine, fsId, serviceId);
+  const ex = tous.find(r => r.ID === id);
+  const recus = divs.map(d => tous.find(r => r.ID === rapportId_(annee, semaine, fsId, d.ID))).filter(Boolean);
+  const valides = recus.filter(r => statutRapport_(r) === 'Validé');
+  const complet = valides.length === divs.length;
+  if (!recus.length && !ex) return;
+  // un rapport validé à la main avant cette règle reste tel quel tant que les divisions n'ont pas tout validé
+  if (!complet && ex && ex.ValideParId && statutRapport_(ex) === 'Validé') return;
+  const fs = fsParId_(fsId), sv = serviceParId_(serviceId);
+  const agg = agreger_(fichesSemaine_(fsId, annee, semaine, serviceId));
+  const dernier = champ => valides.map(r => String(r[champ] || r.DateValidation)).sort().pop();
+  ecrireLigne_(SH.RAPPORTS, {
+    ID: id, Annee: annee, Semaine: semaine, FSId: fs.ID, FSNom: fs.Nom, Departement: fs.Departement, ZoneSanitaire: fs.ZoneSanitaire, Commune: fs.Commune,
+    NbFiches: agg.nbFiches, RienASignaler: complet && !agg.nbFiches && valides.every(r => r.RienASignaler === 'Oui') ? 'Oui' : 'Non',
+    SoumisPar: 'Compilation des divisions', DateSoumission: ex ? ex.DateSoumission : maintenant_(), DateModification: ex ? maintenant_() : '',
+    Donnees: JSON.stringify(composerRapport_(agg, saisieAgregats_(fsId, annee, semaine, serviceId))),
+    Statut: complet ? 'Validé' : 'Brouillon', DateValidation: complet ? dernier('DateValidation') : '',
+    ValidePar: complet ? 'Compilation des divisions' : '', ValideParId: '', ServiceId: serviceId, ServiceNom: sv.Nom,
+    PremiereValidation: ex && ex.PremiereValidation ? ex.PremiereValidation : (complet ? dernier('PremiereValidation') : '')
+  }, ex ? ex._row : 0);
 }
 
 // Somme des données agrégées VALIDÉES (paludisme, asthme, HTA, near miss, flambées) d'une formation sanitaire ou d'un service
@@ -2175,6 +2234,8 @@ function saisieAgregats_(fsId, annee, semaine, serviceId, enCours) {
 
 function reportPrefill_(a, p) {
   const c = contexte_(a, p), fs = c.fs, w = c.w;
+  const divs = divisionsDe_(c.serviceId);
+  if (divs.length) avecVerrou_(() => compilerService_(fs.ID, w.annee, w.semaine, c.serviceId));
   const agg = agreger_(fichesSemaine_(fs.ID, w.annee, w.semaine, c.serviceId));
   const ex = lire_(SH.RAPPORTS).find(r => r.ID === rapportId_(w.annee, w.semaine, fs.ID, c.serviceId));
   const b = bornesSemaine_(w.annee, w.semaine);
@@ -2183,6 +2244,7 @@ function reportPrefill_(a, p) {
   return {
     ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: publicFS_(fs), service: c.service ? publicService_(c.service) : null,
     data: composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId, !ex || statutRapport_(ex) !== 'Validé')), nbFiches: agg.nbFiches, agregats: agregats,
+    divisions: divs.map(d => { const x = lire_(SH.RAPPORTS).find(y => y.ID === rapportId_(w.annee, w.semaine, fs.ID, d.ID)); return { nom: d.Nom, valide: !!x && statutRapport_(x) === 'Validé' }; }),
     peutValider: peutValiderRapport_(a, c.serviceId), soumis: infoRapport_(ex)
   };
 }
@@ -2209,6 +2271,7 @@ function saveReport_(a, p) {
       PremiereValidation: ex && ex.PremiereValidation ? ex.PremiereValidation : (valider ? maintenant_() : '')
     };
     ecrireLigne_(SH.RAPPORTS, ligne, ex ? ex._row : 0);
+    if (c.service && c.service.ParentId) compilerService_(fs.ID, w.annee, w.semaine, c.service.ParentId);
     return { ok: true, id: id, data: data, statut: ligne.Statut, dateValidation: ligne.DateValidation };
   });
 }
@@ -2606,6 +2669,7 @@ function saveAgregat_(a, p) {
   if (a.role === 'ACTEUR' && a.raw.Portee !== 'RESP') fail_('Les données du rapport hebdomadaire sont saisies par le surveillant de pavillon / chef de service. L\u2019agent notifie seulement les cas.');
   if (TYPES_AGREGATS.indexOf(p.type) === -1) fail_('Type de données inconnu.');
   const c = contexte_(a, p), valider = p.statut === 'Validé';
+  if (chefAvecDivisions_(a.raw) && c.serviceId === a.raw.ServiceId) fail_('Ces données sont saisies par les chefs de division.');
   return avecVerrou_(() => {
     const id = agregatId_(c.w.annee, c.w.semaine, c.fs.ID, c.serviceId, p.type);
     const ex = lire_(SH.AGREGATS).find(r => r.ID === id);

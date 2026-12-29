@@ -75,7 +75,7 @@ const Offline = (function () {
       for (const it of await mesFiches()) {
         if (it.doublon) continue;   // en attente de la décision de la personne
         try {
-          const r = await U.envoyer('saveFiche', { controleDoublon: true, confirme: it.confirme, deces: it.deces, decesExistant: it.decesExistant, clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe, cible: it.cible ? { fsId: it.cible.fsId, serviceId: it.cible.serviceId } : undefined });
+          const r = await U.envoyer('saveFiche', { _div: it.div || '', controleDoublon: true, confirme: it.confirme, deces: it.deces, decesExistant: it.decesExistant, clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe, cible: it.cible ? { fsId: it.cible.fsId, serviceId: it.cible.serviceId } : undefined });
           if (r.doublons) { it.doublon = true; it.erreur = 'Doublon possible : ouvrez la fiche puis « Enregistrer » pour décider.'; await mettre(it); erreurs++; continue; }
           await retirer(it.cid); envoyees++;
         } catch (e) {

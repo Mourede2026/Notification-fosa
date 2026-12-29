@@ -10,6 +10,10 @@ const U = (function () {
     clear() { if (ecran) return; localStorage.removeItem(CLE); vider(); }
   };
 
+  // Division active de la personne, jointe à chaque demande (une saisie en attente garde la sienne)
+  const division = () => { const s = Session.get(); return s && s.user && s.user.Divisions && s.user.Divisions.length ? s.user.ServiceId : ''; };
+  const avecDivision = (action, p) => ['login', 'inscription', 'structures', 'oubli'].indexOf(action) !== -1 || (p && '_div' in p) ? p || {} : Object.assign({ _div: division() }, p);
+
   // Connexion sans réseau : après une connexion réussie, l'appareil garde une empreinte du mot de passe (jamais le mot de passe).
   const HorsLigne = (function () {
     const CLE_HL = 'notif_hors_ligne';
@@ -60,7 +64,7 @@ const U = (function () {
         if (action === 'changePassword' || action === 'premiereConnexion') await HorsLigne.changerMdp(payload.nouveau);
         return r;
       }
-      catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, payload); throw e; }
+      catch (e) { if ((e.reseau || e.session) && File.accepte(action, payload)) return File.ajouter(action, avecDivision(action, payload)); throw e; }
       finally { perimer(); }
     }
     // Indispensables à la saisie : gardés par personne, même après « Quitter »
@@ -77,7 +81,7 @@ const U = (function () {
       try { const d = await reseau(action, payload); try { localStorage.setItem(k, JSON.stringify(d)); } catch (e) {} return d; }
       catch (e) { const c = (e.reseau || e.session) && localStorage.getItem(k); if (c) return JSON.parse(c); throw e; }
     }
-    const s = Session.get(), cle = PREFIXE + String((s && s.token) || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
+    const s = Session.get(), cle = PREFIXE + String((s && s.token) || '').slice(-24) + division() + ':' + action + ':' + JSON.stringify(payload || {});
     let connu = null; try { connu = localStorage.getItem(cle); } catch (e) {}
     const g = generation;
     const frais = reseau(action, payload).then(data => {
@@ -89,7 +93,7 @@ const U = (function () {
     frais.catch(() => {});
     return JSON.parse(connu);
   }
-  const cleCache = (action, payload) => PREFIXE + String((Session.get() || {}).token || '').slice(-24) + ':' + action + ':' + JSON.stringify(payload || {});
+  const cleCache = (action, payload) => PREFIXE + String((Session.get() || {}).token || '').slice(-24) + division() + ':' + action + ':' + JSON.stringify(payload || {});
   // File d'attente silencieuse : écritures faites sans réseau, rejouées dans l'ordre au retour de la connexion.
   const File = (function () {
     const CLE_FILE = 'notif_file';
@@ -142,7 +146,7 @@ const U = (function () {
     let rep, data;
     try {
       try {
-        rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token: s && s.token }), signal: arret.signal });
+        rep = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: avecDivision(action, payload), token: s && s.token }), signal: arret.signal });
       } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Connexion au serveur impossible. Vérifiez votre connexion internet.', 'reseau'); }
       try { data = await rep.json(); } catch (e) { throw arret.signal.aborted ? tropLong() : echec('Réponse du serveur invalide.', 'reseau'); }
     } finally { clearTimeout(minuteur); }
@@ -375,20 +379,29 @@ const U = (function () {
         x.fillRect(0, 0, c.width, b); x.fillRect(0, b + t, c.width, c.height - b - t); x.fillRect(0, b, a, t); x.fillRect(a + l, b, c.width - a - l, t);
         x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(a, b, l, t);
         if (opt.carre) { x.beginPath(); x.arc(a + l / 2, b + t / 2, l / 2, 0, 2 * Math.PI); x.stroke(); }
-        x.fillStyle = '#fff'; [[a, b], [a + l, b], [a, b + t], [a + l, b + t]].forEach(p => x.fillRect(p[0] - 7, p[1] - 7, 14, 14));
+        x.fillStyle = '#fff'; [[a, b], [a + l, b], [a, b + t], [a + l, b + t]].concat(opt.carre ? [] : [[a + l / 2, b], [a + l / 2, b + t], [a, b + t / 2], [a + l, b + t / 2]]).forEach(p => x.fillRect(p[0] - 7, p[1] - 7, 14, 14));
       };
       const point = e => { const r = c.getBoundingClientRect(); return { x: Math.max(0, Math.min(W, (e.clientX - r.left) / r.width * W)), y: Math.max(0, Math.min(H, (e.clientY - r.top) / r.height * H)) }; };
       c.onpointerdown = e => {
         const p = point(e); c.setPointerCapture(e.pointerId);
         const coin = [[z.x, z.y, z.x + z.w, z.y + z.h], [z.x + z.w, z.y, z.x, z.y + z.h], [z.x, z.y + z.h, z.x + z.w, z.y], [z.x + z.w, z.y + z.h, z.x, z.y]].find(q => Math.hypot(p.x - q[0], p.y - q[1]) * k < 24);
+        const bord = !coin && !opt.carre && [['g', z.x, z.y + z.h / 2], ['d', z.x + z.w, z.y + z.h / 2], ['h', z.x + z.w / 2, z.y], ['b', z.x + z.w / 2, z.y + z.h]].find(q => Math.hypot(p.x - q[1], p.y - q[2]) * k < 24);
         if (coin) geste = { fixe: { x: coin[2], y: coin[3] } };
+        else if (bord) geste = { bord: bord[0] };
         else if (p.x > z.x && p.x < z.x + z.w && p.y > z.y && p.y < z.y + z.h && (z.w < W || z.h < H)) geste = { dx: p.x - z.x, dy: p.y - z.y };
         else geste = { fixe: p };
       };
       c.onpointermove = e => {
         if (!geste) return;
         const p = point(e), f = geste.fixe;
-        if (!f) { z.x = Math.max(0, Math.min(W - z.w, p.x - geste.dx)); z.y = Math.max(0, Math.min(H - z.h, p.y - geste.dy)); }
+        if (geste.bord) {
+          const b = geste.bord, droite = z.x + z.w, bas = z.y + z.h;
+          if (b === 'g') { z.x = Math.min(p.x, droite - min); z.w = droite - z.x; }
+          else if (b === 'd') z.w = Math.max(min, p.x - z.x);
+          else if (b === 'h') { z.y = Math.min(p.y, bas - min); z.h = bas - z.y; }
+          else z.h = Math.max(min, p.y - z.y);
+        }
+        else if (!f) { z.x = Math.max(0, Math.min(W - z.w, p.x - geste.dx)); z.y = Math.max(0, Math.min(H - z.h, p.y - geste.dy)); }
         else {
           const sx = p.x < f.x ? -1 : 1, sy = p.y < f.y ? -1 : 1;
           let w = Math.abs(p.x - f.x), t = Math.abs(p.y - f.y);
@@ -399,15 +412,17 @@ const U = (function () {
         dessiner();
       };
       c.onpointerup = c.onpointercancel = () => { geste = null; };
-      const m = modale('Choisissez la zone à garder', h('div', h('p.petit.muet', 'Tirez les coins pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.'), c),
+      const m = modale('Choisissez la zone à garder', h('div', h('p.petit.muet', opt.carre ? 'Tirez les coins pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.' : 'Tirez les coins ou les côtés pour ajuster la zone, ou glissez à l’intérieur pour la déplacer.'), c),
         () => [h('button.btn.sec', { type: 'button', onclick: () => { m.fermer(); rej(new Error('Image non retenue.')); } }, 'Annuler'),
           h('button.btn.sec', { type: 'button', onclick: () => { z = tout(); dessiner(); } }, 'Réinitialiser'),
           h('button.btn', { type: 'button', onclick: () => {
             m.fermer();
             const r = Math.min(1, 1600 / Math.max(z.w, z.h)), o = document.createElement('canvas');
             o.width = Math.max(1, Math.round(z.w * r)); o.height = Math.max(1, Math.round(z.h * r));
-            o.getContext('2d').drawImage(img, z.x, z.y, z.w, z.h, 0, 0, o.width, o.height);
-            o.toBlob(b => b ? res(b) : rej(new Error('Image illisible.')), 'image/png');
+            const g = o.getContext('2d');
+            if (opt.jpeg) { g.fillStyle = '#fff'; g.fillRect(0, 0, o.width, o.height); }
+            g.drawImage(img, z.x, z.y, z.w, z.h, 0, 0, o.width, o.height);
+            o.toBlob(b => b ? res(b) : rej(new Error('Image illisible.')), opt.jpeg ? 'image/jpeg' : 'image/png', .88);
           } }, 'Valider')]);
       const voiles = document.querySelectorAll('.voile'); voiles[voiles.length - 1].onmousedown = null;
       dessiner();
