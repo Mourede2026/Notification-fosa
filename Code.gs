@@ -91,6 +91,7 @@ const ACTIONS_CONNECTE = {
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
 const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
+  listPurge: listPurge_, purger: purger_,
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, renameZone: renameZone_, deleteZone: deleteZone_, zoneReinit: zoneReinit_,
   deleteFiche: deleteFiche_, adminOverview: adminOverview_,
   listInvestigations: listInvestigations_, getInvestigation: getInvestigation_, saveInvestigation: saveInvestigation_, deleteInvestigation: deleteInvestigation_,
@@ -1992,6 +1993,37 @@ function annulerDeces_(a, p) {
   });
 }
 
+// SUPPRESSION SÉLECTIVE des données, réservée à l'administrateur
+const PURGEABLES = () => ({ fiches: SH.FICHES, rapports: SH.RAPPORTS, agregats: SH.AGREGATS, investigations: SH.INVESTIGATIONS });
+function listPurge_(a) {
+  if (a.role !== 'ADMIN') fail_('Réservé à l\u2019administrateur.');
+  const fsNoms = {}; lire_(SH.FS).forEach(f => { fsNoms[f.ID] = f.Nom; });
+  const items = [], sem = r => r.Semaine ? 'S' + r.Semaine + ' ' + r.Annee : String(r.Annee || '');
+  Object.keys(PURGEABLES()).forEach(k => lire_(PURGEABLES()[k]).forEach(r => items.push({ famille: k, id: r.ID, semaine: sem(r), structure: r.FSNom || fsNoms[r.FSId] || r.Commune || '',
+    detail: k === 'fiches' ? [r.Maladie || r.Type, r.Patient, r.CreePar].filter(String).join(' - ') : k === 'investigations' ? r.Titre : [r.Type, r.ServiceNom, r.Statut].filter(Boolean).join(' - ') })));
+  return { ok: true, items: items };
+}
+function purger_(a, p) {
+  if (a.role !== 'ADMIN') fail_('Réservé à l\u2019administrateur.');
+  const choix = (p.choix || []).slice(0, 50);
+  if (!choix.length) fail_('Sélectionnez au moins une ligne.');
+  return avecVerrou_(() => {
+    const aRecalculer = {};
+    let n = 0;
+    ['fiches', 'agregats', 'investigations', 'rapports'].forEach(famille => choix.filter(c => c.famille === famille).forEach(c => {
+      const nom = PURGEABLES()[famille], r = lire_(nom).find(x => x.ID === c.id);   // relu à chaque fois : les lignes se décalent
+      if (!r) return;
+      if (famille === 'fiches' && TYPES_NOTIF_DECES.indexOf(r.Type) !== -1) { retirerDeces_(r.ID); n++; return; }
+      supprimerLigne_(nom, r._row);
+      if (famille === 'fiches') { supprimerFicheDetail_(r.Type, r.ID, reperer_(r._row).fichier); aRecalculer[[r.FSId, r.Annee, r.Semaine, r.ServiceId || ''].join('|')] = r; }
+      n++;
+    }));
+    // Les rapports concernés sont recalculés, sauf ceux qu'on vient de supprimer
+    if (!choix.some(c => c.famille === 'rapports')) Object.values(aRecalculer).forEach(f => rafraichirTout_(f.FSId, Number(f.Annee), Number(f.Semaine), f.ServiceId || ''));
+    return { ok: true, supprimees: n };
+  });
+}
+
 function deleteFiche_(a, p) {
   return avecVerrou_(() => {
     const f = lire_(SH.FICHES).find(x => x.ID === p.id);
@@ -3354,5 +3386,34 @@ function ouSontLesFiches() {
     const fiches = lireDans_(SH.FICHES, id);
     Logger.log(classeur.getName() + ' : ' + fiches.length + ' fiche(s) - ' + classeur.getUrl());
     fiches.slice(-3).forEach(f => Logger.log('    ' + f.DateSaisie + ' | ' + f.Type + ' | ' + f.FSNom + ' | ' + f.CreePar));
+  });
+}
+
+// ============================================================
+// EFFACER LES DONNÉES DE TEST avant le démarrage réel (à exécuter depuis l'éditeur).
+// Gardés : comptes, formations sanitaires, services, divisions, zones, cibles, références.
+// Mettez 'OUI' ci-dessous, exécutez, puis remettez 'NON'.
+// ============================================================
+const CONFIRMER_EFFACEMENT = 'NON';
+function effacerDonneesDeTest() {
+  if (CONFIRMER_EFFACEMENT !== 'OUI') throw new Error('Rien n’a été effacé. Mettez CONFIRMER_EFFACEMENT = \'OUI\', enregistrez, puis relancez.');
+  const aVider = [SH.FICHES, SH.RAPPORTS, SH.AGREGATS, SH.INVESTIGATIONS, SH.TRANSMISSIONS, SH.RAPPORTS_ZONES, SH.AUDITS].concat(TYPES_FICHES.map(t => 'F_' + t));
+  const ids = [SPREADSHEET_ID].concat(Object.values(listeFichiers_()));
+  const jour = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH-mm');
+  avecVerrou_(() => {
+    // Toutes les sauvegardes d'abord : si l'une échoue, rien n'est effacé
+    ids.forEach(id => {
+      const f = DriveApp.getFileById(id);
+      Logger.log('Sauvegarde : ' + f.makeCopy('SAUVEGARDE ' + jour + ' - ' + f.getName()).getUrl());
+    });
+    ids.forEach(id => {
+      const classeur = ouvrir_(id);
+      aVider.forEach(nom => {
+        const sh = classeur.getSheetByName(nom);
+        if (!sh || sh.getLastRow() < 2) return;
+        Logger.log(classeur.getName() + ' / ' + nom + ' : ' + (sh.getLastRow() - 1) + ' ligne(s) effacée(s)');
+        sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+      });
+    });
   });
 }

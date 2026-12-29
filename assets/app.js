@@ -31,8 +31,9 @@
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
   const collecteur = () => !!session && session.user.Role === 'ACTEUR' && session.user.Portee !== 'RESP';
-  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Rapport hebdomadaire'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_ADMIN = ['Surveillance', ['#/liens', 'Liens des départements'], ['#/suivi', 'Suivi hebdomadaire'], ['#/bord', 'Tableau de bord'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/archives', 'Archives'], ['#/supprimer', 'Supprimer des données'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/affichage', 'Affichage'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Investigation', ['#/investigations', 'Investigations'], ['#/synthese', 'Rapport hebdomadaire'], 'Administration', ['#/fs', 'Formations sanitaires'], ['#/zones', 'Zones sanitaires'], ['#/comptes', 'Comptes'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const ICONES = {
+    supprimer: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     guide: '<path d="M12 6c-2-1.500-5-2-9-1.500v14c4-.5 7 0 9 1.500 2-1.500 5-2 9-1.500v-14c-4-.5-7 0-9 1.500zM12 6v14"/>',
     'audits': '<path d="M9 4H6v17h6M15 4h3v6M9 3h6v3H9z"/><circle cx="16" cy="16" r="3.5"/><path d="M19 19l2.500 2.500"/>',
     'labo': '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.500 15h9"/>',
@@ -253,6 +254,39 @@
         h('header.barre-mobile', h('button.burger', { type: 'button', 'aria-label': 'Ouvrir le menu', onclick: () => document.body.classList.add('lat-ouvert'), html: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>' }), h('img.logo-entete', { src: 'assets/icons/logo.png', alt: '', width: 32, height: 32 }), h('div.marque', 'Notification des cas')),
         bandeauLieu(), choixDivision(), Offline.bandeau(), contenu)));
     return contenu;
+  }
+
+  // Administrateur : choisir les données à retirer définitivement du Google Sheet
+  async function ecranSupprimer(zone) {
+    const h = U.h, FAM = { fiches: 'Notification', agregats: 'Données agrégées', rapports: 'Rapport', investigations: 'Investigation' };
+    const corps = h('div.carte'), choisis = new Map();
+    let items = [], famille = '', q = '';
+    const cle = x => x.famille + '|' + x.id;
+    const bouton = h('button.btn.danger', { type: 'button', disabled: true, onclick: async () => {
+      if (!await U.confirmer('Supprimer définitivement ' + choisis.size + ' ligne(s) du Google Sheet ? Cette action est irréversible.', 'Supprimer', true)) return;
+      bouton.disabled = true;
+      try { const r = await U.appel('purger', { choix: [...choisis.values()] }); U.toast(r.supprimees + ' ligne(s) supprimée(s).'); choisis.clear(); await charger(); }
+      catch (e) { U.toast(e.message, true); majBouton(); }
+    } }, 'Supprimer la sélection');
+    const majBouton = () => { bouton.disabled = !choisis.size; bouton.textContent = 'Supprimer la sélection' + (choisis.size ? ' (' + choisis.size + ')' : ''); };
+    const visibles = () => items.filter(x => (!famille || x.famille === famille) && (!q || U.norm([x.structure, x.detail, x.semaine].join(' ')).indexOf(q) !== -1));
+    const cocher = (x, oui) => { if (!oui) choisis.delete(cle(x)); else if (choisis.size < 50) choisis.set(cle(x), { famille: x.famille, id: x.id }); else { U.toast('50 lignes au maximum à la fois.', true); return false; } return true; };
+    function dessiner() {
+      const l = visibles().slice(0, 300);
+      corps.innerHTML = '';
+      corps.appendChild(l.length ? h('div.defil', h('table.liste', h('thead', h('tr', ['', 'Nature', 'Semaine', 'Structure', 'Détail'].map(t => h('th', t)))),
+        h('tbody', l.map(x => h('tr', h('td', h('input', { type: 'checkbox', checked: choisis.has(cle(x)), 'aria-label': 'Choisir', onchange: e => { if (!cocher(x, e.target.checked)) e.target.checked = false; majBouton(); } })),
+          h('td', FAM[x.famille]), h('td', x.semaine), h('td', x.structure), h('td', x.detail)))))) : h('p.muet', 'Aucune donnée.'));
+      majBouton();
+    }
+    async function charger() { items = (await U.appel('listPurge', {})).items.reverse(); dessiner(); }
+    zone.append(h('div.titre-page', h('div', h('h1', 'Supprimer des données'), h('p', 'Cochez les lignes à retirer du Google Sheet. Les comptes ne sont pas touchés.'))),
+      h('div.barre', { style: 'margin-bottom:12px' },
+        h('select', { 'aria-label': 'Nature', onchange: e => { famille = e.target.value; dessiner(); } }, h('option', { value: '' }, 'Toutes les données'), Object.keys(FAM).map(k => h('option', { value: k }, FAM[k]))),
+        h('input', { type: 'search', placeholder: 'Rechercher (structure, patient, maladie)', oninput: e => { q = U.norm(e.target.value); dessiner(); } }),
+        h('button.btn.sec', { type: 'button', onclick: () => { visibles().slice(0, 50).forEach(x => cocher(x, true)); dessiner(); } }, 'Cocher les 50 premières'), bouton),
+      corps);
+    await charger();
   }
 
   // En haut de page : zone sanitaire (sigle), structure, service, division, secteur
@@ -480,6 +514,7 @@
       else if (coord() && page === 'synthese') { pret(); await Admin.synthese(zone); }
       else if (dep() && page === 'investigations') { pret(); await Investigation.consultation(zone); }
       else if (page === 'affichage' && session.user.Role === 'FOCAL' && session.user.Portee === 'ZONE') { pret(); await Ecran.reglages(zone); }
+      else if (admin && page === 'supprimer') { pret(); await ecranSupprimer(zone); }
       else if (admin && ['liens', 'suivi', 'fs', 'zones', 'comptes', 'synthese', 'affichage'].indexOf(page) !== -1) {
         pret();
         if (page === 'suivi') await Admin.suivi(zone, (fsId, a, s) => { location.hash = '#/rapport/' + a + '/' + s + '/' + fsId; });
