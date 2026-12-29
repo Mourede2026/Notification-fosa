@@ -445,12 +445,9 @@
 
   // Chaque compte n'a que le guide de son niveau
   function guide(zone) {
-    const h = U.h, p = session.user.Portee;
-    const nom = session.user.Role === 'SPSMEH' ? '9_SPSMEH' : estAdmin() ? '1_Administrateur' : dep() ? '2_Departement' : zs() ? '3_Zone_sanitaire' : coord() ? '4_Commune'
-      : labo() ? '8_Laboratoire' : collecteur() ? '7_Agent' : p === 'RESP' ? '6_Responsable_service' : '5_Point_focal';
-    const url = 'assets/guides/Guide_' + nom + '.pdf';
+    const h = U.h, url = 'assets/guides/Guide_complet.pdf';
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('h1', 'Guide utilisateur')), h('div.carte', h('p', 'Le guide de votre niveau : lisez-le, imprimez-le ou gardez-le sur votre appareil.'),
+    zone.append(h('div.titre-page', h('h1', 'Guide utilisateur')), h('div.carte', h('p', 'Guide unique pour tous les acteurs : lisez-le, imprimez-le ou gardez-le sur votre appareil.'),
       h('a.btn', { href: url, target: '_blank', rel: 'noopener' }, 'Ouvrir et imprimer'), ' ', h('a.btn.sec', { href: url, download: 'Guide_utilisateur.pdf' }, 'Télécharger (PDF)')));
   }
 

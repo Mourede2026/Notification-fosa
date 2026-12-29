@@ -1,7 +1,7 @@
 /* Espace administrateur : suivi des rapports, formations sanitaires, comptes, synthèse. */
 const Admin = (function () {
   'use strict';
-  const { h } = U;
+  const { h } = U, FS = FicheSchemas;
 
   function selecteurSemaine(etat, onChange, court) {
     const cur = U.semaineEpi(U.today());
