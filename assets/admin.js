@@ -151,7 +151,11 @@ const Admin = (function () {
           '<dataValidations count="2">' + liste('D', 'Listes!$A$1:$A$' + T.length) + liste('E', 'IF($D2="CS privé",Listes!$B$2:$B$3,IF(OR($D2="HZ",$D2="Autres"),' + tous + ',Listes!$B$1:$B$1))') + '</dataValidations>'),
         'xl/worksheets/sheet2.xml': feuille(T.map((t, i) => [t, S[i] || '']))
       };
-      // Archive ZIP sans compression
+      return zipper(fichiers);
+    }
+    // Archive ZIP sans compression (format des classeurs Excel)
+    function zipper(fichiers) {
+      const enc = new TextEncoder();
       const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
       const crc = d => (d.reduce((c, b) => table[(c ^ b) & 255] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
       const bloc = (taille, champs) => { const v = new DataView(new ArrayBuffer(taille)); champs.forEach(c => v['setUint' + c[2]](c[0], c[1], true)); return new Uint8Array(v.buffer); };
@@ -165,13 +169,56 @@ const Admin = (function () {
       const nb = index.length / 2, taille = index.reduce((s, x) => s + x.length, 0);
       return corps.concat(index, bloc(22, [[0, 0x06054b50, 32], [8, nb, 16], [10, nb, 16], [12, taille, 32], [16, pos, 32]]));
     }
+    function enregistrer(morceaux, nom) {
+      const url = URL.createObjectURL(new Blob(morceaux, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const lien = U.h('a', { href: url, download: nom });
+      document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+    // Classeur des formations sanitaires enregistrées : une feuille par commune
+    function classeurCommunes(liste) {
+      const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      const ns = 'http://schemas.openxmlformats.org/', main = ns + 'spreadsheetml/2006/main', rel = ns + 'officeDocument/2006/relationships';
+      const titres = ['N°', 'Arrondissement', 'Formation sanitaire', 'Type', 'Secteur', 'État'];
+      const cel = (c, n, v, s) => '<c r="' + 'ABCDEF'[c] + n + '" t="inlineStr" s="' + s + '"><is><t>' + esc(v) + '</t></is></c>';
+      const communes = [...new Set(liste.map(f => f.Commune || 'Sans commune'))].sort((a, b) => a.localeCompare(b));
+      const pris = {};
+      const noms = communes.map(c => {   // nom de feuille Excel : 31 caractères au plus, sans [ ] : * ? / \, unique
+        const base = c.replace(/[\[\]:*?\/\\]/g, ' ').replace(/^'+|'+$/g, '').slice(0, 28) || 'Commune';
+        let n = base, i = 1; while (pris[n.toLowerCase()]) n = base + ' ' + ++i;
+        pris[n.toLowerCase()] = true; return n;
+      });
+      const feuille = c => {
+        const rangs = liste.filter(f => (f.Commune || 'Sans commune') === c)
+          .sort((a, b) => String(a.Arrondissement).localeCompare(String(b.Arrondissement)) || String(a.Nom).localeCompare(String(b.Nom)))
+          .map((f, i) => [i + 1, f.Arrondissement, f.Nom, f.Type, f.Secteur, f.Actif === 'Oui' ? 'Active' : 'Désactivée']);
+        return '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="' + main + '"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols>'
+          + [6, 24, 42, 14, 16, 12].map((l, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + l + '" customWidth="1"/>').join('') + '</cols><sheetData>'
+          + [titres].concat(rangs).map((r, i) => '<row r="' + (i + 1) + '">' + r.map((v, k) => cel(k, i + 1, v, i ? 2 : 1)).join('') + '</row>').join('')
+          + '</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>';
+      };
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+      const fichiers = {
+        '[Content_Types].xml': '<Types xmlns="' + ns + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' + type + 'sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="' + type + 'styles+xml"/>' + noms.map((n, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="' + type + 'worksheet+xml"/>').join('') + '</Types>',
+        '_rels/.rels': '<Relationships xmlns="' + ns + 'package/2006/relationships"><Relationship Id="r1" Type="' + rel + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        'xl/workbook.xml': '<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets>' + noms.map((n, i) => '<sheet name="' + esc(n) + '" sheetId="' + (i + 1) + '" r:id="r' + (i + 1) + '"/>').join('') + '</sheets></workbook>',
+        'xl/_rels/workbook.xml.rels': '<Relationships xmlns="' + ns + 'package/2006/relationships">' + noms.map((n, i) => '<Relationship Id="r' + (i + 1) + '" Type="' + rel + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rs" Type="' + rel + '/styles" Target="styles.xml"/></Relationships>',
+        'xl/styles.xml': '<styleSheet xmlns="' + main + '"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9EAD3"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/><xf borderId="1" applyBorder="1"/></cellXfs></styleSheet>'
+      };
+      communes.forEach((c, i) => { fichiers['xl/worksheets/sheet' + (i + 1) + '.xml'] = feuille(c); });
+      return zipper(fichiers);
+    }
+    // Respecte les filtres Département / Zone / Commune (la recherche par nom est ignorée)
+    function telechargerExcel(tout) {
+      const l = tout.filter(f => (!etat.departement || f.Departement === etat.departement) && (!etat.zoneSanitaire || f.ZoneSanitaire === etat.zoneSanitaire) && (!etat.commune || f.Commune === etat.commune));
+      if (!l.length) return U.toast('Aucune formation sanitaire à télécharger.', true);
+      const lieu = etat.commune || etat.zoneSanitaire || (estZone() && maZone().ZoneSanitaire) || etat.departement || '';
+      enregistrer(classeurCommunes(l), ['formations_sanitaires', lieu.replace(/[^A-Za-zÀ-ÿ0-9]+/g, '_')].filter(Boolean).join('_') + '.xlsx');
+    }
     function canevas() {
       const lignes = [];
       Object.keys(DECOUPAGE).filter(c => net(DECOUPAGE[c].z) === net(maZone().ZoneSanitaire))
         .forEach(c => (DECOUPAGE[c].a || []).forEach(a => lignes.push([c, a, '', '', ''])));
-      const url = URL.createObjectURL(new Blob(classeurCanevas(lignes), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-      const lien = U.h('a', { href: url, download: 'canevas_formations_sanitaires.xlsx' });
-      document.body.appendChild(lien); lien.click(); lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      enregistrer(classeurCanevas(lignes), 'canevas_formations_sanitaires.xlsx');
     }
     async function lireFichier(f) {
       if (/\.xlsx$/i.test(f.name)) return (await Cibles.lireXlsx(f))[0] || [];
@@ -207,7 +254,7 @@ const Admin = (function () {
             const refus = (r.erreurs || []).map(m => m.replace(/^Ligne (\d+)/, (x, n) => 'Ligne ' + numeros[n - 1]));
             fermer(); await formationsSanitaires(zone);
             U.modale('Résultat de l’ajout', h('div', h('p', r.ajoutes + ' formation(s) sanitaire(s) ajoutée(s), ' + r.ignores + ' déjà enregistrée(s).'), aCorriger(refus)),
-              f => [h('button.btn', { onclick: f }, 'Fermer')]);
+              f => [h('button.btn.sec', { onclick: f }, 'Fermer'), h('button.btn', { onclick: async () => { try { telechargerExcel(await chargerFS()); } catch (e) { U.toast(e.message, true); } } }, 'Télécharger en Excel (par commune)')]);
           } catch (e) { bouton.disabled = false; U.toast(e.message, true); }
         };
         U.modale(rows.length + ' formation(s) sanitaire(s) dans le fichier', h('div',
@@ -217,7 +264,7 @@ const Admin = (function () {
       } catch (e) { U.toast(e.message, true); }
     }
     zone.innerHTML = '';
-    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', estZone() ? 'Paramétrez les centres de santé de chaque commune.' : 'Consultation. Le paramétrage est fait par chaque zone sanitaire.')), estZone() ? h('div.barre', h('button.btn.sec', { onclick: canevas }, 'Télécharger le canevas'), h('label.btn.sec', 'Importer le fichier rempli', h('input', { type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importer(f); } })), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter')) : null),
+    zone.append(h('div.titre-page', h('div', h('h1', 'Formations sanitaires'), h('p', estZone() ? 'Paramétrez les centres de santé de chaque commune.' : 'Consultation. Le paramétrage est fait par chaque zone sanitaire.')), h('div.barre', h('button.btn.sec', { onclick: () => telechargerExcel(fsListe) }, 'Télécharger en Excel (par commune)'), estZone() ? [ h('button.btn.sec', { onclick: canevas }, 'Télécharger le canevas'), h('label.btn.sec', 'Importer le fichier rempli', h('input', { type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true, onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importer(f); } })), h('button.btn', { onclick: () => modifier(null) }, 'Ajouter')] : null)),
       h('div.barre', { style: 'margin-bottom:12px' }, filtres(fsListe, etat, dessiner), h('input', { type: 'search', placeholder: 'Rechercher un nom…', style: 'max-width:220px', oninput: e => { etat.q = e.target.value; dessiner(); } }), compte), corps);
     dessiner();
   }
