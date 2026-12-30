@@ -231,6 +231,11 @@ const U = (function () {
   }
   function nbSemaines(a) { return Math.round((debutAnnee(a + 1) - debutAnnee(a)) / 6048e5); }
   function semainePrec(a, s) { return s > 1 ? { annee: a, semaine: s - 1 } : { annee: a - 1, semaine: nbSemaines(a - 1) }; }
+  // Semaine proposée pour les rapports : le lundi, la semaine précédente (à transmettre) ; dès le mardi, la semaine en cours
+  function semaineRapport() {
+    const t = today(), c = semaineEpi(t);
+    return new Date(t + 'T00:00:00Z').getUTCDay() === 1 ? semainePrec(c.annee, c.semaine) : c;
+  }
   function semaineSuiv(a, s) { return s < nbSemaines(a) ? { annee: a, semaine: s + 1 } : { annee: a + 1, semaine: 1 }; }
 
   let tToast;
@@ -459,13 +464,16 @@ const U = (function () {
     const structure = o.structure || niveau || 'National';
     const service = 'service' in o ? o.service : structure === f.Nom ? u.ServiceNom || (s.service || {}).Nom : '';
     const sem = semaine ? 'S' + semaine + (o.semaineFin && o.semaineFin !== semaine ? '-S' + o.semaineFin : '') : '';
-    return [type, sem, annee, structure, service].filter(Boolean).join('_').replace(/[\\/:*?"<>|]+/g, '-');
+    // « Médecine › Hommes » devient Service Médecine_Division Hommes
+    const parties = String(service || '').split(' › ').filter(Boolean).map((n, i) => (i ? 'Division ' : /^service\b/i.test(n) ? '' : 'Service ') + n);
+    return [type, sem, annee, structure, ...parties].filter(Boolean).join('_').replace(/[\\/:*?"<>|]+/g, '-');
   }
   // Le navigateur propose le titre de la page comme nom du fichier PDF
   function imprimerSous(nom, delai) {
     setTimeout(() => {
-      const ancien = document.title; document.title = nom;
-      window.addEventListener('afterprint', () => { document.title = ancien; }, { once: true });
+      const ancien = window.__titre || (window.__titre = document.title); document.title = nom;
+      // Sur téléphone, « afterprint » arrive avant l'enregistrement : le titre n'est remis qu'au prochain toucher
+      window.addEventListener('afterprint', () => setTimeout(() => window.addEventListener('pointerdown', () => { document.title = ancien; }, { once: true }), 500), { once: true });
       window.print();
     }, delai);
   }
@@ -537,5 +545,5 @@ const U = (function () {
     return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
   }
 
-  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, recadrer, nomPdf, imprimerSous, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
+  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, recadrer, nomPdf, semaineRapport, imprimerSous, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
 })();

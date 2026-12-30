@@ -767,3 +767,6 @@ input::-ms-reveal { display: none; }
 .lat-corps.ferme { display: none; }
 @media (min-width: 901px) { body.lat-reduit .lat-cat { display: none; } body.lat-reduit .lat-corps { display: flex; padding-left: 0; } }
 .lateral .marque { min-width: 0; } .lateral .marque small { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+
+/* Laboratoire : une ligne par cas, les variables en colonnes, défilement horizontal */
+table.liste.en-ligne th, table.liste.en-ligne td { white-space: nowrap; padding: 6px 10px; vertical-align: middle; }

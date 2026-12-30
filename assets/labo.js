@@ -128,12 +128,12 @@ const Labo = (function () {
       corps.append(
         h('div.barre', { style: 'margin-bottom:12px' }, h('button.btn', { type: 'button', disabled: !prets.length, onclick: () => pdf(prets, 'Fiches_S' + +s + '_' + an) }, 'PDF de toute la semaine (' + prets.length + ')'),
           sem.length > prets.length ? h('span.petit.muet', (sem.length - prets.length) + ' cas sans n° EPID, absent(s) du PDF') : ''),
-        h('div.carte', h('div.defil', h('table.liste', h('thead', h('tr', ['PDF', 'Patient', 'Maladie', 'Service', 'N° EPID', 'Résultats', 'Probable', 'Envoyé au labo national'].map(t => h('th', t)))),
-          h('tbody', vues.map(f => h('tr', h('td', h('button.btn.sec.petit', { type: 'button', disabled: !f.epid || (r.saisie && !f.pourLabo), onclick: () => pdf([f], 'Fiche_' + f.epid + '_' + f.patient) }, 'PDF')), h('td', h('b', f.patient)), h('td', titre(f)), h('td', f.service || '—'), h('td', f.epid || h('span.muet', 'En attente')),
+        h('div.carte', h('div.defil', h('table.liste.en-ligne', h('thead', h('tr', ['PDF', 'Patient', 'Maladie', 'Service, division', 'N° EPID', 'Résultats', 'Probable', 'Envoyé au labo national'].map(t => h('th', t)))),
+          h('tbody', vues.map(f => h('tr', h('td', h('button.btn.sec.petit', { type: 'button', disabled: r.saisie ? !f.pourLabo : !f.epid, onclick: () => pdf([f], 'Fiche_' + f.epid + '_' + f.patient) }, 'PDF')), h('td', h('b', f.patient)), h('td', titre(f)), h('td', f.service || '—'), h('td', f.epid || h('span.muet', 'En attente')),
             h('td', f.pourLabo ? h('a.btn.petit' + (f.saisi ? '.sec' : ''), { href: '#/fiche/' + f.id }, f.saisi ? 'Voir / modifier' : r.saisie ? 'Renseigner' : 'Voir') : '—'),
             h('td', !f.men ? '—' : f.probable === null ? 'En attente' : f.probable ? h('span.badge.rouge', 'Oui') : 'Non'),
             h('td', bascule(f)))))))),
-        h('div.carte', h('h2', 'Le point'), h('div.defil', h('table.liste', h('thead', h('tr', ['Période', 'Cas', 'Probables', 'Envoyés au labo national', 'Probables envoyés'].map(t => h('th', t)))),
+        h('div.carte', h('h2', 'Le point'), h('div.defil', h('table.liste.en-ligne', h('thead', h('tr', ['Période', 'Cas', 'Probables', 'Envoyés au labo national', 'Probables envoyés'].map(t => h('th', t)))),
           h('tbody', point('Semaine S' + +s, sem), point('Année ' + an, r.fiches.filter(f => String(f.annee) === an)))))));
     }
     zone.append(h('h1', 'Laboratoire'));

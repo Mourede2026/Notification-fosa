@@ -369,3 +369,5 @@ Les catalogues de constats, mesures et recommandations sont dans `assets/inv-tex
 - **v203** : le laboratoire voit aussi les patients prélevés (rougeole, etc.) pour l'envoi au laboratoire national, sans la fiche ; hépatite exclue. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
 
 - **v204** : « Mon équipe » avec filtres (commune, situation), partage de la liste et du lien d'inscription. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**
+
+- **v238** : un chef de division peut passer dans une autre division de son service (il y est agent) ; le laboratoire voit toute la fiche des cas à résultats ; méningite : la classification passe à « Probable » selon les résultats ; liste du laboratoire en tableau. **Remplacer `Code.gs` puis publier une nouvelle version du déploiement.**

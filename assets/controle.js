@@ -16,17 +16,18 @@ const Controle = (function () {
   }
 
   // Renvoie true (c'est un doublon), false (ce n'en est pas un) ou null (retour à la fiche)
-  function doublon(liste, surDeces) {
+  function doublon(liste, surDeces, peutEcarter) {
     return new Promise(res => {
       const f = fenetre(surDeces ? 'Attention : ce décès semble déjà notifié' : 'Attention : ce cas semble déjà notifié', '.voile-deces');
       const finir = v => () => { f.fermer(); res(v); };
       const age = a => !plein(a) ? 'âge non renseigné' : Number(a) < 1 / 12 ? Math.round(Number(a) * 365.25) + ' jour(s)' : Number(a) < 1 ? Math.round(Number(a) * 12) + ' mois' : Math.floor(Number(a)) + ' ans';
-      f.corps.append(...liste.map(d => h('div.alerte', h('b', d.patient), ' — ' + (d.sexe || 'sexe non renseigné') + ', ' + age(d.age) + (d.maladie ? ', ' + d.maladie : ''),
+      f.corps.append(h('p', h('b', (surDeces ? 'Ce décès a déjà été enregistré par ' : 'Ce cas a déjà été enregistré par ') + liste[0].par + '.')), ...liste.map(d => h('div.alerte', h('b', d.patient), ' — ' + (d.sexe || 'sexe non renseigné') + ', ' + age(d.age) + (d.maladie ? ', ' + d.maladie : ''),
         h('div', 'Déjà notifié par ' + d.par + ' (' + d.fs + ', ' + d.commune + ') le ' + U.fmtDate(d.date) + ' — fiche ' + d.id))),
-        h('p', surDeces ? 'Si c’est le même décès, seule la fiche du cas sera enregistrée.' : 'Si c’est le même cas, rien ne sera enregistré. S’il y a du nouveau (évolution, décès), mettez à jour la fiche existante.'));
+        h('p', surDeces ? 'Seule la fiche du cas sera enregistrée, sans seconde notification de décès.' : 'Votre saisie ne sera pas enregistrée : les doublons ne sont pas autorisés. Pour une évolution ou un décès, mettez à jour la fiche existante.'),
+        ...(peutEcarter ? [] : [h('p', 'S’il s’agit d’une autre personne portant le même nom, signalez-le au point focal.')]));
       f.pied.append(h('button.btn.sec', { type: 'button', onclick: finir(null) }, 'Revenir à la fiche'),
-        h('button.btn.danger', { type: 'button', onclick: finir(true) }, 'C’est un doublon'),
-        h('button.btn', { type: 'button', onclick: finir(false) }, 'Ce n’est pas un doublon'));
+        h('button.btn', { type: 'button', onclick: finir(true) }, surDeces ? 'Enregistrer le cas seulement' : 'Compris, ne pas enregistrer'));
+      if (peutEcarter) f.pied.append(h('button.btn.danger', { type: 'button', onclick: finir(false) }, 'Autre personne (homonyme vérifié)'));
     });
   }
 

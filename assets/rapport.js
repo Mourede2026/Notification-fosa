@@ -118,7 +118,7 @@ const Rapport = (function () {
     document.body.classList.add('impr');
     const l = meta.fs || {};
     U.imprimerSous(U.nomPdf('Rapport hebdomadaire', { annee: meta.annee, semaine: meta.semaine, semaineFin: meta.semaineFin,
-      structure: l.Nom || (l.ZoneSanitaire && l.ZoneSanitaire !== 'Toutes' ? 'Zone sanitaire ' + l.ZoneSanitaire : l.Departement), service: meta.service ? meta.service.Nom : '' }), 150);
+      structure: l.Nom || (l.ZoneSanitaire && l.ZoneSanitaire !== 'Toutes' ? 'Zone sanitaire ' + l.ZoneSanitaire : l.Departement), service: meta.service ? meta.service.Libelle || meta.service.Nom : '' }), 150);
   }
 
   // Vue sans entête (synthèse) : le même bloc

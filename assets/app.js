@@ -205,7 +205,7 @@
         if (err.reseau) {   // pas de réseau : vérification sur l'appareil
           const s = await U.HorsLigne.verifier(tel.value, mdp.value).catch(() => null);
           const sv = invitation.indexOf('S-') === 0 ? invitation.slice(2) : '', d = s && sv && (s.user.Divisions || []).find(x => x.ID === sv);
-          if (d) Object.assign(s.user, { ServiceId: d.ID, ServiceNom: (s.user.ServiceNom || '').split(' › ')[0] + ' › ' + d.Nom });
+          if (d) Object.assign(s.user, { ServiceId: d.ID, Portee: d.ID === s.user.ChefDe ? 'RESP' : '', ServiceNom: (s.user.ServiceNom || '').split(' › ')[0] + ' › ' + d.Nom });
           if (s && !(sv && s.user.ServiceId !== sv)) { U.Session.set(s.token, s.user, s.fs); return entrer(); }
           err = new Error(s === false ? 'Mot de passe incorrect.' : 'Pas de connexion. La première connexion de ce compte sur cet appareil demande Internet.');
         }
@@ -326,9 +326,12 @@
     return h('div.alerte', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, h('b', 'Vous travaillez dans la division :'),
       h('select', { 'aria-label': 'Changer de division', onchange: async e => {
         const d = l.find(x => x.ID === e.target.value);
-        if (!await U.confirmer('Passer dans la division « ' + d.Nom + ' » ? Les prochaines notifications y seront classées.', 'Changer de division')) { e.target.value = session.user.ServiceId; return; }
+        if (!await U.confirmer('Passer dans la division « ' + d.Nom + ' » ? Les prochaines notifications y seront classées.' + (session.user.ChefDe && d.ID !== session.user.ChefDe ? ' Vous y serez agent : notification seulement.' : ''), 'Changer de division')) { e.target.value = session.user.ServiceId; return; }
         const service = (session.user.ServiceNom || '').split(' › ')[0];
-        U.Session.set(session.token, Object.assign(session.user, { ServiceId: d.ID, ServiceNom: service + ' › ' + d.Nom }), session.fs);
+        const chez = session.user.ChefDe;
+        Object.assign(session.user, { ServiceId: d.ID, ServiceNom: service + ' › ' + d.Nom, Portee: d.ID === chez ? 'RESP' : '' });
+        U.Session.set(session.token, session.user, session.fs);
+        try { const m = await U.appel('me', {}); m.user.ServiceNom = service + ' › ' + d.Nom; U.Session.set(session.token, m.user, m.fs); } catch (x) { /* hors connexion : le rôle ci-dessus suffit */ }
         location.hash = '#/accueil'; location.reload();
       } }, l.map(d => h('option', { value: d.ID, selected: d.ID === session.user.ServiceId }, d.Nom))));
   }
@@ -576,7 +579,7 @@
   setTimeout(verifierDemandes, 2500);
 
   async function accueil(zone) {
-    const cur = U.semaineEpi(U.today()), b = U.bornes(cur.annee, cur.semaine);
+    const cur = U.semaineRapport(), b = U.bornes(cur.annee, cur.semaine), prec = cur.semaine !== U.semaineEpi(U.today()).semaine;
     let lf, lr;
     // Les boutons principaux s'affichent tout de suite ; les chiffres arrivent ensuite
     zone.append(h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', 'Consulter, valider et imprimer le rapport de la semaine'))),
@@ -595,8 +598,8 @@
     const courant = recus[cur.annee + '-' + cur.semaine], courantValide = courant && courant.Statut === 'Validé';
     zone.innerHTML = '';
     zone.append(avisPourCompte(lf.fiches) || '',
-      h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', 'Semaine épidémiologique en cours')),
-        h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', session.user.AvecDivisions ? 'En attente des divisions' : 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) cette semaine'))),
+      h('div.semaine' + (courantValide ? '.ok' : ''), h('div.num', 'S' + cur.semaine, h('small', String(cur.annee))), h('div', h('div', U.dateLongue(b.debut) + ' → ' + U.dateLongue(b.fin)), h('div.muet.petit', prec ? 'Semaine précédente : rapport à transmettre ce lundi' : 'Semaine épidémiologique en cours')),
+        h('div.etat', courantValide ? h('span.badge.vert', 'Rapport validé') : courant ? h('span.badge.ocre', 'Rapport en brouillon') : h('span.badge.ocre', session.user.AvecDivisions ? 'En attente des divisions' : 'Rapport à transmettre'), h('span.badge' + (lf.total ? '.bleu' : ''), lf.total + ' cas notifié(s) ' + (prec ? 'en S' + cur.semaine : 'cette semaine')))),
       h('div.actions-rapides', h('a.action', { href: '#/notifier' }, h('b', 'Notifier un cas'), h('span', 'Ouvrir la fiche correspondant à la maladie ou au décès')), h('a.action', { href: '#/rapport' }, h('b', session.user.Role === 'ACTEUR' ? 'Rapport du service' : 'Rapport hebdomadaire'), h('span', session.user.AvecDivisions ? 'Consulter et imprimer la compilation de vos divisions' : 'Consulter, valider et imprimer le rapport de la semaine'))),
       session.user.AvecDivisions ? h('button.btn.sec', { type: 'button', onclick: () => Tranches() }, 'Tranches d’âge des divisions') : '',
       h('div.carte', h('h2', 'Rapports des dernières semaines'), h('div.defil', h('table.liste', h('tbody', [0, 1, 2, 3].reduce((a, i) => { a.push(a.length ? U.semainePrec(a[a.length - 1].annee, a[a.length - 1].semaine) : cur); return a; }, []).map(w => {
@@ -620,7 +623,7 @@
   }
 
   async function agregatEcran(zone, p) {
-    const type = p[1] === 'flambees' ? 'flambees' : p[1] === 'autres' ? 'autres' : 'palu', cur = U.semaineEpi(U.today());
+    const type = p[1] === 'flambees' ? 'flambees' : p[1] === 'autres' ? 'autres' : 'palu', cur = U.semaineRapport();
     const annee = +p[2] || cur.annee, semaine = +p[3] || cur.semaine;
     zone.append(h('div.titre-page', h('div', h('h1', type === 'palu' ? 'Paludisme — données agrégées' : type === 'flambees' ? 'Flambées — niveau zone sanitaire' : 'Autres maladies — données agrégées'), h('p', 'Même canevas que le rapport hebdomadaire.')), h('a.btn.sec', { href: '#/notifier' }, 'Retour')));
     const z = h('div'); zone.appendChild(z);
@@ -683,7 +686,7 @@
       }
       if (!r) break;
       if (!r.doublons) { if (itemLocal) await Offline.supprimer(cid); return r; }
-      const est = await Controle.doublon(r.doublons, r.surDeces);
+      const est = await Controle.doublon(r.doublons, r.surDeces, r.peutEcarter);
       if (est === null) return { annule: true };
       if (!est) { if (r.surDeces) envoi.deces.confirme = true; else envoi.confirme = true; }
       else if (r.surDeces) { envoi.decesExistant = r.doublons[0].id; delete envoi.deces; }   // décès déjà notifié : seul le cas est enregistré
@@ -723,7 +726,8 @@
   // ---------------------------------------------------------------- Fiche : saisie / modification
   async function ficheEcran(zone, a, b, fsChoisi, svChoisi) {
     const local = a === 'local', nouveau = a === 'new' || local;
-    if (labo()) return ficheLabo(zone, a);
+    // Cas à résultats : le laboratoire voit toute la fiche ; simple envoi au national : identité seule
+    if (labo()) { const f = (await U.appel('labListe', {})).fiches.find(x => x.id === a); if (!f || !f.pourLabo) return ficheLabo(zone, a); }
     let schema, donnees = {}, info = null, fsCtx = session.fs, itemLocal = null;
     if (local) { itemLocal = await Offline.obtenir(b); if (!itemLocal) { location.hash = '#/fiches'; return; } donnees = itemLocal.data || {}; }   // fiche gardée sur l'appareil
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[local ? itemLocal.type : b]; if (!schema) { location.hash = '#/notifier'; return; } }
@@ -760,7 +764,7 @@
       }
       const r = await enregistrerFiche(schema, v.donnees, m, info, itemLocal, cible, deces, itemLocal && itemLocal.decesExistant);
       if (r.annule) return reprendre();
-      if (r.doublon) U.toast('Doublon confirmé : la fiche n’a pas été enregistrée.');
+      if (r.doublon) U.toast('Doublon : la fiche n’a pas été enregistrée.');
       else if (r.attente) U.toast(deces ? 'Fiche du cas et notification de décès enregistrées.' : 'Fiche enregistrée.');
         else U.toast((r.deces ? 'Fiche du cas et notification de décès enregistrées' : 'Fiche enregistrée') + ' — semaine S' + r.semaine + '.');
         if (schema.id === 'deces_maternel' && !info && v.donnees.femmeReferee === 'Oui') U.toast('Fiche enregistrée. Pour joindre la fiche de référence (facultatif), ouvrez-la dans les notifications.');
@@ -771,7 +775,7 @@
     // Partie laboratoire : saisie par le laboratoire, lecture pour les autres
     if (info && info.EnEpidemie) zone.appendChild(h('div.alerte.rouge', info.EnEpidemie + ' : maladie en épidémie dans la zone sanitaire.'));
     let partieLabo = null;
-    if (info && session.user.Role === 'FOCAL' && (!coord() || zs())) {
+    if (info && (labo() || session.user.Role === 'FOCAL' && (!coord() || zs()))) {
       try {
         const r = await U.appel('labListe', {}), f = r.fiches.find(x => x.id === info.ID);
         if (f) partieLabo = h('div', labo() ? Labo.partie(f, r, () => route()) : null);
@@ -797,7 +801,7 @@
       cible ? h('div.alerte', 'Cas notifié pour : ' + cible.fs.Nom + (cible.serviceNom ? ', service ' + cible.serviceNom : '') + '. Il entrera dans leur rapport hebdomadaire.') : null,
       info && info.PourCompte ? h('div.alerte', 'Cas notifié par ' + info.PourCompte.par + ' (' + info.PourCompte.niveau + ') pour le compte de ' + info.FSNom + (info.ServiceNom ? ', service ' + info.ServiceNom : '') + '.') : null,
       info ? epidBloc(info) : null,
-      clos ? h('div.alerte', info.Proprietaire === false ? 'Consultation seule : seul ' + info.CreePar + ' peut modifier cette fiche.' : 'Fiche clôturée : le délai de correction est passé.' + (collecteur() ? ' Adressez-vous à votre point focal.' : ' Adressez-vous au RCSE (jusqu’au lundi 23 h 59).')) : null,
+      clos && !labo() ? h('div.alerte', info.Proprietaire === false ? 'Consultation seule : seul ' + info.CreePar + ' peut modifier cette fiche.' : 'Fiche clôturée : le délai de correction est passé.' + (collecteur() ? ' Adressez-vous à votre point focal.' : ' Adressez-vous au RCSE (jusqu’au lundi 23 h 59).')) : null,
       erreurs, moteur.el, Audit.reference(info, donnees), blocResume, partieLabo, h('div.pied-form', h('a.btn.sec', { href: labo() ? '#/labo' : nouveau ? '#/notifier' : '#/fiches' }, labo() ? 'Retour' : 'Annuler'), btn)].filter(Boolean));
   }
 
@@ -870,7 +874,7 @@
     const envoi = { id, type: d.type, data: d.data, meta: d.meta, clientId: d.clientId };
     let rep = await U.envoyer('declarerDeces', envoi);
     if (rep.doublons) {
-      const est = await Controle.doublon(rep.doublons, true);
+      const est = await Controle.doublon(rep.doublons, true, rep.peutEcarter);
       if (est === null) return false;
       if (est) envoi.decesExistant = rep.doublons[0].id; else envoi.confirme = true;
       rep = await U.envoyer('declarerDeces', envoi);
@@ -1006,7 +1010,7 @@
 
   // ---------------------------------------------------------------- Rapport hebdomadaire
   async function rapportEcran(zone, p) {
-    const cur = U.semaineEpi(U.today());
+    const cur = U.semaineRapport();
     const annee = +p[1] || cur.annee, semaine = +p[2] || cur.semaine, fsId = p[3] && p[3] !== '_' ? p[3] : undefined, serviceId = p[4] || undefined;
     if (estAdmin() && !fsId) { location.hash = '#/suivi'; return; }
     const acteur = session.user.Role === 'ACTEUR';
@@ -1157,7 +1161,7 @@
     const charger = (a, p) => U.appel(a, p).catch(() => {});
     charger('getDecoupage', {});
     if (peutChoisirCible()) charger('cibles', {});
-    if (!collecteur() && !coord() && !labo()) { const c = U.semaineEpi(U.today()); ['palu', 'autres'].forEach(type => charger('getAgregat', { annee: c.annee, semaine: c.semaine, type })); }
+    if (!collecteur() && !coord() && !labo()) { const c = U.semaineRapport(); ['palu', 'autres'].forEach(type => charger('getAgregat', { annee: c.annee, semaine: c.semaine, type })); }
   }
   async function demarrer() {
     const lien = location.hash.match(/^#\/ecran\/(E\.[\w=.-]+)/);

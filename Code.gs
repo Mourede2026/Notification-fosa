@@ -90,7 +90,7 @@ const ACTIONS_CONNECTE = {
   listAgents: listAgents_, setAgentActif: setAgentActif_, declarerDeces: declarerDeces_, annulerDeces: annulerDeces_, cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
 // Réservé à l'administrateur et au point focal (qui gère l'équipe de sa formation sanitaire)
-const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
+const ACTIONS_GESTION = { setEpid: setEpid_, saveService: saveService_, setServiceActif: setServiceActif_, deleteService: deleteService_, listUsers: listUsers_, saveUser: saveUser_, setUserActif: setUserActif_, deleteUser: deleteUser_ };
 const ACTIONS_ADMIN = {
   listPurge: listPurge_, purger: purger_,
   saveFS: saveFS_, importFS: importFS_, setFSActif: setFSActif_, saveDecoupage: saveDecoupage_, listZones: listZones_, saveZones: saveZones_, renameZone: renameZone_, deleteZone: deleteZone_, zoneReinit: zoneReinit_,
@@ -327,7 +327,7 @@ function lireDans_(nom, fichier) {
 }
 
 function ecrireLigne_(nom, obj, ligne) {
-  if (nom === SH.USERS && obj.ServiceCompte) obj = Object.assign({}, obj, { ServiceId: obj.ServiceCompte });
+  if (nom === SH.USERS && obj.ServiceCompte) obj = Object.assign({}, obj, { ServiceId: obj.ServiceCompte, Portee: obj.PorteeCompte === undefined ? obj.Portee : obj.PorteeCompte });
   let fichier = '';
   if (PARTAGEES.indexOf(nom) !== -1) {
     if (ligne) {
@@ -498,14 +498,15 @@ function creerToken_(userId) {
 // Agent d'une division : il peut passer dans toute division active du même service (lien ou bouton)
 function divisionsSoeurs_(u) {
   const id = u.ServiceCompte || u.ServiceId;
-  const s = u.Role === 'ACTEUR' && u.Portee !== 'RESP' && id ? serviceParId_(id) : null;
+  const s = u.Role === 'ACTEUR' && id ? serviceParId_(id) : null;
   return s && s.ParentId ? divisionsDe_(s.ParentId).filter(d => d.FSId === u.FSId && !estNomLabo_(d.Nom)) : [];
 }
 // Compte vu dans la division demandée ; ServiceCompte garde la division d'origine, seule écrite dans le Sheet
 function dansDivision_(u, id) {
   if (!id || id === u.ServiceId) return u;
   if (!divisionsSoeurs_(u).some(d => d.ID === id)) fail_('Vous ne pouvez pas travailler dans cette division : elle n\\u2019appartient pas à votre service.');
-  return Object.assign({}, u, { ServiceId: id, ServiceCompte: u.ServiceId });
+  // Un chef de division n'est chef que chez lui : ailleurs, il est agent
+  return Object.assign({}, u, { ServiceId: id, ServiceCompte: u.ServiceId, Portee: u.Portee === 'RESP' ? '' : u.Portee, PorteeCompte: u.Portee });
 }
 function acteurDe_(u) { return { user: publicUser_(u), raw: u, role: roleDe_(u), fs: u.FSId ? fsParId_(u.FSId) : null, service: u.ServiceId ? serviceParId_(u.ServiceId) : null }; }
 function perimetre_(u) { return roleDe_(u) === 'FOCAL' && ['COMMUNE', 'ZONE', 'DEPARTEMENT'].indexOf(u.Portee) !== -1 ? couvertes_(u).map(f => f.ID) : null; }
@@ -600,7 +601,7 @@ function tranchesDe_(u) {
 }
 function publicUser_(u) {
   return { Portee: u.Portee || '', ID: u.ID, Nom: u.Nom, Prenom: u.Prenom, Telephone: u.Telephone, Role: roleDe_(u), ServiceId: u.ServiceId || '', FSId: u.FSId, Qualification: u.Qualification, Signature: u.Signature || '', Cachet: estAgentSimple_(u) ? '' : u.Cachet || '', Email: u.Email || '', Provisoire: u.Provisoire || '', AvecDivisions: chefAvecDivisions_(u),
-    Tranches: tranchesDe_(u), Divisions: divisionsSoeurs_(u).map(d => ({ ID: d.ID, Nom: d.Nom })),
+    Tranches: tranchesDe_(u), ChefDe: (u.PorteeCompte || u.Portee) === 'RESP' ? u.ServiceCompte || u.ServiceId || '' : '', Divisions: divisionsSoeurs_(u).map(d => ({ ID: d.ID, Nom: d.Nom })),
     Photo: photoDe_(u), Profession: u.Profession || '', ProfessionAutre: u.ProfessionAutre || '', Specialite: u.Specialite || '', Titre: u.Titre || '', Adresse: u.Adresse || '' };
 }
 
@@ -1318,6 +1319,22 @@ function setServiceActif_(a, p) {
   });
 }
 
+// Suppression définitive : seulement un service ou une division sans divisions, sans compte et sans donnée
+function deleteService_(a, p) {
+  return avecVerrou_(() => {
+    const tous = lire_(SH.SERVICES), x = tous.find(y => y.ID === p.id);
+    if (!x || (a.role !== 'ADMIN' && x.FSId !== a.raw.FSId)) fail_('Service introuvable.');
+    const quoi = x.ParentId ? 'cette division' : 'ce service';
+    if (estNomLabo_(x.Nom)) fail_('Le laboratoire est un service standard : il ne peut pas être supprimé.');
+    if (tous.some(y => y.ParentId === x.ID)) fail_('Supprimez d\u2019abord ses divisions.');
+    const lie = nom => lire_(nom).some(r => r.ServiceId === x.ID);
+    if (lie(SH.USERS)) fail_('Des comptes sont rattachés à ' + quoi + ' : changez leur service ou supprimez-les d\u2019abord.');
+    if (lie(SH.FICHES) || lie(SH.RAPPORTS) || lie(SH.AGREGATS)) fail_('Des fiches ou des rapports sont enregistrés pour ' + quoi + ' : désactivez au lieu de supprimer, pour les conserver.');
+    supprimerLigne_(SH.SERVICES, x._row);
+    return { ok: true };
+  });
+}
+
 // ============================================================
 // COMPTES
 // ============================================================
@@ -1759,7 +1776,7 @@ function chercherDoublons_(c, exclus) {
   let fiches;
   DEP_VU = ''; ANNEES_VUES = [c.Annee - 1, c.Annee];
   try { fiches = lire_(SH.FICHES); } finally { DEP_VU = dep; ANNEES_VUES = annees; }
-  const deces = TYPES_NOTIF_DECES.indexOf(c.Type) !== -1, jour = v => Date.parse(String(v).slice(0, 10));
+  const deces = TYPES_NOTIF_DECES.indexOf(c.Type) !== -1, jour = v => Date.parse(v instanceof Date ? Utilities.formatDate(v, FUSEAU, 'yyyy-MM-dd') : String(v).slice(0, 10));
   return fiches.filter(f => {
     if (exclus.indexOf(f.ID) !== -1) return false;
     if (deces ? TYPES_NOTIF_DECES.indexOf(f.Type) === -1 : f.Type !== c.Type || nomCle_(f.Maladie) !== nomCle_(c.Maladie)) return false;
@@ -1779,7 +1796,7 @@ function chercherDoublons_(c, exclus) {
 function saveFiche_(a, p) {
   if (!p.deces) {
     const seule = preparerFiche_(a, p, {});
-    return avecVerrou_(() => (p.controleDoublon && seule(true)) || seule(false));
+    return avecVerrou_(() => seule(true) || seule(false));
   }
   const d = p.deces;
   if (TYPES_NOTIF_DECES.indexOf(d.type) === -1 || TYPES_NOTIF_DECES.indexOf(p.type) !== -1 || p.type === 'pfa_contact' || !(p.meta || {}).deces) fail_('Notification de décès non valide pour cette fiche.');
@@ -1790,10 +1807,9 @@ function saveFiche_(a, p) {
     { ficheOrigineId: idCas, parentId: p.id || '' });
   return avecVerrou_(() => {
     if (!p.id && idsSupprimes_().indexOf(idCas) !== -1) return cas(false);   // cas supprimé : son décès n'est pas recréé
-    if (p.controleDoublon) {
-      const x = cas(true); if (x) return x;
-      const y = deces(true, [idCas]); if (y) return Object.assign(y, { surDeces: true });
-    } else { cas(true); deces(true); }   // droits et délais vérifiés avant d'écrire
+    // droits, délais et doublons vérifiés avant d'écrire
+    const x = cas(true); if (x) return x;
+    const y = deces(true, [idCas]); if (y) return Object.assign(y, { surDeces: true });
     const r = cas(false), rd = deces(false);
     return Object.assign(r, { deces: { id: rd.id, type: d.type } });
   });
@@ -1891,12 +1907,13 @@ function preparerFiche_(a, p, lien) {
     const retrait = !!existante && existante.Deces === 'Oui' && meta.Deces === 'Non' && !!CHAMP_DECES[existante.Type];
     const decesNotifie = retrait ? ficheDuDeces_(existante, lire_(SH.FICHES)) : null;
     if (retrait && !peutRetirerDeces_(a, decesNotifie)) fail_('Ce cas est notifié décédé : seule la personne qui a notifié le décès peut le retirer.');
-    // Doublon : seulement pour une nouvelle fiche, tant que la personne n'a pas confirmé que ce n'en est pas un
+    // Doublon : toute nouvelle fiche est refusée ; seul un point focal (ou niveau supérieur) peut écarter un homonyme
     if (verification) {
-      if (existante || p.confirme === true) return null;
+      const peutEcarter = a.role === 'FOCAL';
+      if (existante || (p.confirme === true && peutEcarter)) return null;
       const doublons = chercherDoublons_({ Type: p.type, Maladie: meta.Maladie, Patient: meta.Patient, Sexe: meta.Sexe, AgeAns: meta.AgeAns,
         Annee: sem.annee, DateNotification: dn, nomMere: data.nomMere }, (exclus || []).concat(cid || []));
-      return doublons.length ? { ok: true, doublons: doublons } : null;
+      return doublons.length ? { ok: true, doublons: doublons, peutEcarter: peutEcarter } : null;
     }
     const id = existante ? existante.ID : (cid || nouvelId_('F'));
     const d2 = Object.assign({}, data); delete d2.labo;
@@ -1916,7 +1933,7 @@ function preparerFiche_(a, p, lien) {
       doublonEcarte: av.doublonEcarte || (p.confirme === true ? 'Confirmé non-doublon par ' + (a.user.Prenom + ' ' + a.user.Nom).trim() + ' le ' + maintenant_() : '') };
     if (retrait) { liens.ficheDecesId = ''; delete d2.decesDeclare; }
     Object.keys(liens).forEach(k => { if (liens[k]) d2[k] = liens[k]; });
-    if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); }
+    if (av.labo) { d2.labo = av.labo; Object.assign(d2, av.labo.champs || {}); if (p.type === 'maladie' && d2.maladie === 'Méningite') classerLcr_(d2, meta.AgeAns); }
     const avantSvc = svc ? svc.ID : '';
     svc = divisionSelonAge_(svc, data, dn);
     const classee = svc && svc.ID !== avantSvc;
@@ -2211,6 +2228,7 @@ function getFiche_(a, p) {
   if (!peutVoirFiche_(a, f)) fail_('Cette fiche appartient à une autre formation sanitaire.');
   let data = {};
   try { data = JSON.parse(f.Donnees); } catch (e) {}
+  if (f.Type === 'maladie' && estMeningite_(f)) classerLcr_(data, f.AgeAns);
   const comptes = lire_(SH.USERS);
   const auteur = comptes.find(u => f.CreeParId && u.ID === f.CreeParId) || comptes.find(u => u.FSId === f.FSId && nomCle_(u.Prenom + ' ' + u.Nom) === nomCle_(f.CreePar));
   const centre = lire_(SH.FS).find(x => x.ID === f.FSId) || {};
@@ -2385,7 +2403,7 @@ function reportPrefill_(a, p) {
   const agregats = lire_(SH.AGREGATS).filter(r => r.FSId === fs.ID && Number(r.Annee) === w.annee && Number(r.Semaine) === w.semaine && (!c.serviceId || r.ServiceId === c.serviceId))
     .map(r => ({ Type: r.Type, ServiceNom: r.ServiceNom, Statut: r.Statut }));
   return {
-    ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: c.service ? Object.assign(publicFS_(fs), { Cachet: cachetService_(c.service.ID, fs) }) : publicFSPour_(a.raw, fs), service: c.service ? publicService_(c.service) : null,
+    ok: true, annee: w.annee, semaine: w.semaine, debut: b.debut, fin: b.fin, fs: c.service ? Object.assign(publicFS_(fs), { Cachet: cachetService_(c.service.ID, fs) }) : publicFSPour_(a.raw, fs), service: c.service ? Object.assign(publicService_(c.service), { Libelle: libelleService_(c.service) }) : null,
     data: composerRapport_(agg, saisieAgregats_(fs.ID, w.annee, w.semaine, c.serviceId, !ex || statutRapport_(ex) !== 'Validé')), nbFiches: agg.nbFiches, agregats: agregats,
     divisions: divs.map(d => { const x = lire_(SH.RAPPORTS).find(y => y.ID === rapportId_(w.annee, w.semaine, fs.ID, d.ID)); return { nom: d.Nom, valide: !!x && statutRapport_(x) === 'Validé' }; }),
     peutValider: peutValiderRapport_(a, c.serviceId), soumis: infoRapport_(ex)
@@ -3019,6 +3037,14 @@ function evaluerLcr_(lcr, ageAns) {
   if (gb === null || bandeIncomplete) return { probable: null, critere: 'résultats incomplets', nourrisson: nourrisson };
   return { probable: false, critere: 'aucun critère rempli', nourrisson: nourrisson };
 }
+// La classification de la fiche suit le laboratoire (une confirmation déjà portée n'est jamais touchée)
+function classerLcr_(d, ageAns) {
+  const l = d.labo || {}; if (!l.lcr) return d;
+  const pr = evaluerLcr_(l.lcr, ageAns).probable;
+  if (pr === true && (!d.classification || d.classification === 'Suspect')) { d.classification = 'Probable'; l.classeParLabo = true; }
+  else if (pr !== true && l.classeParLabo) { d.classification = 'Suspect'; delete l.classeParLabo; }
+  return d;
+}
 function probable_(f) { // null = résultat en attente ou incomplet
   const l = (jsonSur_(f.Donnees, {}) || {}).labo || {};
   return evaluerLcr_(l.lcr, f.AgeAns).probable;
@@ -3041,6 +3067,9 @@ function fichesLabo_(a) {
 }
 function labListe_(a, p) {
   const annee = Number(aujourdhui_().slice(0, 4)), syn = {};
+  // Service notificateur en entier : « Service, Division » quand la fiche vient d'une division
+  const services = {}; lire_(SH.SERVICES).forEach(s => { services[s.ID] = s; });
+  const notificateur = f => { const s = services[f.ServiceId], p = s && s.ParentId ? services[s.ParentId] : null; return p ? p.Nom + ', ' + s.Nom : s ? s.Nom : f.ServiceNom || ''; };
   const fiches = fichesLabo_(a).filter(f => Number(f.Annee) >= annee - 1).map(f => {
     const d = jsonSur_(f.Donnees, {}) || {}, l = d.labo || {}, men = estMeningite_(f), ev = men ? evaluerLcr_(l.lcr, f.AgeAns) : null, pr = ev ? ev.probable : null;
     if (Number(f.Annee) === annee) {
@@ -3050,7 +3079,7 @@ function labListe_(a, p) {
       if (l.convoye) s.convoyes++;
     }
     const deja = CHAMPS_LABO.reduce((o, k) => { if (d[k]) o[k] = d[k]; return o; }, {});
-    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid, codeEpid_(f)), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: f.ServiceNom || '', probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
+    return { id: f.ID, annee: f.Annee, semaine: f.Semaine, epid: formatEpid_(f.NumEpid, codeEpid_(f)), age: f.AgeAns, men: men, patient: f.Patient, date: f.DateNotification, fs: f.FSNom, service: notificateur(f), probable: pr, critere: ev ? ev.critere : '', nourrisson: ev ? ev.nourrisson : false, convoye: l.convoye || '', type: f.Type, maladie: f.Maladie, saisi: !!l.par, pourLabo: ficheLabo_(f), echantillon: echantillon_(f), prel: d.datePrelevement || '', valeurs: men ? Object.assign(deja, l.champs, l.lcr) : l.champs || {} };
   });
   // Fiche sans résultat à saisir : le laboratoire ne reçoit que l'identité du patient et de quoi repérer l'échantillon
   if (estLabo_(a)) fiches.forEach(f => { if (!f.pourLabo) Object.assign(f, { age: '', prel: '', valeurs: {}, critere: '' }); });
@@ -3071,6 +3100,7 @@ function labSave_(a, p) {
       l.champs = garder(CHAMPS_LABO);
       if (recu) l.champs.labReception = recu;
       Object.assign(d, l.champs);
+      d.labo = l; classerLcr_(d, f.AgeAns);
     } else {
       l.champs = garder(CHAMPS_LABO_FHV);
       ['dateTestPalu', 'dateTdrDengue', 'dateEnvoi'].forEach(k => { const x = l.champs[k]; if (x && (x > aujourdhui_() || (d.dateConsultation && x < d.dateConsultation))) fail_('Les dates du laboratoire vont de la date de consultation à aujourd\u2019hui.'); });
@@ -3532,4 +3562,17 @@ function spot_(a, action, p) {
       auteur: f.CreePar, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
       peutViser: visa, peutValider: portee === 'ZONE', com: dep ? [] : e.com || [] };
   });
+}
+
+// À exécuter depuis l'éditeur Apps Script : montre pourquoi les deux dernières fiches sont, ou non, reconnues comme doublons
+function diagnosticDoublons() {
+  DEP_VU = ''; ANNEES_VUES = null; MEMO = null;
+  const l = lire_(SH.FICHES).sort((a, b) => String(a.DateSaisie).localeCompare(String(b.DateSaisie))).slice(-2);
+  l.forEach(f => Logger.log([f.ID, f.Type, f.Maladie, f.Patient, f.Sexe, f.AgeAns, f.DateNotification, f.DateNotification instanceof Date ? '(date convertie par Sheets)' : '(texte)', f.CreePar, f.Donnees && (jsonSur_(f.Donnees, {}) || {}).doublonEcarte || ''].join(' | ')));
+  if (l.length < 2) return;
+  const b = l[1];
+  const trouves = chercherDoublons_({ Type: b.Type, Maladie: b.Maladie, Patient: b.Patient, Sexe: b.Sexe, AgeAns: b.AgeAns, Annee: Number(b.Annee),
+    DateNotification: b.DateNotification instanceof Date ? Utilities.formatDate(b.DateNotification, FUSEAU, 'yyyy-MM-dd') : String(b.DateNotification).slice(0, 10),
+    nomMere: (jsonSur_(b.Donnees, {}) || {}).nomMere }, [b.ID]);
+  Logger.log(trouves.some(d => d.id === l[0].ID) ? 'Résultat : DOUBLON reconnu.' : 'Résultat : NON reconnu comme doublon.');
 }

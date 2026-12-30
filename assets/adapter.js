@@ -59,7 +59,7 @@
     t.classList.remove('serre', 'fiches'); boite.classList.remove('sans-cadre');
     if (t.matches('table.xl')) colonnes(t, false);
     const deborde = () => t.scrollWidth > boite.clientWidth + 2;
-    if (!deborde()) return;
+    if (!deborde() || t.classList.contains('en-ligne')) return;   // en-ligne : une ligne par cas, on fait défiler
     const large = boite.clientWidth >= 900;
     const pret = t.matches('table.xl') ? numeroter(t) : t.matches('table.rapport') ? intituler(t) : titrer(t);
     if (large) {
