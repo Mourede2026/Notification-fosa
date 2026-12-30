@@ -3488,13 +3488,29 @@ function spot_(a, action, p) {
   if (coord) a.terr = perimetre_(a.raw);
   const labo = a.role === 'ACTEUR' && /labo/i.test(String((lire_(SH.SERVICES).find(s => s.ID === a.raw.ServiceId) || {}).Nom || ''));
   const types = ['fhv', 'mpox', 'rage', 'tetanos_neonatal'];
-  const fiches = lire_(SH.FICHES).filter(f => types.indexOf(f.Type) !== -1 && (labo ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) : filtrerFS_(a, {}, f)));
+  const fiches = lire_(SH.FICHES).filter(f => types.indexOf(f.Type) !== -1 && (labo ? cleDep_(f.Departement) === cleDep_(a.fs.Departement) : filtrerFS_(a, {}, f)))
+    .filter(f => f.Type !== 'rage' || String(f.Donnees).indexOf('Cas de rage humaine') !== -1);
   return avecVerrou_(function () {
     const ss = classeur_();
     const sh = ss.getSheetByName('SpotReps') || ss.insertSheet('SpotReps');
     if (!sh.getLastRow()) sh.appendRow(['ID', 'Etat']);
     const lignes = sh.getDataRange().getValues();
     const etat = id => { const l = lignes.find(x => x[0] === id); return l ? JSON.parse(l[1]) : { v: {}, visa: '', valide: null }; };
+    const groupe = f => { const z = fsParId_(f.FSId) || {}; return [f.Type, f.Annee, cleZone_(z.Departement, z.ZoneSanitaire)].join('|'); };
+    const humains = lire_(SH.FICHES).filter(f => types.indexOf(f.Type) !== -1 && (f.Type !== 'rage' || String(f.Donnees).indexOf('Cas de rage humaine') !== -1));
+    const ecrire = (id, e) => {
+      const n = lignes.findIndex(x => x[0] === id);
+      if (n < 0) { sh.appendRow([id, JSON.stringify(e)]); lignes.push([id, JSON.stringify(e)]); }
+      else { sh.getRange(n + 1, 2).setValue(JSON.stringify(e)); lignes[n][1] = JSON.stringify(e); }
+    };
+    const numero = f => {
+      if (!etat(f.ID).num) {
+        const g = humains.filter(x => groupe(x) === groupe(f)).sort((a, b) => new Date(a.DateSaisie) - new Date(b.DateSaisie));
+        let max = Math.max.apply(null, [0].concat(g.map(x => etat(x.ID).num || 0)));
+        g.forEach(x => { const e = etat(x.ID); if (!e.num) { e.num = ++max; ecrire(x.ID, e); } });
+      }
+      return etat(f.ID).num;
+    };
     if (action === 'spotRegistre') {
       if (portee !== 'ZONE' && portee !== 'DEPARTEMENT') fail_('Registre réservé à la zone et au département.');
       const z = fsParId_(a.raw.FSId);
@@ -3508,12 +3524,13 @@ function spot_(a, action, p) {
       return { ok: true, registre: reg.sort((x, y) => String(y.le).localeCompare(String(x.le))) };
     }
     if (action === 'spotListe') return { ok: true, liste: fiches.filter(f => portee !== 'DEPARTEMENT' || etat(f.ID).valide).map(f => {
-      const e = etat(f.ID);
-      return { id: f.ID, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: (fsParId_(f.FSId) || {}).Nom || '',
+      const num = numero(f), e = etat(f.ID);
+      return { num: num, id: f.ID, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: (fsParId_(f.FSId) || {}).Nom || '',
         statut: (e.corr ? 'Corrections demandées' : e.valide ? (e.modifie ? 'Modifié, à revalider' : 'Validé') : e.visa ? 'À valider par la zone' : 'En cours') + (e.maj && portee !== 'DEPARTEMENT' ? ' · ' + e.maj : '') };
     }) };
     const f = fiches.find(x => x.ID === p.id);
     if (!f) fail_('Fiche non accessible.');
+    numero(f);
     const e = etat(f.ID), centre = fsParId_(f.FSId) || {};
     const hopital = /h[oô]pital|CHD|CHU|HZ/i.test(String(centre.Type || ''));
     const roles = [];
@@ -3539,6 +3556,13 @@ function spot_(a, action, p) {
       if (p.corriger && (portee !== 'ZONE' || !texte)) fail_('La zone doit écrire la correction demandée.');
       if (texte) e.com = (e.com || []).concat({ par: nom, le: maintenant_(), texte: texte }).slice(-30);
       if (p.corriger) { e.corr = true; e.visa = ''; }
+      if (p.numero !== undefined) {
+        const num = Number(p.numero);
+        if (portee !== 'ZONE') fail_('Seule la zone sanitaire définit le numéro.');
+        if (!(num >= 1) || num % 1) fail_('Le numéro doit être un entier à partir de 1.');
+        if (humains.some(x => x.ID !== f.ID && groupe(x) === groupe(f) && etat(x.ID).num === num)) fail_('Le numéro ' + num + ' est déjà pris par un autre cas.');
+        e.num = num;
+      }
       if (p.viser) { if (!visa) fail_('Visa réservé à la commune ou au chef de service.'); e.visa = nom; e.visaId = a.raw.ID; }
       if (p.valider) {
         if (portee !== 'ZONE') fail_('Seule la zone sanitaire valide.');
@@ -3550,16 +3574,15 @@ function spot_(a, action, p) {
         e.envois = (e.envois || []).concat({ le: maintenant_(), par: nom, dep: centre.Departement, zs: centre.ZoneSanitaire,
           titre: 'SpotRep ' + f.Type + ' – ' + (f.Patient || f.ID) + ' (version ' + ((e.envois || []).length + 1) + ')' });
       }
-      const n = lignes.findIndex(x => x[0] === f.ID);
-      if (n < 0) sh.appendRow([f.ID, JSON.stringify(e)]); else sh.getRange(n + 1, 2).setValue(JSON.stringify(e));
+      ecrire(f.ID, e);
     }
     const dep = portee === 'DEPARTEMENT';
     if (dep && !e.valide) fail_('Document pas encore validé par la zone.');
     const comptes = lire_(SH.USERS);
     const marque = id => { const u = comptes.find(x => x.ID === id); return u ? { s: u.Signature || '', c: estAgentSimple_(u) ? '' : u.Cachet || (fsParId_(u.FSId) || {}).Cachet || '' } : {}; };
     const marques = { auteur: marque(f.CreeParId), visa: e.visa || dep ? marque(dep ? e.valide.visaId : e.visaId) : {}, valide: e.valide && !e.modifie || dep ? marque(e.valide.id) : {} };
-    return { ok: true, marques: marques, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: centre.Nom || '', notif: f.DateNotification,
-      auteur: f.CreePar, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
+    return { ok: true, numero: e.num, marques: marques, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: centre.Nom || '', notif: f.DateNotification,
+      auteur: f.CreePar, epid: f.NumEpid || '', fiche: jsonSur_(f.Donnees, {}) || {}, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
       peutViser: visa, peutValider: portee === 'ZONE', com: dep ? [] : e.com || [] };
   });
 }

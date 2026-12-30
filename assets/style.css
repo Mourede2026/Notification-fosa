@@ -770,3 +770,33 @@ input::-ms-reveal { display: none; }
 
 /* Laboratoire : une ligne par cas, les variables en colonnes, défilement horizontal */
 table.liste.en-ligne th, table.liste.en-ligne td { white-space: nowrap; padding: 6px 10px; vertical-align: middle; }
+
+/* Document SPOTREP */
+#sr-doc{position:fixed;inset:0;z-index:999;overflow:auto;background:#fff;color:#000;padding:16px}
+#sr-doc table{width:100%;border-collapse:collapse;margin-bottom:12px}
+#sr-doc th,#sr-doc td{border:1px solid #000;padding:6px;vertical-align:top;text-align:left}
+#sr-doc th{width:28%}
+@media print{body.sr-voir>*:not(#sr-doc){display:none!important}#sr-doc{position:static;padding:0}#sr-doc .sr-barre{display:none}}
+
+#sr-doc.sr-officiel{font:11px Arial,sans-serif}
+.sr-officiel td,.sr-officiel th{white-space:pre-wrap;padding:3px 5px!important}
+.sr-officiel th{background:#f2f2f2;width:22%!important}
+.sr-officiel .sr-section{background:#dbe5f1;font-size:13px}
+.sr-officiel .sr-note{background:#fff;color:#0070c0;font-style:italic}
+.sr-titre{text-align:center;font-weight:bold;font-size:16px;margin:8px 0 2px}
+.sr-sous{text-align:center;color:#c00}
+.sr-signe{display:flex;justify-content:space-between;padding:12px 40px 12px 0}
+.sr-pied{text-align:center;font-size:10px}
+@media print{.sr-officiel *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{margin:12mm}}
+.sr-def{border:1px solid #000;padding:6px;color:#0070c0;font-style:italic}
+/* mise en forme issue des canevas Word */
+.sr-officiel{font-family:"Arial Narrow",Arial,sans-serif;font-size:9pt}
+.sr-officiel .sr-feuille p{margin:0 0 2px;line-height:1.25}
+.sr-officiel .sr-feuille table{width:100%!important;margin:0 0 6px}
+.sr-officiel .sr-feuille td{white-space:normal;padding:2px 5px!important}
+.sr-officiel .sr-feuille div[title=footer]{display:none}
+.sr-officiel.sr-fhv,.sr-officiel.sr-mpox{font-size:11pt;font-family:"Times New Roman",serif}
+.sr-fhv .sr-feuille td,.sr-mpox .sr-feuille td{border:1px solid #2e74b5!important}
+.sr-officiel .sr-feuille font[size="5"],.sr-officiel .sr-feuille font[size="4"]{line-height:1.4}
+.sr-officiel .sr-feuille center+br,.sr-officiel .sr-ancre+br{display:none}.sr-officiel .sr-signe{break-inside:avoid}
+.sr-officiel .sr-feuille table.sr-itin{font-size:8pt}.sr-officiel .sr-signe{break-inside:avoid}.sr-officiel .sr-feuille center+br,.sr-officiel .sr-ancre+br{display:none}
