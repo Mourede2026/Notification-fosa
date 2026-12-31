@@ -340,11 +340,15 @@
   async function alerteDemandes() {
     if (!session || ['ADMIN', 'FOCAL'].indexOf(session.user.Role) === -1 || (coord() && !dep() && !zs())) return;
     let users; try { users = (await U.appel('listUsers', {})).users; } catch (e) { return; }
+    // Zone sanitaire : toute la liste d’attente (agents compris), pas seulement les comptes qu’elle gère un par un
+    let tous = [];
+    if (zs() && location.hash !== '#/equipe') try { tous = (await U.appel('attenteZone', {})).personnes.filter(p => !p.remplacement); } catch (e) { /* hors connexion */ }
     const contenu = document.getElementById('contenu'); if (!contenu) return;
     const ancien = document.getElementById('demandes'); if (ancien) ancien.remove();
-    const attente = users.filter(u => u.Actif === 'Attente'); if (!attente.length) return;
+    const attente = users.filter(u => u.Actif === 'Attente'); if (!attente.length && !tous.length) return;
     const agir = async (action, donnees) => { try { await U.appel(action, donnees); route(); } catch (e) { U.toast(e.message, true); } };
-    contenu.prepend(h('div.alerte', { id: 'demandes', role: 'alert' }, h('b', attente.length + ' demande(s) de création de compte à valider'),
+    contenu.prepend(h('div.alerte', { id: 'demandes', role: 'alert' }, h('b', (tous.length || attente.length) + ' demande(s) de création de compte à valider'),
+      tous.length ? h('div.barre', { style: 'margin-top:8px' }, h('button.btn.petit', { onclick: () => Admin.validerTout(tous, route) }, 'Valider tout (' + tous.length + ')'), h('a.btn.sec.petit', { href: '#/equipe' }, 'Voir la liste')) : null,
       attente.map(u => h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px' },
         U.personne((u.Prenom + ' ' + u.Nom).trim(), u.Photo), h('span', u.Telephone + ' · ' + (u.ServiceNom || 'sans service') + (u.FSNom ? ' · ' + u.FSNom : '')),
         h('button.btn.petit', { onclick: () => agir('setUserActif', { id: u.ID, actif: true }) }, 'Accepter'),
@@ -570,7 +574,11 @@
       : [h('h2', 'Demande d’admission' + (r.admissions.length > 1 ? ' (1 sur ' + r.admissions.length + ')' : '')), h('p', h('b', u.nom), ' (' + u.tel + ')'), h('p', u.fonction + (u.lieu ? ' · ' + u.lieu : '')), h('p.muet', u.qualification)];
     const voile = h('div', { id: 'blocage', role: 'alertdialog', 'aria-modal': 'true', style: 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto' },
       h('div.carte', { style: 'max-width:440px;width:100%;margin:auto' }, ...texte,
-        h('div.barre', h('button.btn', { type: 'button', onclick: e => repondre(true, e.currentTarget) }, 'Accepter'), h('button.btn.sec', { type: 'button', onclick: e => repondre(false, e.currentTarget) }, 'Refuser'))));
+        h('div.barre', h('button.btn', { type: 'button', onclick: e => repondre(true, e.currentTarget) }, 'Accepter'), h('button.btn.sec', { type: 'button', onclick: e => repondre(false, e.currentTarget) }, 'Refuser'),
+          !d && zs() ? h('button.btn.sec', { type: 'button', onclick: async () => {
+            let l; try { l = (await U.appel('attenteZone', {})).personnes; } catch (e) { U.toast(e.message, true); return; }
+            fermer(); await Admin.validerTout(l, route);
+          } }, 'Valider toute la liste') : null)));
     racine.inert = true;
     document.body.appendChild(voile);
   }

@@ -161,6 +161,8 @@ function route_(action, payload, token) {
   if (action === 'ecranConfig') return ecranConfig_(actor);
   if (action === 'validerZone') return validerZone_(actor, payload);
   if (action === 'equipeZone') return equipeZone_(actor);
+  if (action === 'attenteZone') return attenteZone_(actor);
+  if (action === 'validerAttente') return validerAttente_(actor, payload);
   if (action === 'setStyle') return setStyle_(actor, payload);
   if (action === 'rapportConsolide') {
     if (!portee) fail_('Rapport consolidé réservé aux comptes commune, zone sanitaire et département.');
@@ -1474,6 +1476,38 @@ function equipeZone_(a) {
       role: roleDe_(u) === 'FOCAL' ? 'Point focal' : u.Portee === 'RESP' ? 'Responsable' : 'Agent', service: sv[u.ServiceId] || '',
       etat: u.Actif === 'Attente' ? 'En attente' : u.Actif !== 'Oui' ? 'Désactivé' : u.Provisoire === 'Oui' && !u.ConnecteLe ? 'Pas encore connecté' : 'Connecté' })) }));
   return { ok: true, centres: centres.sort((x, y) => String(x.commune).localeCompare(String(y.commune)) || String(x.nom).localeCompare(String(y.nom))) };
+}
+
+// Liste d'attente de toute la zone sanitaire : agents, responsables, points focaux et communes,
+// même quand leur responsable direct ne s'est pas connecté pour les valider.
+function enAttenteZone_(a, users) {
+  const ids = couvertes_(a.raw).map(f => f.ID);
+  return users.filter(u => String(u.Actif) === 'Attente' && ids.indexOf(u.FSId) !== -1 && ['ACTEUR', 'FOCAL'].indexOf(roleDe_(u)) !== -1 && u.Portee !== 'ZONE' && u.Portee !== 'DEPARTEMENT');
+}
+function attenteZone_(a) {
+  if (!estZone_(a)) fail_('Réservé à la zone sanitaire.');
+  const sv = {}, fs = {};
+  lire_(SH.SERVICES).forEach(x => { sv[x.ID] = x.Nom; });
+  lire_(SH.FS).forEach(x => { fs[x.ID] = x.Nom; });
+  return { ok: true, personnes: enAttenteZone_(a, lire_(SH.USERS)).map(u => ({ id: u.ID, nom: (u.Prenom + ' ' + u.Nom).trim(), tel: String(u.Telephone),
+    fonction: roleDe_(u) === 'ACTEUR' ? (u.Portee === 'RESP' ? 'Responsable' : 'Agent') : u.Portee === 'COMMUNE' ? 'Compte commune' : 'Point focal',
+    lieu: [fs[u.FSId], sv[u.ServiceId]].filter(Boolean).join(', '), remplacement: !!u.Remplace })) };
+}
+// Validation en bloc, par lots de 15 (l'application enchaîne les lots).
+// Les demandes de changement de responsable sont exclues : elles retirent son poste à quelqu'un et se traitent une par une.
+function validerAttente_(a, p) {
+  if (!estZone_(a)) fail_('Réservé à la zone sanitaire.');
+  const ids = (Array.isArray(p.ids) ? p.ids : []).slice(0, 15);
+  const acceptes = avecVerrou_(() => enAttenteZone_(a, lire_(SH.USERS)).filter(u => ids.indexOf(u.ID) !== -1 && !u.Remplace).map(u => {
+    let mdp = String(u.MotDePasse || '');
+    if (!u.Hash && !mdp) { mdp = mdpProvisoire_(); Object.assign(u, champsProvisoires_(mdp)); }
+    u.Actif = 'Oui';
+    ecrireLigne_(SH.USERS, u, u._row);
+    return { u: u, mdp: mdp };
+  }));
+  // Les e-mails partent après avoir libéré le verrou, pour ne pas bloquer les autres utilisateurs
+  return { ok: true, valides: acceptes.map(x => ({ id: x.u.ID, nom: (x.u.Prenom + ' ' + x.u.Nom).trim(), tel: String(x.u.Telephone), mdp: x.mdp,
+    envoye: x.mdp ? envoyerAdmission_(x.u, x.mdp) : false })) };
 }
 
 function saveUser_(a, p) {

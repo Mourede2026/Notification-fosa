@@ -420,9 +420,49 @@ const Admin = (function () {
     return cont;
   }
 
+  // Zone sanitaire : valider toute la liste d’attente en une fois
+  async function validerTout(personnes, apres) {
+    const liste = personnes.filter(p => !p.remplacement);
+    if (!liste.length || !await U.confirmer('Valider les ' + liste.length + ' personne(s) en attente dans la zone ? Chacune recevra son mot de passe provisoire par e-mail.', 'Valider tout')) return;
+    const valides = [];
+    let erreur = '';
+    U.toast('Validation en cours : ne fermez pas la page…');
+    for (let i = 0; i < liste.length; i += 15) {
+      try { valides.push(...(await U.appel('validerAttente', { ids: liste.slice(i, i + 15).map(p => p.id) })).valides); }
+      catch (e) { erreur = e.message; break; }
+      if (liste.length > 15) U.toast(valides.length + ' sur ' + liste.length + ' validé(s)…');
+    }
+    // Sans e-mail parti, la zone doit pouvoir transmettre elle-même les accès
+    const aDire = valides.filter(v => v.mdp && !v.envoye);
+    const texte = aDire.map(v => v.nom + ' : identifiant ' + v.tel + ', mot de passe provisoire ' + v.mdp).join('\n');
+    U.modale('Validation terminée', h('div', h('p', valides.length + ' compte(s) validé(s).'),
+      erreur ? h('div.alerte.rouge', 'La validation s’est arrêtée : ' + erreur + ' Rouvrez « Mon équipe » pour valider ceux qui restent.') : null,
+      aDire.length ? h('div', h('p', aDire.length + ' e-mail(s) non parti(s). Copiez ces accès et transmettez à chacun le sien :'), h('textarea', { readonly: true, rows: 10, style: 'width:100%' }, texte)) : null),
+      f => [aDire.length ? h('button.btn.sec', { onclick: async () => { try { await navigator.clipboard.writeText(texte); U.toast('Accès copiés.'); } catch (e) { U.toast('Sélectionnez le texte pour le copier.', true); } } }, 'Copier') : null,
+        h('button.btn', { onclick: f }, 'Fermer')]);
+    if (apres) apres();
+  }
+
   // Zone sanitaire : la liste des personnes selon l’état de leur compte, et des centres sans compte
   async function equipeZone(zone) {
     const { centres } = await U.appel('equipeZone', {});
+    const blocAttente = h('div');
+    async function chargerAttente() {
+      let p;
+      try { p = (await U.appel('attenteZone', {})).personnes; }
+      catch (e) { blocAttente.replaceChildren(h('div.alerte.rouge', 'Liste d’attente indisponible : ' + e.message)); return; }
+      if (!p.length) { blocAttente.replaceChildren(); return; }
+      const enBloc = p.filter(x => !x.remplacement);
+      const accepter = async x => { try { const r = await U.appel('setUserActif', { id: x.id, actif: true });
+        if (r.mdp && !r.envoye) U.modale('Accès à transmettre', h('p', 'L’e-mail n’est pas parti. Identifiant : ' + r.identifiant + ' ; mot de passe provisoire : ' + r.mdp), f => [h('button.btn', { onclick: f }, 'Fermer')]);
+        else U.toast('Compte accepté.');
+        equipeZone(zone); } catch (e) { U.toast(e.message, true); } };
+      blocAttente.replaceChildren(h('div.carte', { style: 'margin-bottom:12px' }, h('h3', 'En attente de validation (' + p.length + ')'),
+        enBloc.length ? h('button.btn', { type: 'button', onclick: () => validerTout(p, () => equipeZone(zone)) }, 'Valider tout (' + enBloc.length + ')') : null,
+        h('ol', p.map(x => h('li', { style: 'margin-top:6px' }, x.nom + ' (' + x.tel + ') – ' + x.fonction + (x.lieu ? ', ' + x.lieu : ''),
+          x.remplacement ? h('div', h('span.muet.petit', 'Demande à remplacer le responsable actuel : non comprise dans « Valider tout ». '),
+            h('button.btn.sec.petit', { type: 'button', onclick: async () => { if (await U.confirmer('Valider ' + x.nom + ' comme responsable ? Le responsable actuel deviendra agent.', 'Valider')) accepter(x); } }, 'Valider')) : null)))));
+    }
     const etat = { commune: '', secteur: '', situation: '' }, corps = h('div');
     const SITUATIONS = [['Connecté', 'Vraiment connectés'], ['Pas encore connecté', 'Compte créé, jamais connecté'],
       ['En attente', 'Inscrits, en attente de validation'], ['Désactivé', 'Comptes désactivés'], ['sans', 'Centres sans compte']];
@@ -459,8 +499,9 @@ const Admin = (function () {
       h('div.barre', { style: 'margin-bottom:10px' },
         choix('Commune', 'commune', [['', 'Toutes les communes']].concat(Array.from(new Set(centres.map(c => c.commune))).sort().map(c => [c, c]))),
         choix('Secteur', 'secteur', [['', 'Public et privé']].concat(SECTEURS)),
-        choix('Situation', 'situation', [['', 'Toutes les situations']].concat(SITUATIONS))), corps);
+        choix('Situation', 'situation', [['', 'Toutes les situations']].concat(SITUATIONS))), blocAttente, corps);
     dessiner();
+    chargerAttente();
   }
 
   async function equipe(zone) {
@@ -611,5 +652,5 @@ const Admin = (function () {
     charger();
   }
 
-  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, equipeZone, agents, synthese, selecteurSemaine, filtres };
+  return { suivi, formationsSanitaires, zonesSanitaires, comptes, equipe, equipeZone, validerTout, agents, synthese, selecteurSemaine, filtres };
 })();

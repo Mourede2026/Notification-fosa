@@ -46,7 +46,7 @@ const U = (function () {
 
   // Les listes déjà vues s'affichent tout de suite, puis sont actualisées en arrière-plan
   const LISTES = ['equipeZone', 'labListe', 'listFiches', 'listReports', 'listUsers', 'listServices', 'listFS', 'adminOverview', 'getDecoupage', 'tableauBord', 'courbe', 'carte', 'synthese', 'getProfile', 'listAgregats', 'listInvestigations', 'listZones'];
-  const LECTURES = LISTES.concat(['rapportConsolide', 'ecranConfig', 'getCibles', 'analyse', 'mesAnalyses', 'me', 'cibles', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'spsmehListe', 'spsmehArchives', 'listAgents', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
+  const LECTURES = LISTES.concat(['rapportConsolide', 'attenteZone', 'ecranConfig', 'getCibles', 'analyse', 'mesAnalyses', 'me', 'cibles', 'getFiche', 'getProfile', 'getAgregat', 'listAgregats', 'reportPrefill', 'tableauBord', 'courbe', 'carte', 'synthese', 'ping', 'spsmehListe', 'spsmehArchives', 'listAgents', 'structures', 'listInvestigations', 'getInvestigation', 'mesLiens']);
   const PREFIXE = 'notif_cache:';
   let generation = 0, direct = false; // direct : affichage sur écran, toujours les données du serveur
   const enDirect = () => { direct = true; };
