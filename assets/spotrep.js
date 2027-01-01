@@ -230,7 +230,23 @@ function reprise(f, src) {
         const ligne = PLAN[d.type].find(x => x[0].indexOf(cle) === 0);
         const r = rubs.find(x => cle.indexOf(x.titre.split(' ')[0]) === 0);
         if (r) places.add(r.cle);
-        return [ligne ? rediger(ligne[1], v) : '', r ? libre(r) : ''].filter(x => x).join(' ') || 'Non renseigné.';
+        // rubriques à choix : toutes les cases sont imprimées, les réponses sont cochées
+        const tous = rubs.flatMap(x => x.champs), norme = x => String(x).toLowerCase().replace(/’/g, "'").trim();
+        let modele = ligne ? ligne[1] : '';
+        const cases = [];
+        if (ligne && ligne[0] !== 'Histoire de la maladie') {
+          const libs = [...new Set([...modele.matchAll(/\{\+?([^}]+)\}|\[([^=\]]+)=/g)].map(m => { const l = m[1] || m[2]; return l === 'Cat' ? 'Catégorie OMS' : l; }))].map(l => tous.find(c => c.lib === l && c.choix)).filter(c => c);
+          libs.forEach(c => {
+            const parts = String(c.lib === 'Catégorie OMS' ? v('Cat') : val(c)).split('; ').filter(x => x);
+            const ligneCases = c.choix.map(o => (parts.some(x => norme(x) === norme(o)) ? '☒ ' : '☐ ') + o);
+            const autres = parts.filter(x => !c.choix.some(o => norme(o) === norme(x)));
+            if (autres.length) ligneCases.push('☒ Autre : ' + autres.join(', '));
+            cases.push(c.lib + ' :  ' + ligneCases.join('    '));
+            const nom = c.lib === 'Catégorie OMS' ? 'Cat' : c.lib;
+            modele = modele.split('~').filter(ph => ![nom + '}', '[' + nom + '='].some(k => ph.indexOf('{' + k) !== -1 || ph.indexOf('{+' + k) !== -1 || ph.indexOf(k) === 0)).join('~');
+          });
+        }
+        return [modele ? rediger(modele, v).trim() : '', cases.join('\n'), r ? libre(r) : ''].filter(x => x).join('\n') || 'Non renseigné.';
       };
       const net = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
       const corps = window.SPOT_CANEVAS[d.type].replace(/§([^§]+)§/g, (m, cle) => '<p style="white-space:pre-line">' + net(recit(cle)) + '</p>').replace(/N°\s*XX/, 'N° ' + net(d.numero || '……')).replace(/XXX/, M[d.type][0]);
@@ -238,7 +254,7 @@ function reprise(f, src) {
       const reste = rubs.filter(r => !places.has(r.cle) && libre(r)).map(r => h('p', r.titre + ' : ' + libre(r)));
       const sig = (t, nom, m) => h('div', h('b', t), h('p', nom || ''), [m && m.s, d.type === 'rage' ? null : m && m.c].filter(x => /^data:image\//.test(x || '')).map(x => h('img', { src: x, alt: t, style: 'max-height:70px;max-width:140px' })));
       const doc = h('div#sr-doc.sr-officiel', { class: 'sr-' + d.type },
-        h('div.sr-barre', h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
+        h('div.sr-barre', h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), d.type === 'rage' ? h('button.btn', { type: 'button', onclick: () => window.SpotWord(v, d).catch(e => U.toast(e.message, true)) }, 'Canevas officiel rempli (Word)') : null, h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
         feuille, reste);
       // les signatures prennent la place prévue par le canevas
       const signatures = h('div.sr-signe', sig('Rédacteur', d.auteur, d.marques.auteur), sig('Lu et approuvé', d.valide && d.valide.par, d.marques.valide));
@@ -286,7 +302,7 @@ function reprise(f, src) {
         const n = h('input', { type: 'number', min: 1, style: 'width:90px' }); n.value = d.numero || '';
         return h('div.carte', h('label', h('b', 'Numéro du cas dans la zone '), n), h('button.btn.petit', { type: 'button', onclick: () => envoyer({ numero: n.value }) }, 'Changer le numéro'));
       })() : h('p', 'Cas n° ' + d.numero + ' dans la zone'),
-      h('div', rubs.map(carte)),
+      h('div', rubs.map(carte)), d.type === 'rage' ? h('a.btn.sec', { href: '#/antirabique' }, 'Suivi antirabique') : null,
       h('div', d.com.map(c => h('div.carte', h('b', c.par + ' · ' + c.le), h('p', c.texte)))), note,
       h('div.pied-form', d.roles.length ? bouton('Enregistrer', {}) : null, d.peutViser ? bouton('Viser', { viser: true }) : null, d.peutValider ? bouton('Valider', { valider: true }) : null,
         h('button.btn.sec', { type: 'button', onclick: apercu }, 'Voir le document / PDF'),

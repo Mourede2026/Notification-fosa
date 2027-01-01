@@ -87,7 +87,7 @@ const ACTIONS_CONNECTE = {
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFSPour_(a.raw, a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, savePhoto: savePhoto_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, suiviListe: suiviListe_, suiviSave: suiviSave_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
   listAgents: listAgents_, setAgentActif: setAgentActif_, declarerDeces: declarerDeces_, annulerDeces: annulerDeces_, cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -185,6 +185,7 @@ function route_(action, payload, token) {
     if (estZone_(actor)) actor.terr = perimetre_(user);
     return setEpid_(actor, payload || {});
   }
+  if (action === 'suiviListe' || action === 'suiviSave') return ACTIONS_CONNECTE[action](actor, payload);
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
     const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'savePhoto', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
     if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
@@ -3708,4 +3709,37 @@ function diagnosticDoublons() {
     DateNotification: b.DateNotification instanceof Date ? Utilities.formatDate(b.DateNotification, FUSEAU, 'yyyy-MM-dd') : String(b.DateNotification).slice(0, 10),
     nomMere: (jsonSur_(b.Donnees, {}) || {}).nomMere }, [b.ID]);
   Logger.log(trouves.some(d => d.id === l[0].ID) ? 'Résultat : DOUBLON reconnu.' : 'Résultat : NON reconnu comme doublon.');
+}
+
+// ===== SUIVI ANTIRABIQUE : tous les agents du centre ; les doses alimentent aussi le SpotRep =====
+function fichesMorsure_(a) {
+  return lire_(SH.FICHES).filter(function (f) { const terr = perimetre_(a.raw); return f.Type === 'rage' && (terr ? terr.indexOf(f.FSId) !== -1 : f.FSId === a.raw.FSId); });
+}
+function feuilleSpot_() {
+  const ss = classeur_(), sh = ss.getSheetByName('SpotReps') || ss.insertSheet('SpotReps');
+  if (!sh.getLastRow()) sh.appendRow(['ID', 'Etat']);
+  return sh;
+}
+function suiviListe_(a) {
+  const etats = {};
+  feuilleSpot_().getDataRange().getValues().slice(1).forEach(function (l) { etats[l[0]] = JSON.parse(l[1]); });
+  return { ok: true, zone: !!perimetre_(a.raw), cas: fichesMorsure_(a).map(function (f) {
+    let d = {}; try { d = JSON.parse(f.Donnees); } catch (e) {}
+    const v = (etats[f.ID] || {}).v || {};
+    return { id: f.ID, fs: (fsParId_(f.FSId) || {}).Nom || '', patient: [d.nom, d.prenom || d.prenoms].filter(String).join(' ').trim(), le: String(f.DateNotification).slice(0, 15),
+      doses: [0, 1, 2, 3, 4].map(function (n) { return v['NCZ_dose' + n] || ''; }) };
+  }).reverse() };
+}
+function suiviSave_(a, p) {
+  const n = Number(p.n);
+  if (perimetre_(a.raw)) fail_('Les doses sont saisies par le centre de santé.');
+  if ([0, 1, 2, 3, 4].indexOf(n) === -1) fail_('Dose inconnue.');
+  if (!fichesMorsure_(a).some(function (f) { return f.ID === p.id; })) fail_('Ce cas n’appartient pas à votre centre.');
+  return avecVerrou_(function () {
+    const sh = feuilleSpot_(), lignes = sh.getDataRange().getValues(), i = lignes.findIndex(function (l) { return l[0] === p.id; });
+    const e = i < 0 ? { v: {}, visa: '', valide: null } : JSON.parse(lignes[i][1]);
+    e.v['NCZ_dose' + n] = JSON.stringify([].concat(p.dose).slice(0, 5).map(function (x) { return String(x).slice(0, 200); }));
+    if (i < 0) sh.appendRow([p.id, JSON.stringify(e)]); else sh.getRange(i + 1, 2).setValue(JSON.stringify(e));
+    return { ok: true };
+  });
 }

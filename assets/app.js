@@ -24,9 +24,9 @@
   let session = U.Session.get();
 
   // Panneau latéral : [adresse, libellé] ; une simple chaîne = titre de groupe
-  const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
-  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/synthese', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
-  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Rapport hebdomadaire'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
+  const NAV_AGENT = [['#/audits', 'Audits de décès'], ['#/accueil', 'Accueil'], ['#/antirabique', 'Suivi antirabique'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/rapport', 'Rapport hebdomadaire'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_FOCAL = ['Saisie', ['#/accueil', 'Accueil'], ['#/antirabique', 'Suivi antirabique'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Notifications'], ['#/audits', 'Audits de décès'], ['#/synthese', 'Rapport hebdomadaire'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/export', 'Exporter la base'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran'], 'Gestion', ['#/equipe', 'Mon équipe'], ['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
+  const NAV_ACTEUR = ['Saisie', ['#/accueil', 'Accueil'], ['#/antirabique', 'Suivi antirabique'], ['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications'], ['#/synthese', 'Rapport hebdomadaire'], ['#/audits', 'Audits de décès'], 'Suivi', ['#/bord', 'Tableau de bord'], ['#/archives', 'Archives'], ['#/courbes', 'Courbes'], ['#/carte', 'Carte'], 'Mon profil', ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte'], ['#/boucle', 'Affichage en boucle'], ['#/lien', 'Lien pour écran']];
   const NAV_COLLECTE = [['#/notifier', 'Notifier un cas'], ['#/fiches', 'Mes notifications']];
   const NAV_LABO = [['#/labo', 'Laboratoire'], ['#/guide', 'Guide utilisateur'], ['#/compte', 'Mon compte']];
   const labo = () => !!session && session.user.Role === 'ACTEUR' && /labo/i.test(session.user.ServiceNom || '');
@@ -572,7 +572,7 @@
         if (page === 'synthese') await Admin.synthese(zone);
         if (page === 'affichage') await Ecran.reglages(zone);
       }
-      else if (page === 'accueil' && !admin) { pret(); await accueil(zone); if (zs()) Cibles.bandeau(zone); }
+      else if (page === 'accueil' && !admin) { pret(); await accueil(zone); window.Antirabique.rappel(zone); if (zs()) Cibles.bandeau(zone); }
       else if (page === 'notifier' && !admin) { pret(); await choixFiche(zone); }
       else if (page === 'synthese' && !admin && !labo()) { pret(); await Admin.synthese(zone); }
       else if (page === 'bord') { pret(); await Bord.tableauBord(zone); }
@@ -587,6 +587,7 @@
       else if (page === 'agents' && (coord() || (session.user.Role === 'ACTEUR' && session.user.Portee === 'RESP'))) { pret(); await Admin.agents(zone); }
       else if (page === 'equipe' && session.user.Role === 'FOCAL') { pret(); await Admin.equipe(zone); }
       else if (page === 'agregat' && !admin) { pret(); await agregatEcran(zone, p); }
+      else if (page === 'antirabique' && !admin) { pret(); await window.Antirabique(zone); }
       else if (page === 'fiche') { pret(); await ficheEcran(zone, p[1], p[2], p[3], p[4]); }
       else if (page === 'fiches') { pret(); await listeFiches(zone); }
       else if (page === 'consolide') location.hash = '#/synthese';
