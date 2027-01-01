@@ -121,6 +121,10 @@
     const signer = img => { f.signature = img; apercu.innerHTML = ''; apercu.appendChild(h('img', { src: img, alt: 'Votre signature' })); };
     const apercuCachet = h('div.apercu-image');
     const btn = h('button.btn.bloc', { type: 'submit', disabled: true }, 'Envoyer ma demande');
+    const reponse = (v) => h('label', { style: 'margin-right:18px' }, h('input', { type: 'radio', name: 'multiples', onchange: () => { f.multiples = v; } }), ' ' + v);
+    const blocMultiples = h('div.champ', { style: 'margin-bottom:10px', hidden: true }, h('label', 'Travaillez-vous souvent dans d’autres services de l’hôpital ? *'), h('div', reponse('Oui'), reponse('Non')));
+    let hopital = false;
+    const voirMultiples = () => { blocMultiples.hidden = !(hopital && U.estMedecin(f.qualification)); blocMultiples.querySelectorAll('input').forEach(i => { i.required = !blocMultiples.hidden; }); };
     racine.innerHTML = '';
     racine.appendChild(h('div.connexion', h('form.connexion-carte', { onsubmit: async e => {
       e.preventDefault(); msg.hidden = true; btn.disabled = true;
@@ -137,7 +141,8 @@
       h('div.champ', { style: 'margin-bottom:10px' }, h('label', 'Ma fonction dans ce service *'),
         fonction('RESP', 'Surveillant de pavillon / chef de service', 'Remplit le rapport hebdomadaire du service et notifie les cas.'),
         fonction('AGENT', 'Agent', 'Collecte seulement les fiches de notification.')),
-      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Profession ou qualification *', U.champProfession('', v => { f.qualification = v; }, true)),
+      champ('Nom *', saisie('nom', 'text', true)), champ('Prénom(s) *', saisie('prenom', 'text', true)), champ('Profession ou qualification *', U.champProfession('', v => { f.qualification = v; voirMultiples(); }, true)),
+      blocMultiples,
       champ('Spécialité', U.champSpecialite('', v => { f.specialite = v; })),
       champ('Téléphone * (10 chiffres, commençant par 01)', saisie('telephone', 'tel', true)), champ('Adresse e-mail * (le mot de passe y sera envoyé après validation)', saisie('email', 'email', true)),
       btn,
@@ -147,6 +152,7 @@
       if (!invitation) throw new Error('L’inscription se fait avec le lien de votre service, envoyé par votre point focal.');
       const st = (await U.appel('structures', { invitation })).structures[0];
       f.fsId = st.id; f.serviceId = st.services[0].id;
+      hopital = !!st.hopital; voirMultiples();
       const niveau = /^[ZDFC]-/.test(invitation);
       if (niveau) { [...racine.querySelectorAll('label')].filter(l => /^Ma fonction/.test(l.textContent)).forEach(l => l.parentNode.remove()); f.fonction = 'AGENT'; }
       if (/labo/i.test(st.services[0].nom)) { const bloc = [...racine.querySelectorAll('label')].find(l => l.textContent.indexOf('Ma fonction') === 0); if (bloc) bloc.parentNode.remove(); f.fonction = 'AGENT'; }
@@ -205,7 +211,7 @@
         if (err.reseau) {   // pas de réseau : vérification sur l'appareil
           const s = await U.HorsLigne.verifier(tel.value, mdp.value).catch(() => null);
           const sv = invitation.indexOf('S-') === 0 ? invitation.slice(2) : '', d = s && sv && (s.user.Divisions || []).find(x => x.ID === sv);
-          if (d) Object.assign(s.user, { ServiceId: d.ID, Portee: d.ID === s.user.ChefDe ? 'RESP' : '', ServiceNom: (s.user.ServiceNom || '').split(' › ')[0] + ' › ' + d.Nom });
+          if (d) Object.assign(s.user, { ServiceId: d.ID, Portee: d.ID === s.user.ChefDe ? 'RESP' : '', ServiceNom: nomService(s.user, d) });
           if (s && !(sv && s.user.ServiceId !== sv)) { U.Session.set(s.token, s.user, s.fs); return entrer(); }
           err = new Error(s === false ? 'Mot de passe incorrect.' : 'Pas de connexion. La première connexion de ce compte sur cet appareil demande Internet.');
         }
@@ -319,21 +325,66 @@
         h('option', { value: '' }, liste.length ? '— Choisir l’hôpital —' : 'Aucun hôpital enregistré'), liste.map(f => h('option', { value: f.ID }, f.Nom + ' (' + f.Commune + ')')))), corps);
   }
 
-  // Bandeau de l'agent d'un service à divisions : division en cours et passage dans une autre
+  // Service ou division en cours, et passage dans un autre (divisions du service ; tout l'hôpital pour un médecin)
+  const nomService = (u, d) => d.Groupe ? d.Groupe + ' › ' + d.Nom : u.Mobile ? d.Nom : (u.ServiceNom || '').split(' › ')[0] + ' › ' + d.Nom;
+  const cleChoix = () => 'notif_choix:' + session.user.ID;
+  const choixRecent = () => { try { return Date.now() - Number(localStorage.getItem(cleChoix())) < 5 * 60000; } catch (e) { return false; } };
+  const noterChoix = () => { try { localStorage.setItem(cleChoix(), String(Date.now())); } catch (e) { /* stockage indisponible */ } };
+  async function passer(d) {
+    const nom = nomService(session.user, d);
+    Object.assign(session.user, { ServiceId: d.ID, ServiceNom: nom, Portee: d.ID === session.user.ChefDe ? 'RESP' : '' });
+    U.Session.set(session.token, session.user, session.fs);
+    noterChoix();
+    try { const m = await U.appel('me', {}); m.user.ServiceNom = nom; U.Session.set(session.token, m.user, m.fs); } catch (x) { /* hors connexion : le rôle ci-dessus suffit */ }
+  }
+  // Écran entier : renvoie une promesse tenue quand l'écran est fermé
+  function pleinEcran(construire) {
+    const h = U.h;
+    return new Promise(resolve => {
+      const corps = h('div.carte', { style: 'max-width:480px;width:100%;margin:auto;text-align:center' });
+      const voile = h('div', { id: 'choix-service', role: 'alertdialog', 'aria-modal': 'true', style: 'position:fixed;inset:0;z-index:99998;background:var(--fond,#fff);display:flex;padding:16px;overflow:auto' }, corps);
+      const finir = v => { window.removeEventListener('hashchange', quitter); voile.remove(); racine.inert = false; resolve(v); };
+      const quitter = () => finir(false);
+      window.addEventListener('hashchange', quitter);
+      racine.inert = true; document.body.appendChild(voile);
+      construire(corps, finir);
+    });
+  }
+  // Liste des services ; un service à plusieurs divisions demande ensuite la division
+  function listeServices(corps, finir) {
+    const h = U.h, u = session.user, groupes = new Map();
+    (u.Divisions || []).forEach(d => { const g = d.Groupe || d.Nom; if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(d); });
+    const bouton = (texte, clic) => h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: clic }, texte);
+    const choisir = async d => { corps.querySelectorAll('button').forEach(b => { b.disabled = true; }); await passer(d); finir(true); };
+    corps.replaceChildren(h('h2', 'Dans quel service travaillez-vous ?'),
+      ...[...groupes].map(([g, l]) => bouton(g, () => {
+        if (l.length === 1) return choisir(l[0]);
+        corps.replaceChildren(h('h2', g + ' : quelle division ?'), ...l.map(d => bouton(d.Nom, () => choisir(d))), bouton('Retour', () => listeServices(corps, finir)));
+      })), bouton('Annuler', () => finir(false)));
+  }
+  // Avant d'ouvrir une fiche : le médecin confirme le service où il notifie
+  let confirmation = null;
+  function confirmerService() {
+    const u = session.user;
+    if (!u.Mobile || (u.Divisions || []).length < 2 || choixRecent()) return Promise.resolve(true);
+    if (confirmation) return confirmation;
+    confirmation = pleinEcran((corps, finir) => {
+      const h = U.h, ici = u.Divisions.find(d => d.ID === u.ServiceId);
+      corps.replaceChildren(h('p', 'Vous notifiez pour'), h('h1', ici && ici.Groupe ? 'la division ' + ici.Nom : 'le service ' + (ici ? ici.Nom : u.ServiceNom || '')),
+        ici && ici.Groupe ? h('p', 'Service ' + ici.Groupe) : '',
+        h('button.btn.bloc', { type: 'button', style: 'margin-top:16px', onclick: () => { noterChoix(); finir(true); } }, 'Oui, j’y suis'),
+        h('button.btn.sec.bloc', { type: 'button', style: 'margin-top:8px', onclick: () => listeServices(corps, ok => finir(ok ? 'change' : false)) }, 'Non, je suis ailleurs'));
+    }).then(v => { confirmation = null; return v; });
+    return confirmation;
+  }
+
   function choixDivision() {
     const l = session.user.Divisions || [];
     if (l.length < 2) return null;
-    return h('div.alerte', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, h('b', 'Vous travaillez dans la division :'),
-      h('select', { 'aria-label': 'Changer de division', onchange: async e => {
-        const d = l.find(x => x.ID === e.target.value);
-        if (!await U.confirmer('Passer dans la division « ' + d.Nom + ' » ? Les prochaines notifications y seront classées.' + (session.user.ChefDe && d.ID !== session.user.ChefDe ? ' Vous y serez agent : notification seulement.' : ''), 'Changer de division')) { e.target.value = session.user.ServiceId; return; }
-        const service = (session.user.ServiceNom || '').split(' › ')[0];
-        const chez = session.user.ChefDe;
-        Object.assign(session.user, { ServiceId: d.ID, ServiceNom: service + ' › ' + d.Nom, Portee: d.ID === chez ? 'RESP' : '' });
-        U.Session.set(session.token, session.user, session.fs);
-        try { const m = await U.appel('me', {}); m.user.ServiceNom = service + ' › ' + d.Nom; U.Session.set(session.token, m.user, m.fs); } catch (x) { /* hors connexion : le rôle ci-dessus suffit */ }
-        location.hash = '#/accueil'; location.reload();
-      } }, l.map(d => h('option', { value: d.ID, selected: d.ID === session.user.ServiceId }, d.Nom))));
+    const h = U.h, ici = l.find(x => x.ID === session.user.ServiceId);
+    return h('div.alerte', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' },
+      h('b', 'Vous travaillez dans : ' + (ici ? (ici.Groupe ? ici.Groupe + ' › ' : '') + ici.Nom : session.user.ServiceNom || '')),
+      h('button.btn.petit', { type: 'button', onclick: async () => { if (await pleinEcran(listeServices)) { location.hash = '#/accueil'; location.reload(); } } }, 'Changer'));
   }
 
   // ---------------------------------------------------------------- Demandes de compte à valider (administrateur, point focal)
@@ -700,7 +751,7 @@
       else if (r.surDeces) { envoi.decesExistant = r.doublons[0].id; delete envoi.deces; }   // décès déjà notifié : seul le cas est enregistré
       else { if (itemLocal) await Offline.supprimer(cid); return { doublon: true }; }
     }
-    await Offline.ajouter({ cid, userId: Offline.utilisateur(), div: itemLocal ? itemLocal.div : (session.user.Divisions || []).length ? session.user.ServiceId : '', type: schema.id, data: donnees, meta, saisieLe, cible, deces: envoi.deces, decesExistant: envoi.decesExistant, confirme: envoi.confirme, cree: itemLocal ? itemLocal.cree : Date.now(), erreur: '' });
+    await Offline.ajouter({ cid, userId: Offline.utilisateur(), div: itemLocal ? itemLocal.div : (session.user.Divisions || []).length ? session.user.ServiceId : '', type: schema.id, data: donnees, meta, saisieLe, cible, origine: itemLocal ? itemLocal.origine : cible || !session.fs ? undefined : { fsId: session.fs.ID, serviceId: session.user.ServiceId || '' }, deces: envoi.deces, decesExistant: envoi.decesExistant, confirme: envoi.confirme, cree: itemLocal ? itemLocal.cree : Date.now(), erreur: '' });
     return { attente: true };
   }
 
@@ -736,6 +787,11 @@
     const local = a === 'local', nouveau = a === 'new' || local;
     // Cas à résultats : le laboratoire voit toute la fiche ; simple envoi au national : identité seule
     if (labo()) { const f = (await U.appel('labListe', {})).fiches.find(x => x.id === a); if (!f || !f.pourLabo) return ficheLabo(zone, a); }
+    if (a === 'new' && !estAdmin()) {
+      const ok = await confirmerService();
+      if (ok === 'change') { location.reload(); return; }   // l'adresse reste la même : la fiche s'ouvre dans le nouveau service
+      if (!ok) { if (location.hash.indexOf('#/fiche/new/') === 0) location.hash = '#/accueil'; return; }
+    }
     let schema, donnees = {}, info = null, fsCtx = session.fs, itemLocal = null;
     if (local) { itemLocal = await Offline.obtenir(b); if (!itemLocal) { location.hash = '#/fiches'; return; } donnees = itemLocal.data || {}; }   // fiche gardée sur l'appareil
     if (nouveau) { if (estAdmin()) { location.hash = '#/fiches'; return; } schema = FS.SCHEMAS[local ? itemLocal.type : b]; if (!schema) { location.hash = '#/notifier'; return; } }

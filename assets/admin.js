@@ -447,6 +447,32 @@ const Admin = (function () {
   async function equipeZone(zone) {
     const { centres } = await U.appel('equipeZone', {});
     const blocAttente = h('div');
+    // Affectation d'un agent d'un centre de santé public vers un autre
+    function affecter() {
+      const publics = centres.filter(c => c.affectable), f = { id: '', fsId: '', fonction: 'AGENT', serviceId: '' };
+      const gens = publics.flatMap(c => c.comptes.filter(u => u.etat === 'Connecté' || u.etat === 'Pas encore connecté').map(u => ({ u, c })))
+        .sort((x, y) => x.u.nom.localeCompare(y.u.nom));
+      const sv = h('select', { onchange: e => { f.serviceId = e.target.value; } }), blocSv = h('div.champ', { hidden: true }, h('label', 'Service dans le nouveau centre *'), sv);
+      const voirServices = () => { const c = publics.find(x => x.id === f.fsId), l = c && f.fonction === 'AGENT' ? c.services : []; blocSv.hidden = !l.length; f.serviceId = '';
+        sv.replaceChildren(h('option', { value: '' }, '— Choisir —'), ...l.map(s => h('option', { value: s.id }, s.nom))); };
+      const liste = (lib, cle, options) => h('div.champ', h('label', lib), h('select', { onchange: e => { f[cle] = e.target.value; voirServices(); } }, options.map(o => h('option', { value: o[0] }, o[1]))));
+      U.modale('Affecter un agent', h('div',
+        liste('Personne *', 'id', [['', '— Choisir —']].concat(gens.map(g => [g.u.id, g.u.nom + ' (' + g.u.role + ', ' + g.c.nom + ')']))),
+        liste('Nouveau centre *', 'fsId', [['', '— Choisir —']].concat(publics.map(c => [c.id, c.nom + ' (' + c.commune + ')']))),
+        liste('Fonction *', 'fonction', [['AGENT', 'Agent'], ['CHEF', 'Chef poste']]), blocSv,
+        h('p.muet.petit', 'Les données déjà saisies restent à l’ancien centre, ainsi que son cachet.')),
+      fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
+        if (!f.id || !f.fsId) { U.toast('Choisissez la personne et le nouveau centre.', true); return; }
+        try {
+          let r = await U.appel('affecter', f);
+          if (r.posteOccupe) {
+            if (!await U.confirmer(r.posteOccupe + ' est déjà chef poste de ce centre. En confirmant, cette personne devient agent du centre.', 'Confirmer')) return;
+            r = await U.appel('affecter', Object.assign({ remplacer: true }, f));
+          }
+          fermer(); U.toast('Affectation enregistrée.'); equipeZone(zone);
+        } catch (e) { U.toast(e.message, true); }
+      } }, 'Affecter')]);
+    }
     async function chargerAttente() {
       let p;
       try { p = (await U.appel('attenteZone', {})).personnes; }
@@ -499,7 +525,8 @@ const Admin = (function () {
       h('div.barre', { style: 'margin-bottom:10px' },
         choix('Commune', 'commune', [['', 'Toutes les communes']].concat(Array.from(new Set(centres.map(c => c.commune))).sort().map(c => [c, c]))),
         choix('Secteur', 'secteur', [['', 'Public et privé']].concat(SECTEURS)),
-        choix('Situation', 'situation', [['', 'Toutes les situations']].concat(SITUATIONS))), blocAttente, corps);
+        choix('Situation', 'situation', [['', 'Toutes les situations']].concat(SITUATIONS)),
+        h('button.btn', { type: 'button', onclick: affecter }, 'Affecter un agent')), blocAttente, corps);
     dessiner();
     chargerAttente();
   }
@@ -547,11 +574,12 @@ const Admin = (function () {
       const pw = h('input', { type: 'text', autocomplete: 'off', value: u && u.MotDePasse ? u.MotDePasse : '', placeholder: u ? 'Laisser vide pour ne pas changer' : 'Laisser vide : créé automatiquement', oninput: ev => { mdp = ev.target.value; } });
       if (u && u.MotDePasse) mdp = u.MotDePasse;
       U.modale(u ? 'Modifier le compte' : 'Nouveau compte', h('div.grille', { style: 'grid-template-columns:1fr 1fr' }, champ('Nom *', 'Nom'), champ('Prénom', 'Prenom'), champ('Téléphone (identifiant) *', 'Telephone'), champ('Qualification', 'Qualification'), champ('Adresse e-mail *', 'Email'), h('label.champ.w2', h('span', h('input', { type: 'checkbox', checked: e.Portee === 'RESP', onchange: ev => { e.Portee = ev.target.checked ? 'RESP' : ''; } }), ' Surveillant de pavillon / chef de service ou de division (remplit le rapport hebdomadaire) — décoché : agent, fiches de notification seulement')),
+        e.Role === 'ACTEUR' && U.estMedecin(e.Qualification) ? h('div.champ.w2', h('label', 'Médecin : passe-t-il d’un service à l’autre à l’hôpital ?'), h('select', { onchange: ev => { e.ServicesMultiples = ev.target.value; } }, [['', 'Oui (par défaut)'], ['Oui', 'Oui'], ['Non', 'Non']].map(o => h('option', { value: o[0], selected: o[0] === (e.ServicesMultiples || '') }, o[1])))) : null,
         focal ? null : h('div.champ.w2', h('label', 'Rôle'), role), focal ? null : h('div.champ.w2', h('label', 'Portée (point focal seulement)'), h('select', { onchange: ev => { e.Portee = ev.target.value; } }, [['', 'Sa formation sanitaire'], ['COMMUNE', 'Toute sa commune'], ['ZONE', 'RCSE (toute sa zone sanitaire)'], ['DEPARTEMENT', 'Département (lecture seule)']].map(o => h('option', { value: o[0], selected: o[0] === (e.Portee || '') }, o[1])))), blocFs, blocSv,
         h('div.champ.w2', h('label', u ? 'Nouveau mot de passe provisoire' : 'Mot de passe provisoire'), h('div', { style: 'display:flex;gap:8px' }, pw, h('button.btn.sec', { type: 'button', onclick: () => { mdp = U.mdpAlea(); pw.value = mdp; } }, 'Générer')),
           h('span.note', 'Envoyé par e-mail ; la personne devra le changer à la première connexion.'))),
       fermer => [h('button.btn.sec', { onclick: fermer }, 'Annuler'), h('button.btn', { onclick: async () => {
-        try { const r = await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, portee: e.Portee || '', responsable: e.Portee === 'RESP', fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, email: e.Email, motDePasse: mdp });
+        try { const r = await U.appel('saveUser', { id: u && u.ID, nom: e.Nom, prenom: e.Prenom, telephone: e.Telephone, role: e.Role, portee: e.Portee || '', responsable: e.Portee === 'RESP', fsId: e.FSId, serviceId: e.ServiceId, qualification: e.Qualification, multiples: e.ServicesMultiples, email: e.Email, motDePasse: mdp });
           fermer(); if (r.mdp && !r.envoye) U.modale('Compte créé', h('p', 'E-mail non envoyé. Communiquez : ' + e.Telephone + ' / ' + r.mdp), f => [h('button.btn', { onclick: f }, 'Fermer')]); else U.toast(r.envoye ? 'Compte enregistré. Le mot de passe provisoire a été envoyé par e-mail.' : 'Compte enregistré.'); comptes(zone, opt); } catch (x) { U.toast(x.message, true); }
       } }, 'Enregistrer')]);
     }

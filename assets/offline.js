@@ -81,7 +81,7 @@ const Offline = (function () {
       for (const it of await mesFiches()) {
         if (it.doublon) continue;   // en attente de la décision de la personne
         try {
-          const r = await U.envoyer('saveFiche', { _div: it.div || '', controleDoublon: true, confirme: it.confirme, deces: it.deces, decesExistant: it.decesExistant, clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe, cible: it.cible ? { fsId: it.cible.fsId, serviceId: it.cible.serviceId } : undefined });
+          const r = await U.envoyer('saveFiche', { _div: it.div || '', controleDoublon: true, confirme: it.confirme, deces: it.deces, decesExistant: it.decesExistant, clientId: it.cid, type: it.type, data: it.data, meta: it.meta, saisieLe: it.saisieLe, origine: it.origine, cible: it.cible ? { fsId: it.cible.fsId, serviceId: it.cible.serviceId } : undefined });
           if (r.doublons) { it.doublon = true; it.erreur = 'Déjà enregistré par ' + r.doublons[0].par + ' : fiche non envoyée. Ouvrez-la puis « Enregistrer ».'; await mettre(it); erreurs++; continue; }
           await retirer(it.cid); envoyees++;
         } catch (e) {

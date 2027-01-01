@@ -524,6 +524,11 @@ const U = (function () {
 
   // Profession, qualification et titre : une seule information, avec des propositions
   const PROFESSIONS = ['Médecin', 'Pharmacien', 'Dentiste', 'Sage-femme', 'Infirmier', 'Aide-soignant', 'Technicien de laboratoire', 'Relais communautaire'];
+  // Même règle que estMedecin_ dans Code.gs
+  function estMedecin(q) {
+    const t = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return /\b(m[ea]d+[eiy]*[cs]+[iey]*n+e?s?)\b/.test(t) && !/infirmi|sage|aide|secretaire|assistant|technicien|etudiant/.test(t);
+  }
   function champProfession(valeur, surSaisie, obligatoire) {
     return h('span', { style: 'display:block' }, h('input', { type: 'text', list: 'professions', value: valeur || '', required: !!obligatoire, style: 'width:100%', oninput: e => surSaisie(e.target.value) }),
       h('datalist', { id: 'professions' }, PROFESSIONS.map(p => h('option', { value: p }))));
@@ -545,5 +550,5 @@ const U = (function () {
     return h('span.personne', photo ? h('img.personne-photo', { src: photo, alt: '' }) : h('span.personne-photo', { 'aria-hidden': 'true' }, initiales), h('span.personne-nom', nom));
   }
 
-  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, recadrer, nomPdf, semaineRapport, imprimerSous, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite };
+  return { HorsLigne, enAttente: (a, p) => File.enAttente(a, p), visa, detourer, recadrer, nomPdf, semaineRapport, imprimerSous, enDirect, Session, appel, envoyer, prechauffer, h, today, fmtDate, dateCourte, dateLongue, semaineEpi, bornes, nbSemaines, semainePrec, semaineSuiv, toast, modale, confirmer, csv, telecharger, norm, nomPropre, CLES_NOM, sommeTab, mdpAlea, pad, personne, champProfession, champSpecialite, estMedecin };
 })();
