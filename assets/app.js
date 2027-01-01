@@ -729,7 +729,7 @@
   async function enregistrerFiche(schema, donnees, meta, info, itemLocal, cible, deces, decesExistant) {
     const envoi = { type: schema.id, data: donnees, meta, controleDoublon: true, deces: deces || undefined, decesExistant: decesExistant || undefined };
     const cid = info ? null : itemLocal ? itemLocal.cid : Offline.nouvelId(), saisieLe = itemLocal ? itemLocal.saisieLe : Offline.maintenant();
-    if (info) envoi.id = info.ID;
+    if (info) { envoi.id = info.ID; envoi.base = info.base; }
     else Object.assign(envoi, { clientId: cid, saisieLe, confirme: itemLocal ? itemLocal.confirme : undefined, cible: cible ? { fsId: cible.fsId, serviceId: cible.serviceId } : undefined });
     if (!info && !itemLocal) {
       const p = divisionPrevue(donnees, cible ? cible.serviceId : session.user.ServiceId, cible ? cible.freres : session.user.Tranches);
@@ -745,6 +745,7 @@
         catch (e) { if (!e.reseau && !e.session) throw e; }
       }
       if (!r) break;
+      if (r.conflit) { await U.confirmer(r.conflit.par + ' a déjà modifié ce cas le ' + r.conflit.le + '. Votre saisie n’a rien remplacé : rouvrez la fiche pour voir sa version.'); return { annule: true }; }
       if (!r.doublons) { if (itemLocal) await Offline.supprimer(cid); return r; }
       const est = await Controle.doublon(r.doublons, r.surDeces, r.peutEcarter);
       if (est === null) return { annule: true };
@@ -807,7 +808,7 @@
     }
     if (cible) fsCtx = cible.fs;
     if (nouveau) { /* fiche vide */ }
-    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; donnees = r.data; schema = FS.SCHEMAS[info.Type];
+    else { const r = await U.appel('getFiche', { id: a }); info = r.fiche; info.base = (r.data.modif || {}).n || 0; donnees = r.data; schema = FS.SCHEMAS[info.Type];
       const lcr = (donnees.labo || {}).lcr || {}; if (lcr.aspect) { donnees.aspectLcr = lcr.aspect; donnees.aspectLcrAutre = lcr.aspectAutre || ''; } fsCtx = { Cachet: session.fs && session.fs.ID === info.FSId ? session.fs.Cachet : '', Type: info.FSType || (session.fs && session.fs.ID === info.FSId ? session.fs.Type : ''), Secteur: info.FSSecteur || (session.fs && session.fs.ID === info.FSId ? session.fs.Secteur : ''), ZoneSigle: session.fs && session.fs.ID === info.FSId ? session.fs.ZoneSigle : '', Nom: info.FSNom, Commune: info.Commune, ZoneSanitaire: info.ZoneSanitaire, Departement: info.Departement }; }
     const ctx = { user: session.user, fs: fsCtx, pfaCases: [] };
     if (schema.id === 'pfa_contact') { try { ctx.pfaCases = (await U.appel('listFiches', { type: 'pfa', fsId: info ? info.FSId : cible ? cible.fsId : undefined })).fiches.filter(f => f.Statut !== 'Exclu'); } catch (e) { ctx.pfaCases = []; } }   // hors connexion : liste des cas PFA indisponible

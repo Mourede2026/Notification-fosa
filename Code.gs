@@ -1853,7 +1853,7 @@ const MSG_CLOS = 'Le délai de correction de votre compte est dépassé.';
 // ============================================================
 // DOUBLONS : même maladie (ou décès), même sexe, âge proche, noms qui se ressemblent
 // ============================================================
-const DOUBLON_JOURS = 90;   // écart maximal entre les deux dates de notification
+const DOUBLON_JOURS = 7;   // écart maximal entre les deux dates de notification
 const TYPES_NOTIF_DECES = ['autres_deces', 'deces_maternel', 'deces_neonatal'];
 const motsNom_ = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z]+/).filter(m => m && m !== 'BEBE' && m !== 'M');
 function distance_(a, b) {
@@ -1988,6 +1988,9 @@ function preparerFiche_(a, p, lien) {
       existante = lire_(SH.FICHES).find(f => f.ID === p.id);
       if (!existante) fail_('Fiche introuvable.');
       if (!peutVoirFiche_(a, existante)) fail_('Cette fiche appartient à une autre formation sanitaire.');
+      // Modification concurrente : la saisie faite sur une ancienne version ne remplace rien
+      const m = (jsonSur_(existante.Donnees, {}) || {}).modif;
+      if (m && m.n !== Number(p.base || 0)) return { ok: true, conflit: m };
     }
     if (existante && coordSansCorrection_(a) && !estAuteur_(a, existante)) fail_('Vous ne pouvez corriger que les cas que vous avez notifiés.');
     if (existante && estAgent_(a) && !estAuteur_(a, existante)) fail_('Vous pouvez consulter cette fiche, mais seul l\u2019agent qui l\u2019a notifiée peut la modifier.');
@@ -2036,6 +2039,8 @@ function preparerFiche_(a, p, lien) {
     else if (pourQui && !pourQui.ancien && !chefAvecDivisions_(a.raw)) d2.pourCompte = { par: (a.user.Prenom + ' ' + a.user.Nom).trim(), niveau: niveauSup_(a) ? libelleNiveau_(a.raw) : respCentre_(a) ? 'Responsable du centre de santé' : 'Point focal' };
     // Liens entre le cas et sa notification de décès, et trace du « ce n'est pas un doublon » : posés ici puis conservés
     delete d2.ficheDecesId; delete d2.ficheOrigineId; delete d2.doublonEcarte;
+delete d2.modif;
+if (existante) d2.modif = { n: ((av.modif || {}).n || 0) + 1, par: (a.user.Prenom + ' ' + a.user.Nom).trim(), le: maintenant_() };
     const decesDeja = /^F-[0-9A-F]{8}$/.test(String(p.decesExistant || '')) ? p.decesExistant : '';
     const liens = { ficheDecesId: av.ficheDecesId || lien.ficheDecesId || decesDeja, ficheOrigineId: av.ficheOrigineId || lien.ficheOrigineId,
       doublonEcarte: av.doublonEcarte || (p.confirme === true ? 'Confirmé non-doublon par ' + (a.user.Prenom + ' ' + a.user.Nom).trim() + ' le ' + maintenant_() : '') };
@@ -3693,7 +3698,7 @@ function spot_(a, action, p) {
     const marque = id => { const u = comptes.find(x => x.ID === id); return u ? { s: u.Signature || '', c: estAgentSimple_(u) ? '' : u.Cachet || (fsParId_(u.FSId) || {}).Cachet || '' } : {}; };
     const marques = { auteur: marque(f.CreeParId), visa: e.visa || dep ? marque(dep ? e.valide.visaId : e.visaId) : {}, valide: e.valide && !e.modifie || dep ? marque(e.valide.id) : {} };
     return { ok: true, numero: e.num, marques: marques, type: f.Type, patient: f.Patient, semaine: f.Semaine, fs: centre.Nom || '', notif: f.DateNotification,
-      auteur: f.CreePar, epid: f.NumEpid || '', fiche: jsonSur_(f.Donnees, {}) || {}, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
+      auteur: f.CreePar, epid: f.NumEpid ? formatEpid_(f.NumEpid, codeEpid_(f)) : '', fiche: jsonSur_(f.Donnees, {}) || {}, v: dep ? e.valide.v : e.v, visa: dep ? e.valide.visa : e.visa, valide: e.valide, roles: roles,
       peutViser: visa, peutValider: portee === 'ZONE', com: dep ? [] : e.com || [] };
   });
 }
@@ -3738,6 +3743,8 @@ function suiviSave_(a, p) {
   return avecVerrou_(function () {
     const sh = feuilleSpot_(), lignes = sh.getDataRange().getValues(), i = lignes.findIndex(function (l) { return l[0] === p.id; });
     const e = i < 0 ? { v: {}, visa: '', valide: null } : JSON.parse(lignes[i][1]);
+    if (String(e.v['NCZ_dose' + n] || '') !== String(p.avant || '')) fail_((e.v['NCZ_par' + n] || 'Un collègue') + ' a déjà modifié cette dose. Votre saisie n’a rien remplacé : rechargez la page.');
+    e.v['NCZ_par' + n] = (a.user.Prenom + ' ' + a.user.Nom).trim();
     e.v['NCZ_dose' + n] = JSON.stringify([].concat(p.dose).slice(0, 5).map(function (x) { return String(x).slice(0, 200); }));
     if (i < 0) sh.appendRow([p.id, JSON.stringify(e)]); else sh.getRange(i + 1, 2).setValue(JSON.stringify(e));
     return { ok: true };

@@ -27,7 +27,7 @@ window.Antirabique = async function (zone) {
         const champs = CHAMPS.map((t, k) => { const i = h('input', { type: k ? 'text' : 'date', style: 'width:100%' }); i.value = x[k] || ''; return i; });
         return h('fieldset', h('legend', titre), champs.map((i, k) => h('label', CHAMPS[k], i)),
           h('button.btn.petit', { type: 'button', onclick: async () => {
-            try { await U.appel('suiviSave', { id: c.id, n, dose: champs.map(i => i.value) }); U.toast(nom + ' enregistrée.'); zone.innerHTML = ''; await window.Antirabique(zone); } catch (e) { U.toast(e.message, true); }
+            try { await U.appel('suiviSave', { id: c.id, n, avant: c.doses[n], dose: champs.map(i => i.value) }); U.toast(nom + ' enregistrée.'); zone.innerHTML = ''; await window.Antirabique(zone); } catch (e) { U.toast(e.message, true); }
           } }, 'Enregistrer ' + nom));
       }))) : [h('div.carte.vide', 'Aucune morsure notifiée.')]));
 };

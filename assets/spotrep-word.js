@@ -33,6 +33,7 @@ const dansCase = t => { for (let n = t; n; n = n.parentNode) if (n.nodeName === 
 // remplace le premier blanc (date, heure ou pointillés) qui suit le repère
 function blanc(cell, repere, val) {
   if (!val) return;
+  val = '\uE000' + val + '\uE001';
   for (const p of els(cell, 'w:p')) {
     const ts = els(p, 'w:t').filter(t => !dansCase(t)), tout = ts.map(t => t.textContent).join('');
     const i = norme(tout).length ? tout.replace(/’/g, "'").indexOf(repere) : -1; if (i < 0) continue;
@@ -55,6 +56,7 @@ function cocher(cell, question, reponses) {
   clore();
 }
 function ecrireTexte(p, re, val) {
+  val = '\uE000' + val + '\uE001';
   const ts = els(p, 'w:t').filter(t => !dansCase(t)), m = re.exec(ts.map(t => t.textContent).join('')); if (!m) return false;
   const a = m.index, z = a + m[0].length; let o = 0;
   ts.forEach(t => { const s = t.textContent, f = o + s.length; if (f > a && o < z) { t.textContent = s.slice(0, Math.max(0, a - o)) + (o <= a ? val : '') + s.slice(Math.min(s.length, z - o)); t.setAttribute('xml:space', 'preserve'); } o = f; });
@@ -81,14 +83,14 @@ function completer(cell) {
 function remplir(xml, v, d) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const j = l => v(l).replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, '$3/$2/$1');
-  const x = l => j(l) || '…………';
+  const x = l => '\uE000' + (j(l) || 'Inconnu') + '\uE001';
   const recit = `Il s'agit de ${x('Nom du cas')}, ${x('Âge')}, sexe ${{ M: 'masculin', F: 'féminin' }[j('Sexe')] || '…………'}, ${x('Profession')}, résidant à ${x('Commune')}, ${x('Arrondissement')}, ${x('Village / quartier')}. Exposé(e) le ${x('Date de l’exposition')} par ${x('Nature').toLowerCase()} d'un ${x('Animal').toLowerCase()} (${x('Statut').toLowerCase()}) au niveau de : ${x('Siège').toLowerCase()}. Soins reçus après l'exposition : ${x('Soins')}. Le début des signes remonterait au ${x('Date de début des signes')}, marqué par ${x('Signes').toLowerCase()}. Itinéraire thérapeutique : ${x('Itinéraire thérapeutique')}. Évolution : ${x('Évolution')}.`;
   els(doc, 'w:tr').forEach(tr => {
     const cs = els(tr, 'w:tc'); if (cs.length < 2) return;
     const r = norme(cs[0].textContent), c = cs[1], est = s => r.startsWith(norme(s));
     const B = (k, val) => blanc(c, k, val), C = (q, l) => cocher(c, q, j(l));
     if (est('Dates')) { B('Rédaction', v('Redaction')); B('Notification', j('Date de notification')); B('Notification', v('HeureN').replace(' à ', '')); B('admission', j('Consult')); B('admission', v('HeureC').replace(' à ', '')); }
-    else if (est('Nom du cas')) { B('Nom', j('Nom du cas')); C('Sexe', 'Sexe'); B('Âge', j('Âge').replace(/ an\(s\)/, '')); }
+    else if (est('Nom du cas')) { B('Nom', j('Nom du cas')); C('Sexe', 'Sexe'); B('Âge', j('Âge').replace(/\s*an(\(s\)|s)?$/, '')); }
     else if (est('FS notifiante')) { B('FS', v('FS')); if (d.epid) els(c, 'w:p').forEach(p => ecrireTexte(p, /BEN\s*\/[\s\/…]*…/, d.epid)); }
     else if (est('Notificateur')) { B('Nom', v('Notificateur')); B('Qualification', v('Qualification')); B('Tél', v('TelNotif')); }
     else if (est('Histoire')) { els(c, 'w:t').forEach((t, i) => { t.textContent = i ? '' : recit; }); }
@@ -107,10 +109,10 @@ function remplir(xml, v, d) {
     else if (est('Prélèvements')) C('Type', 'Prélèvement');
     const soins = j('Soins'), a = m => soins ? (soins.includes(m) ? 'Oui' : 'Non') : '';
     if (est('Soins de la plaie')) { cocher(c, 'Lavage', a('Lavage')); B('Antiseptique', soins && (soins.includes('Antiseptique') ? 'Oui' : 'Non')); }
-    if (est('Vaccin et sérum')) { cocher(c, 'Vaccin antirabique', a('Vaccin antirabique')); cocher(c, 'Sérum', a('Sérum antirabique')); cocher(c, 'SAT', a('Sérum antitétanique')); }
+    if (est('Vaccin et sérum')) { [['Vaccin antirabique', 'Vaccin antirabique'], ['Sérum', 'Sérum antirabique'], ['SAT', 'Sérum antitétanique']].forEach(([q, l]) => { if (a(l) === 'Oui') cocher(c, q, 'Oui'); }); }
     if (est('Si prophylaxie')) { const raison = j('Raison si pas de vaccin ou de sérum'); cocher(c, '', raison === 'Indisponible' ? 'Vaccin non disponible' : raison); if (raison === 'Consultation tardive') B('Autre', raison); }
     if (est('Classification')) { const k = j('Classification'); cocher(c, '', { Suspect: 'Cas suspect', 'Confirmé': 'Cas confirmé en laboratoire', 'Écarté': 'Cas écarté' }[k] || ''); }
-    if (est('Évolution') && j('Évolution')) { if (j('Évolution') === 'Décédé') cocher(c, '', 'Décédé'); const p = els(c, 'w:t').filter(t => !dansCase(t)).pop(); if (p) { p.textContent += ' — Saisi : ' + j('Évolution'); p.setAttribute('xml:space', 'preserve'); } }
+    if (est('Évolution') && j('Évolution')) { cocher(c, '', j('Évolution')); if (!els(c, 'w14:checked').some(k => k.getAttribute('w14:val') === '1')) { const p = els(c, 'w:t').filter(t => !dansCase(t)).pop(); if (p) { p.textContent += ' — Saisi : ' + j('Évolution'); p.setAttribute('xml:space', 'preserve'); } } }
     if (est('Riposte')) { const act = j('Actions'), f = m => act.includes(m) ? 'Faite' : ''; cocher(c, 'Recherche', f('Recherche')); cocher(c, 'Sensibilisation', f('Sensibilisation')); cocher(c, 'Vaccination des chiens', f('Vaccination des chiens')); }
     if (est('Prise en charge du') && j('Prise en charge du cas')) B('Traitement', j('Prise en charge du cas'));
   });
@@ -121,6 +123,7 @@ function remplir(xml, v, d) {
     cs.slice(1).forEach(c => {
       completer(c);
       els(c, 'w:p').forEach(p => {
+        if (/BEN\s*\//.test(p.textContent) && !d.epid) return;
         while (ecrireTexte(p, /(Autre|Père \/ mère si enfant)\s*:\s*…+/, (/Père/.test(p.textContent) ? 'Père / mère si enfant' : 'Autre') + ' : Non applicable'));
         while (ecrireTexte(p, /Cliquer pour saisir|jj\/mm\/aaaa|…+h…+|…+/, na));
       });
@@ -138,6 +141,7 @@ function doses(xml, v) {
     x.forEach((val, k) => {
       if (!val) return;
       if (!k) val = val.split('-').reverse().join('/');
+      val = '\uE000' + val + '\uE001';
       const c = els(ligne, 'w:tc')[k + 1], ts = els(c, 'w:t');
       if (ts.length) { ts.forEach((t, j) => { t.textContent = j ? '' : val; }); return; }
       const r = doc.createElementNS(W, 'w:r'), t = doc.createElementNS(W, 'w:t'); t.textContent = val; r.appendChild(t); els(c, 'w:p')[0].appendChild(r);
@@ -145,10 +149,29 @@ function doses(xml, v) {
   });
   return new XMLSerializer().serializeToString(doc);
 }
+// réponses dans la police et la taille du canevas ; nom du rédacteur sous sa signature
+function encre(xml, nom) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml'), W = doc.documentElement.namespaceURI;
+  const ligne = els(doc, 'w:p').find(p => /-{10,}/.test(p.textContent));
+  if (ligne && nom) { const run = doc.createElementNS(W, 'w:r'), t = doc.createElementNS(W, 'w:t'); run.appendChild(doc.createElementNS(W, 'w:br')); t.textContent = '\uE000' + nom + '\uE001'; run.appendChild(t); ligne.appendChild(run); }
+  els(doc, 'w:r').forEach(run => {
+    const t = els(run, 'w:t')[0]; if (!t) return;
+    if (!/[\uE000\uE001]/.test(t.textContent)) return;
+    let dedans = false;
+    t.textContent.split(/([\uE000\uE001])/).forEach(m => {
+      if (m === '\uE000') { dedans = true; return; } if (m === '\uE001') { dedans = false; return; } if (!m) return;
+      const n = run.cloneNode(true), nt = els(n, 'w:t')[0]; nt.textContent = m; nt.setAttribute('xml:space', 'preserve');
+      els(n, 'w:br').forEach(b => { if (!dedans) n.removeChild(b); });
+      run.parentNode.insertBefore(n, run);
+    });
+    run.parentNode.removeChild(run);
+  });
+  return new XMLSerializer().serializeToString(doc);
+}
 window.SpotWord = async function (v, d) {
   const rep = await fetch('./assets/spotrep/' + d.type + '.docx'); if (!rep.ok) throw new Error('Canevas introuvable.');
   const f = await lire(await rep.arrayBuffer()), i = f.findIndex(x => x[0] === 'word/document.xml');
-  f[i][1] = enc.encode(doses(remplir(dec.decode(f[i][1]), v, d), Object.assign({}, d.v, v)));
+  f[i][1] = enc.encode(encre(doses(remplir(dec.decode(f[i][1]), v, d), Object.assign({}, d.v, v)), v('Notificateur')));
   const a = document.createElement('a'); a.href = URL.createObjectURL(ecrire(f)); a.download = 'SpotRep_' + d.type + '_' + (d.numero || '') + '.docx'; a.click();
 };
 })();

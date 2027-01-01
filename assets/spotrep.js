@@ -254,7 +254,7 @@ function reprise(f, src) {
       const reste = rubs.filter(r => !places.has(r.cle) && libre(r)).map(r => h('p', r.titre + ' : ' + libre(r)));
       const sig = (t, nom, m) => h('div', h('b', t), h('p', nom || ''), [m && m.s, d.type === 'rage' ? null : m && m.c].filter(x => /^data:image\//.test(x || '')).map(x => h('img', { src: x, alt: t, style: 'max-height:70px;max-width:140px' })));
       const doc = h('div#sr-doc.sr-officiel', { class: 'sr-' + d.type },
-        h('div.sr-barre', h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), d.type === 'rage' ? h('button.btn', { type: 'button', onclick: () => window.SpotWord(v, d).catch(e => U.toast(e.message, true)) }, 'Canevas officiel rempli (Word)') : null, h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
+        h('div.sr-barre', d.type === 'rage' ? null : h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), d.type === 'rage' ? h('button.btn', { type: 'button', onclick: () => window.SpotWord(v, d).catch(e => U.toast(e.message, true)) }, 'Canevas officiel rempli (Word)') : null, h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
         feuille, reste);
       // les signatures prennent la place prévue par le canevas
       const signatures = h('div.sr-signe', sig('Rédacteur', d.auteur, d.marques.auteur), sig('Lu et approuvé', d.valide && d.valide.par, d.marques.valide));
