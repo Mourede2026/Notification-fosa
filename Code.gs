@@ -87,7 +87,7 @@ const ACTIONS_CONNECTE = {
   photos: photos_, photo: photo_, addPhoto: addPhoto_, deletePhoto: deletePhoto_,
   me: a => ({ ok: true, user: a.user, fs: a.fs ? publicFSPour_(a.raw, a.fs) : null, service: a.service ? publicService_(a.service) : null }),
   premiereConnexion: premiereConnexion_, changePassword: changePassword_, getProfile: getProfile_, saveProfile: saveProfile_, savePhoto: savePhoto_, saveCachet: saveCachet_,
-  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, suiviListe: suiviListe_, suiviSave: suiviSave_, saveFiche: saveFiche_,
+  listFS: listFS_, listFiches: listFiches_, labListe: labListe_, labSave: labSave_, labEnvoi: labEnvoi_, labReceveurs: labReceveurs_, carte: carte_, setStyle: setStyle_, setSemaines: setSemaines_, getFiche: getFiche_, suiviListe: suiviListe_, suiviSave: suiviSave_, photoListe: photoListe_, photoSave: photoSave_, saveFiche: saveFiche_,
   reportPrefill: reportPrefill_, saveReport: saveReport_, listReports: listReports_, synthese: synthese_, exportRapports: exportRapports_,
   listAgents: listAgents_, setAgentActif: setAgentActif_, declarerDeces: declarerDeces_, annulerDeces: annulerDeces_, cibles: cibles_, listServices: listServices_, tableauBord: tableauBord_, courbe: courbe_, listAgregats: listAgregats_, getAgregat: getAgregat_, saveAgregat: saveAgregat_
 };
@@ -185,7 +185,7 @@ function route_(action, payload, token) {
     if (estZone_(actor)) actor.terr = perimetre_(user);
     return setEpid_(actor, payload || {});
   }
-  if (action === 'suiviListe' || action === 'suiviSave') return ACTIONS_CONNECTE[action](actor, payload);
+  if (['suiviListe', 'suiviSave', 'photoListe', 'photoSave'].indexOf(action) !== -1) return ACTIONS_CONNECTE[action](actor, payload);
   if (['DEPARTEMENT', 'ZONE', 'COMMUNE'].indexOf(portee) !== -1) {
     const lecture = ['me', 'changePassword', 'getProfile', 'saveProfile', 'savePhoto', 'getDecoupage', 'photos', 'photo', 'tableauBord', 'courbe', 'carte', 'mesLiens'];
     if (portee === 'DEPARTEMENT' && action === 'zoneReinit') return zoneReinit_(actor, payload);
@@ -3747,6 +3747,30 @@ function suiviSave_(a, p) {
     e.v['NCZ_par' + n] = (a.user.Prenom + ' ' + a.user.Nom).trim();
     e.v['NCZ_dose' + n] = JSON.stringify([].concat(p.dose).slice(0, 5).map(function (x) { return String(x).slice(0, 200); }));
     if (i < 0) sh.appendRow([p.id, JSON.stringify(e)]); else sh.getRange(i + 1, 2).setValue(JSON.stringify(e));
+    return { ok: true };
+  });
+}
+
+// ===== PHOTOS DES LÉSIONS (Mpox) : 3 au plus par cas, une ligne par photo =====
+function photos_(a, id) {
+  const f = lire_(SH.FICHES).find(function (x) { return x.ID === id; }), terr = perimetre_(a.raw);
+  if (!f || !(terr ? terr.indexOf(f.FSId) !== -1 : peutVoirFiche_(a, f))) fail_('Accès refusé à ce cas.');
+  const ss = classeur_(), sh = ss.getSheetByName('SpotPhotos') || ss.insertSheet('SpotPhotos');
+  if (!sh.getLastRow()) sh.appendRow(['ID', 'N', 'Photo', 'Par']);
+  return sh;
+}
+function photoListe_(a, p) {
+  const l = photos_(a, p.id).getDataRange().getValues(), res = ['', '', ''];
+  l.forEach(function (x) { if (x[0] === p.id) res[x[1]] = x[2]; });
+  return { ok: true, photos: res };
+}
+function photoSave_(a, p) {
+  const n = Number(p.n), img = String(p.photo || '');
+  if ([0, 1, 2].indexOf(n) === -1 || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(img) || img.length > 48000) fail_('Photo non valide ou trop lourde.');
+  return avecVerrou_(function () {
+    const sh = photos_(a, p.id), l = sh.getDataRange().getValues(), i = l.findIndex(function (x) { return x[0] === p.id && x[1] === n; });
+    const ligne = [p.id, n, img, (a.user.Prenom + ' ' + a.user.Nom).trim()];
+    if (i < 0) sh.appendRow(ligne); else fail_('Une photo existe déjà à cet emplacement.');
     return { ok: true };
   });
 }

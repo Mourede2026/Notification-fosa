@@ -30,9 +30,12 @@ N|Nationalité|nationalite|Béninoise;Autre
 #Histoire de la maladie et signes|N_histoire|Le début des signes remonte au {1}.~Le patient a consulté le {2}.~Il présente : {3}.
 N|Date de début|dateDebut,fievreDate,eruptionDate
 N|Date de consultation|dateConsultation
-N|Signes|symptomes+alertes+saignements+fievre+eruption+cephalees+lymphadenopathie+myalgie+asthenie|*Fièvre;Éruption;Céphalées;Adénopathies;Myalgies;Asthénie;Vomissements;Diarrhée;Saignements
-#Risque d’exposition ou de contamination|N_expo|Expositions rapportées : {1}.
-N|Expositions|contactCadavre,voyage|*Voyage;Contact avec un malade;Contact avec un cadavre;Contact avec des animaux;Rapports sexuels à risque;Aucune;Inconnue
+N|Signes|symptomes+alertes+saignements+fievre+eruption+cephalees+lymphadenopathie+myalgie+asthenie|*Fièvre;Éruption;Céphalées;Adénopathies;Myalgies;Asthénie;Vomissements;Diarrhée;Douleur abdominale;Maux de gorge;Conjonctivite;Difficulté respiratoire;Ictère;Saignements
+#Risque d’exposition ou de contamination|N_expo|Expositions rapportées : {1}.~Voyage : {2}.~Moyens de transport : {3}.~Contact du transporteur : {4}.
+N|Expositions|contactCadavre,voyage|*Voyage;Contact avec un malade;Soins à un malade;Contact avec un cadavre;Participation à des funérailles;Contact avec des liquides biologiques;Accident d’exposition au sang;Contact avec des rongeurs;Contact avec des singes;Consommation de viande de brousse;Contact avec d’autres animaux;Rapports sexuels à risque;Aucune;Inconnue
+N|?Voyage : lieu et dates|voyage|
+N|?Moyens de transport||*À pied;Vélo;Moto / taxi-moto;Tricycle;Voiture / taxi;Minibus / bus;Ambulance;Pirogue / bateau;Train;Avion
+N|?Contact du transporteur||
 #Actions menées|C_actions|Actions menées : {1}.
 C|Actions|priseEnCharge|*Isolement;Prise en charge;Prélèvement;Désinfection;Listage des contacts;Sensibilisation;Information de la zone
 #Gestion et nombre de contacts|C_contacts|{1} contact(s) recensé(s), dont {2} suivi(s).
@@ -63,11 +66,12 @@ N|Itinéraire thérapeutique|
 #Signes cliniques|N_signes|Signes observés : {1}.~Forme {2}.
 N|Signes|symptomes+symptomesAutres|*Fièvre;Céphalées;Douleurs dans la nuque;Nausées;Picotements au site de la morsure;Anxiété;Agitation;Comportement agressif;Hallucinations;Hydrophobie;Aérophobie;Hypersalivation;Photophobie;Paralysie;Altération de la conscience;Coma
 N|Forme||Furieuse;Paralytique;Indéterminée
-#Exposition|N_expo|Nature de l’exposition : {1}, siège : {2}.~Catégorie OMS {3}.~Circonstances : {4}.
+#Exposition|N_expo|Nature de l’exposition : {1}, siège : {2}.~Catégorie OMS {3}.~Circonstances : {4}.~Saignement : {5}.
 N|Nature||*Morsure;Griffure;Léchage sur peau lésée;Léchage d’une muqueuse;Manipulation d’un animal
 N|Siège|localisation|*Tête et cou;Tronc;Membres thoraciques;Mains / doigts;Membres pelviens
 N|Catégorie OMS||I;II;III
 N|Circonstances||Morsure provoquée;Morsure non provoquée;Inconnues
+N|La lésion a-t-elle saigné ?||Oui;Non
 #Animal en cause|N_animal|L’animal est : {1} ({2}).~Vacciné : {3}.~Dernière dose : {4}.
 N|Animal|animal+animalAutre|Chien;Chat;Singe;Chauve-souris;Autre
 N|Statut|animalType|Domestique;Errant;Sauvage
@@ -218,9 +222,21 @@ function reprise(f, src) {
         if (k === 'Lieu de l’exposition') return lire(k);
         if (k === 'D1') return jours(lire('Date de l’exposition'), lire('Date de début des signes'));
         if (k === 'D2') return jours(lire('Date de l’exposition'), lire('Date de consultation'));
-        if (k === 'Cat') { const n = lire('Nature'); return lire('Catégorie OMS') || (/Morsure|muqueuse|lésée/.test(n) ? 'III' : /Griffure/.test(n) ? 'II' : /Manipulation/.test(n) ? 'I' : ''); }
+        // catégorie OMS (I, II, III) calculée d'après l'exposition, sans choix manuel
+        if (k === 'Cat' || k === 'Catégorie OMS') {
+          const n = lire('Nature'), saigne = lire('La lésion a-t-elle saigné ?');
+          if (/muqueuse|lésée/.test(n) || /Chauve/.test(lire('Animal'))) return 'III';
+          if (/Morsure|Griffure/.test(n)) return saigne === 'Oui' ? 'III' : saigne === 'Non' ? 'II' : /Morsure/.test(n) ? 'III' : 'II';
+          return /Manipulation/.test(n) ? 'I' : lire('Catégorie OMS');
+        }
         if (k === 'Vaccines') return lire('Nombre de personnes exposées à la salive') > 0 ? lire('Nombre de contacts vaccinés') : '';
         if (k === 'Invest') return (d.auteur || '') + (q ? ' (' + q + ')' : '') + (d.valide && d.valide.par ? ', ' + d.valide.par : '');
+        // classification automatique : laboratoire positif = confirmé ; exposition + signes = suspect ; « Écarté » reste une décision de l'équipe
+        if (k === 'Classification' && d.type === 'rage') {
+          if (/^Positif/.test(lire('Résultat'))) return 'Confirmé';
+          const m = lire('Classification'); if (m === 'Écarté' || m === 'Confirmé') return m;
+          const signes = lire('Signes'); return lire('Date de début des signes') || (signes && !/^Aucun/i.test(signes)) ? 'Suspect' : '';
+        }
         const c = rubs.flatMap(r => r.champs).find(x => x.lib === k);
         return c ? val(c) : '';
       };
@@ -254,12 +270,39 @@ function reprise(f, src) {
       const reste = rubs.filter(r => !places.has(r.cle) && libre(r)).map(r => h('p', r.titre + ' : ' + libre(r)));
       const sig = (t, nom, m) => h('div', h('b', t), h('p', nom || ''), [m && m.s, d.type === 'rage' ? null : m && m.c].filter(x => /^data:image\//.test(x || '')).map(x => h('img', { src: x, alt: t, style: 'max-height:70px;max-width:140px' })));
       const doc = h('div#sr-doc.sr-officiel', { class: 'sr-' + d.type },
-        h('div.sr-barre', d.type === 'rage' ? null : h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), d.type === 'rage' ? h('button.btn', { type: 'button', onclick: () => window.SpotWord(v, d).catch(e => U.toast(e.message, true)) }, 'Canevas officiel rempli (Word)') : null, h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
+        h('div.sr-barre', ['rage', 'fhv', 'mpox'].includes(d.type) ? null : h('button.btn', { type: 'button', onclick: () => window.print() }, 'Télécharger en PDF / Imprimer'), ['rage', 'fhv', 'mpox'].includes(d.type) ? h('button.btn', { type: 'button', onclick: () => window.SpotWord(v, d).catch(e => U.toast(e.message, true)) }, 'Canevas officiel rempli (Word)') : null, h('button.btn.sec', { type: 'button', onclick: fermer }, 'Fermer')),
         feuille, reste);
       // les signatures prennent la place prévue par le canevas
       const signatures = h('div.sr-signe', sig('Rédacteur', d.auteur, d.marques.auteur), sig('Lu et approuvé', d.valide && d.valide.par, d.marques.valide));
       (feuille.querySelector && feuille.querySelector('.sr-ancre') || doc).append(signatures);
       document.body.append(doc); document.body.classList.add('sr-voir'); window.addEventListener('hashchange', fermer);
+    };
+
+    // photos des lésions, réduites pour tenir dans la feuille Google
+    const reduire = async fichier => {
+      const im = await createImageBitmap(fichier), c = document.createElement('canvas');
+      for (let cote = 700; cote > 150; cote -= 100) {
+        const k = Math.min(1, cote / Math.max(im.width, im.height)); c.width = im.width * k; c.height = im.height * k;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        const u = c.toDataURL('image/jpeg', 0.7); if (u.length <= 48000) return u;
+      }
+      throw new Error('Photo trop lourde.');
+    };
+    const photos = () => {
+      const zone = h('div'), charger = async () => {
+        try {
+          d.photos = (await U.appel('photoListe', { id })).photos; zone.innerHTML = '';
+          d.photos.forEach((src, n) => {
+            if (src) return zone.append(h('img', { src, style: 'max-width:100%;margin:4px 0' }));
+            const i = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: async () => {
+              try { await U.appel('photoSave', { id, n, photo: await reduire(i.files[0]) }); U.toast('Photo enregistrée.'); charger(); } catch (e) { U.toast(e.message, true); }
+            } });
+            zone.append(h('label', 'Photo ' + (n + 1), i));
+          });
+        } catch (e) { zone.textContent = 'Photos indisponibles (connexion requise).'; }
+      };
+      charger();
+      return h('div.carte', h('h3', 'Photos des lésions'), h('p', 'Demandez l’accord du patient. Évitez le visage ou tout signe permettant de le reconnaître, sauf nécessité clinique.'), zone);
     };
 
     const envoyer = async extra => {
@@ -302,7 +345,7 @@ function reprise(f, src) {
         const n = h('input', { type: 'number', min: 1, style: 'width:90px' }); n.value = d.numero || '';
         return h('div.carte', h('label', h('b', 'Numéro du cas dans la zone '), n), h('button.btn.petit', { type: 'button', onclick: () => envoyer({ numero: n.value }) }, 'Changer le numéro'));
       })() : h('p', 'Cas n° ' + d.numero + ' dans la zone'),
-      h('div', rubs.map(carte)), d.type === 'rage' ? h('a.btn.sec', { href: '#/antirabique' }, 'Suivi antirabique') : null,
+      h('div', rubs.map(carte)), d.type === 'mpox' ? photos() : null, d.type === 'rage' ? h('a.btn.sec', { href: '#/antirabique' }, 'Suivi antirabique') : null,
       h('div', d.com.map(c => h('div.carte', h('b', c.par + ' · ' + c.le), h('p', c.texte)))), note,
       h('div.pied-form', d.roles.length ? bouton('Enregistrer', {}) : null, d.peutViser ? bouton('Viser', { viser: true }) : null, d.peutValider ? bouton('Valider', { valider: true }) : null,
         h('button.btn.sec', { type: 'button', onclick: apercu }, 'Voir le document / PDF'),

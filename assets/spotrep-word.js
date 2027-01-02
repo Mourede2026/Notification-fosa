@@ -111,7 +111,7 @@ function remplir(xml, v, d) {
     if (est('Soins de la plaie')) { cocher(c, 'Lavage', a('Lavage')); B('Antiseptique', soins && (soins.includes('Antiseptique') ? 'Oui' : 'Non')); }
     if (est('Vaccin et sérum')) { [['Vaccin antirabique', 'Vaccin antirabique'], ['Sérum', 'Sérum antirabique'], ['SAT', 'Sérum antitétanique']].forEach(([q, l]) => { if (a(l) === 'Oui') cocher(c, q, 'Oui'); }); }
     if (est('Si prophylaxie')) { const raison = j('Raison si pas de vaccin ou de sérum'); cocher(c, '', raison === 'Indisponible' ? 'Vaccin non disponible' : raison); if (raison === 'Consultation tardive') B('Autre', raison); }
-    if (est('Classification')) { const k = j('Classification'); cocher(c, '', { Suspect: 'Cas suspect', 'Confirmé': 'Cas confirmé en laboratoire', 'Écarté': 'Cas écarté' }[k] || ''); }
+    if (est('Classification')) { const k = j('Classification'); cocher(c, '', { Suspect: 'Cas suspect', 'Confirmé': 'Cas confirmé en laboratoire', 'Écarté': 'Cas écarté' }[k] || ''); if (!k) { const t = els(c, 'w:t').pop(); if (t) t.textContent += ' — Exposition sans signe clinique : pas un cas de rage à ce stade, à suivre'; } }
     if (est('Évolution') && j('Évolution')) { cocher(c, '', j('Évolution')); if (!els(c, 'w14:checked').some(k => k.getAttribute('w14:val') === '1')) { const p = els(c, 'w:t').filter(t => !dansCase(t)).pop(); if (p) { p.textContent += ' — Saisi : ' + j('Évolution'); p.setAttribute('xml:space', 'preserve'); } } }
     if (est('Riposte')) { const act = j('Actions'), f = m => act.includes(m) ? 'Faite' : ''; cocher(c, 'Recherche', f('Recherche')); cocher(c, 'Sensibilisation', f('Sensibilisation')); cocher(c, 'Vaccination des chiens', f('Vaccination des chiens')); }
     if (est('Prise en charge du') && j('Prise en charge du cas')) B('Traitement', j('Prise en charge du cas'));
@@ -168,10 +168,76 @@ function encre(xml, nom) {
   });
   return new XMLSerializer().serializeToString(doc);
 }
+// Canevas général : FHV et Mpox
+function fhv(xml, v, d) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml'), W = doc.documentElement.namespaceURI;
+  const el = n => doc.createElementNS(W, 'w:' + n);
+  const q = (k, def) => String(v(k) || def || 'Inconnu').replace(/(\d{4})-(\d\d)-(\d\d)/g, '$3/$2/$1').trim();
+  const coche = (k, choix) => { const val = String(v(k) || ''), pris = val.split('; ').filter(x => x), autre = pris.filter(x => !choix.includes(x));
+    return choix.map(c => (pris.includes(c) ? '☒ ' : '☐ ') + c).join('   ') + '   ' + (autre.length ? '☒ Autre : ' + autre.join(', ') : '☐ Autre') + (pris.length ? '' : '   (Inconnu)'); };
+  const run = (texte, saut) => { const r = el('r'), pr = el('rPr'), f = el('rFonts'), t = el('t');
+    ['ascii', 'hAnsi', 'cs'].forEach(k => f.setAttributeNS(W, 'w:' + k, 'Arial Narrow')); pr.appendChild(f); r.appendChild(pr);
+    if (saut) r.appendChild(el('br')); t.textContent = texte; t.setAttribute('xml:space', 'preserve'); r.appendChild(t); return r; };
+  const ecrire = (c, lignes) => { if (!c) return; const ps = els(c, 'w:p'), p = ps[0];
+    ps.slice(1).forEach(x => x.parentNode.removeChild(x));
+    Array.from(p.childNodes).filter(x => x.nodeName !== 'w:pPr').forEach(x => p.removeChild(x));
+    lignes.forEach((l, n) => p.appendChild(run(l, n > 0)));
+    const jc = els(p, 'w:jc')[0]; if (jc) jc.setAttributeNS(W, 'w:val', 'left'); else { let pr = els(p, 'w:pPr')[0]; if (!pr) pr = p.insertBefore(el('pPr'), p.firstChild); const j = el('jc'); j.setAttributeNS(W, 'w:val', 'left'); pr.appendChild(j); } };
+  const conf = /^Positif/.test(v('Résultat') || '') ? 'Confirmé' : v('Classification') || 'Suspect';
+  const blocs = [
+    ['Date de rédaction', () => [q('Redaction')]], ['Date de notification', () => [q('Date de notification')]],
+    ['Heure de notification', () => [q('HeureN').replace(/^à /, '')]], ['Nom du cas', () => [q('Nom du cas') + ', ' + q('Âge') + ', sexe ' + q('Sexe')]],
+    ['Nom et téléphone', () => [q('Notificateur') + ', ' + q('Qualification') + ', tél. ' + q('TelNotif')]],
+    ['Histoire de la maladie', () => ['Le début des signes remonte au ' + q('Date de début') + '. Le patient a consulté le ' + q('Date de consultation') + '. Il présente : ' + q('Signes') + '.']],
+    ['Localisation précise', () => ['Commune : ' + q('Commune') + ', arrondissement : ' + q('Arrondissement') + ', village / quartier : ' + q('Village / quartier')]],
+    ['Profil socio', () => ['Profession : ' + q('Profession'), 'Statut matrimonial : ' + q('Statut matrimonial'), 'Niveau : ' + q('Niveau d’instruction'), 'Nationalité : ' + q('Nationalité')]],
+    ['Signes cliniques', () => [coche('Signes', ['Fièvre', 'Éruption', 'Céphalées', 'Adénopathies', 'Myalgies', 'Asthénie', 'Vomissements', 'Diarrhée', 'Douleur abdominale', 'Maux de gorge', 'Conjonctivite', 'Difficulté respiratoire', 'Ictère', 'Saignements'])]],
+    ['Risque d', () => [coche('Expositions', ['Voyage', 'Contact avec un malade', 'Soins à un malade', 'Contact avec un cadavre', 'Participation à des funérailles', 'Contact avec des liquides biologiques', 'Accident d’exposition au sang', 'Contact avec des rongeurs', 'Contact avec des singes', 'Consommation de viande de brousse', 'Contact avec d’autres animaux', 'Rapports sexuels à risque', 'Aucune', 'Inconnue']),
+      'Voyage : ' + q('Voyage : lieu et dates'), 'Transport : ' + coche('Moyens de transport', ['À pied', 'Vélo', 'Moto / taxi-moto', 'Tricycle', 'Voiture / taxi', 'Minibus / bus', 'Ambulance', 'Pirogue / bateau', 'Train', 'Avion']), 'Contact du transporteur : ' + q('Contact du transporteur')]],
+    ['Lister les actions', () => [coche('Actions', ['Isolement', 'Prise en charge', 'Prélèvement', 'Désinfection', 'Listage des contacts', 'Sensibilisation', 'Information de la zone'])]],
+    ['Prélèvement et résultats', () => ['Type : ' + q('Type de prélèvement') + ', prélevé le ' + q('Date de prélèvement'), 'Envoi : ' + q('Date d’envoi'), 'Résultat : ' + q('Résultat') + ', le ' + q('Date du résultat')]],
+    ['Gestion et nombre', () => ['Contacts recensés : ' + q('Nombre de contacts') + ', suivis : ' + q('Contacts suivis')]],
+    ['Classification du cas', () => [['Suspect', 'Probable', 'Confirmé', 'Écarté'].map(c => (c === conf ? '☒ ' : '☐ ') + c).join('   ')]]];
+  els(doc, 'w:tr').forEach(tr => {
+    const cs = els(tr, 'w:tc'); if (!cs.length) return;
+    const nom = cs[0].textContent.trim(), b = blocs.find(x => nom.startsWith(x[0]));
+    if (b && cs.length === 2) ecrire(cs[1], b[1]());
+    else if (cs.length === 6) cs.slice(1).forEach(c => ecrire(c, [(/^L\d/.test(c.textContent.trim()) ? c.textContent.trim() + ' ' : '') + (conf === 'Confirmé' ? 'Inconnu' : 'Non applicable')]));
+  });
+  els(doc, 'w:p').forEach(p => {
+    if (els(p, 'w:p').length) return;
+    const ts = els(p, 'w:t'), s = ts.map(t => t.textContent).join('');
+    if (s.startsWith('SpotRep de')) { ts[0].textContent = s.replace('XXX', d.type === 'mpox' ? 'Mpox' : 'FHV').replace('XX', d.numero || '01'); ts.slice(1).forEach(t => { t.textContent = ''; }); }
+  });
+  const ligne = els(doc, 'w:p').find(p => /-{10,}/.test(p.textContent));
+  if (ligne) ligne.appendChild(run(q('Notificateur'), true));
+  return new XMLSerializer().serializeToString(doc);
+}
+// insère les photos sous « Images des lésions »
+function ajouterPhotos(f, photos) {
+  const prises = photos.filter(x => x); if (!prises.length) return;
+  const entree = n => f.find(x => x[0] === n), maj = (n, a, b) => { const e = entree(n); e[1] = enc.encode(dec.decode(e[1]).replace(a, b)); };
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', A = 'http://schemas.openxmlformats.org/drawingml/2006/main', P = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
+  let xml = '';
+  prises.forEach((u, n) => {
+    const nom = 'lesion' + n + '.jpeg';
+    const o = Uint8Array.from(atob(u.split(',')[1]), c => c.charCodeAt(0));
+    f.push(['word/media/' + nom, o]);
+    let cx = 2520000, cy = 1890000; // proportions réelles de la photo
+    for (let i = 2; i + 8 < o.length; i += 2 + o[i + 2] * 256 + o[i + 3]) if (o[i + 1] >= 0xC0 && o[i + 1] <= 0xC2) { cy = Math.round(cx * (o[i + 5] * 256 + o[i + 6]) / (o[i + 7] * 256 + o[i + 8])); break; }
+    maj('word/_rels/document.xml.rels', '</Relationships>', `<Relationship Id="rIdL${n}" Type="${R}/image" Target="media/${nom}"/></Relationships>`);
+    xml += `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${900 + n}" name="${nom}"/><a:graphic xmlns:a="${A}"><a:graphicData uri="${P}"><pic:pic xmlns:pic="${P}"><pic:nvPicPr><pic:cNvPr id="${900 + n}" name="${nom}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rIdL${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  });
+  if (!/Extension="jpeg"/.test(dec.decode(entree('[Content_Types].xml')[1]))) maj('[Content_Types].xml', '<Default ', '<Default Extension="jpeg" ContentType="image/jpeg"/><Default ');
+  const doc = dec.decode(entree('word/document.xml')[1]), i = doc.indexOf('</w:p>', doc.indexOf('Images des')) + 6;
+  entree('word/document.xml')[1] = enc.encode(doc.slice(0, i) + xml + doc.slice(i));
+}
 window.SpotWord = async function (v, d) {
-  const rep = await fetch('./assets/spotrep/' + d.type + '.docx'); if (!rep.ok) throw new Error('Canevas introuvable.');
+  const general = d.type === 'fhv' || d.type === 'mpox';
+  const rep = await fetch('./assets/spotrep/' + (general ? 'fhv' : d.type) + '.docx'); if (!rep.ok) throw new Error('Canevas introuvable.');
   const f = await lire(await rep.arrayBuffer()), i = f.findIndex(x => x[0] === 'word/document.xml');
-  f[i][1] = enc.encode(encre(doses(remplir(dec.decode(f[i][1]), v, d), Object.assign({}, d.v, v)), v('Notificateur')));
+  f[i][1] = enc.encode(general ? fhv(dec.decode(f[i][1]), v, d) : encre(doses(remplir(dec.decode(f[i][1]), v, d), Object.assign({}, d.v, v)), v('Notificateur')));
+  if (d.type === 'mpox') ajouterPhotos(f, d.photos || []);
   const a = document.createElement('a'); a.href = URL.createObjectURL(ecrire(f)); a.download = 'SpotRep_' + d.type + '_' + (d.numero || '') + '.docx'; a.click();
 };
 })();
